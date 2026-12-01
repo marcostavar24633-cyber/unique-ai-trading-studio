@@ -19,3 +19,7 @@
 
 ## 01.12.2026 — продолжение B
 Владелец разрешил использовать MASTER_PLAN.md и BACKLOG.md вместо недоступного оригинала ТЗ. Полнота исходных требований не подтверждена. Коммит 49bfa834f1f00a6b38c586347f6c5b5bd44d5830 добавляет отдельный таймаут потока свечей (90 секунд по умолчанию); acd3329598c7550a8aa706696118086bdfd9ae57 добавляет два теста имитации WS. Результат CI на момент записи: []. Живой поток и восстановление стакана не подтверждены. B открыт. Только Paper Trading, без merge в main.
+
+## Bybit orderbook reconstruction
+
+Added snapshot/delta reconstruction, zero-size deletion, duplicate suppression, regression rejection and fresh state per connection (3da8721, 65aaefe). Added mock WebSocket regression test (b64fd76). Non-contiguous update IDs are accepted; numeric price keys may limit precision. Live feed and reconnect acceptance remain unverified. CI query: []. Stage B remains open. No live orders or merge.
