@@ -6,7 +6,7 @@ import {strategies,setupTrade,warmup,lookback} from './strategies.mjs';
 
 // Fixed strategy chosen before simulation; no in-sample optimization.
 // All assets must have identical contiguous closed candle timestamps.
-export function portfolioBacktest(series,{duration,cutoff,strategy='base',benchmark='BTCUSDT',periods=20,config={},maxPoints=10000,adaptive=null}={}){
+export function portfolioBacktest(series,{duration,cutoff,strategy='base',benchmark='BTCUSDT',periods=20,config={},maxPoints=10000,adaptive=null,startIndex=null}={}){
   if(!series||typeof series!=='object'||Array.isArray(series)||!(strategy==='adaptive'||Object.hasOwn(strategies,strategy))||
     !Number.isSafeInteger(periods)||periods<2||periods>1000)throw new RangeError('Invalid portfolio backtest configuration');
   const symbols=Object.keys(series).sort();
@@ -14,7 +14,9 @@ export function portfolioBacktest(series,{duration,cutoff,strategy='base',benchm
   const isAdaptive=strategy==='adaptive';
   if(isAdaptive&&(!adaptive||!Array.isArray(adaptive.evidence?.windows)||!Array.isArray(adaptive.evidence?.symbols)||adaptive.evidence.symbols.slice().sort().join(',')!==symbols.join(',')||adaptive.evidence.duration!==duration))
     throw new RangeError('Adaptive evidence must match market universe and interval');
-  const start=Math.max(isAdaptive?64:warmup,periods+1);
+  const minimumStart=Math.max(isAdaptive?64:warmup,periods+1);
+  if(startIndex!==null&&(!Number.isSafeInteger(startIndex)||startIndex<minimumStart))throw new RangeError('Invalid execution start index');
+  const start=startIndex??minimumStart;
   const routing={candidates:0,blocked:0,strategies:{},reasons:{}};
   let reference;
   for(const symbol of symbols){
