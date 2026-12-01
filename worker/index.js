@@ -1,3 +1,5 @@
+import { ema, rsiSeries } from "../trading/analytics.mjs";
+
 const symbols=new Set(["BTCUSDT","ETHUSDT","SOLUSDT","XRPUSDT","DOGEUSDT","ADAUSDT","AVAXUSDT","LINKUSDT","DOTUSDT","LTCUSDT"]);
 const intervals=new Set(["1","5","15","60","240","D"]);
 export default {async scheduled(event,env,ctx){ctx.waitUntil(scan(event,env))},async fetch(request,env){
@@ -35,12 +37,10 @@ async function scan(event,env){
  const p=await res.json();if(p.retCode!==0||!Array.isArray(p.result?.list))throw Error("Bybit data");
  const rows=p.result.list.map(a=>a.slice(0,5).map(Number)).filter(a=>a[0]+900000<=end).sort((a,b)=>a[0]-b[0]);
  if(rows.length<50||rows.some(a=>a.length!==5||a.some(v=>!Number.isFinite(v))))throw Error("Invalid candles");
- const a=rows.map(r=>r[4]);let g=0,l=0;const v=Array(a.length).fill(null);
- for(let i=1;i<a.length;i++){const d=a[i]-a[i-1];if(i<=14){g+=Math.max(d,0)/14;l+=Math.max(-d,0)/14}else{g=(g*13+Math.max(d,0))/14;l=(l*13+Math.max(-d,0))/14}if(i>=14)v[i]=l===0?(g===0?50:100):100-100/(1+g/l)}
+ const closes=rows.map(row=>row[4]), v=rsiSeries(closes);
  const i=rows.length-3, signals=[];
  for(const [col,sign] of [[3,1],[2,-1]]){const pivot=j=>[-2,-1,1,2].every(k=>sign*(rows[j+k][col]-rows[j][col])>0);if(!pivot(i))continue;for(let j=i-1;j>=Math.max(16,i-60);j--){if(!pivot(j))continue;if(sign*(rows[i][col]-rows[j][col])<0&&sign*(v[i]-v[j])>=3)signals.push(sign===1?"bullish":"bearish");break}}
- const ema=n=>a.slice(n).reduce((p,x)=>p+(x-p)*2/(n+1),a.slice(0,n).reduce((s,x)=>s+x,0)/n);
- const e20=ema(20),e50=ema(50),recent=rows.slice(-20);
+ const e20=ema(closes,20).at(-1),e50=ema(closes,50).at(-1),recent=rows.slice(-20);
  results.push({symbol,ok:true,candle:rows.at(-1)[0],rsi:v.at(-1),trend:e20>e50?"up":e20<e50?"down":"flat",support:Math.min(...recent.map(r=>r[3])),resistance:Math.max(...recent.map(r=>r[2])),signals});
  }catch(e){results.push({symbol,ok:false,error:String(e.message)})}
  }

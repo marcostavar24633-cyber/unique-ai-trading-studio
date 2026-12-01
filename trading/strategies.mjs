@@ -1,0 +1,36 @@
+import { technical, strength } from './analytics.mjs';
+
+export const strategies = Object.freeze({
+  base: 'Пробой без фильтра',
+  adx: 'Пробой с ADX ≥ 25',
+  force: 'Пробой с Force > 0',
+  mfi: 'Пробой с MFI 50–80',
+  all: 'Пробой со всеми фильтрами',
+  pullback: 'Возврат выше EMA 20',
+});
+
+export const warmup = 50;
+export const lookback = 300;
+
+export function setupTrade(rows, strategy = 'base') {
+  if (!Object.hasOwn(strategies, strategy)) throw new RangeError('Неизвестная стратегия');
+  if (rows.length < warmup) return null;
+  const price = rows.at(-1)[4];
+  if (strategy !== 'pullback') {
+    const resistance = Math.max(...rows.slice(-21, -1).map(row => row[2]));
+    if (price <= resistance) return null;
+  }
+  const { atr, e20, e50 } = technical(rows);
+  if (!(atr > 0 && e20 > e50 && price > e20)) return null;
+
+  if (strategy === 'pullback' && rows.at(-2)[4] > technical(rows.slice(0, -1)).e20) return null;
+  if (strategy !== 'base' && strategy !== 'pullback') {
+    const { adx, force, mfi } = strength(rows);
+    if ((strategy === 'adx' || strategy === 'all') && !(adx >= 25)) return null;
+    if ((strategy === 'force' || strategy === 'all') && !(force > 0)) return null;
+    if ((strategy === 'mfi' || strategy === 'all') && !(mfi >= 50 && mfi <= 80)) return null;
+  }
+  const risk = 1.5 * atr;
+  if (!(price > risk)) return null;
+  return { price, stop: price - risk, target: price + 2 * risk, risk };
+}
