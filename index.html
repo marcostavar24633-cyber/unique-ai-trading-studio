@@ -19,6 +19,9 @@
 <p id="liveFlowBook" class="muted"></p>
 <p id="liveFlowTrades" class="muted"></p>
 <p id="flowResult" class="muted" role="status">Выберите пару и запросите снимок.</p>
+<h3>Деривативы · Bybit Linear</h3>
+<button id="derivativeRefresh">Обновить Open Interest и Funding Rate</button>
+<p id="derivativeResult" class="muted" role="status">Данные фьючерсов не загружены. Отдельно от Spot.</p>
 <h2>AI Intelligence</h2><p class="muted">Модуль ИИ пока не подключён. Сигналы не генерируются.</p></section></aside><section class="panel" id="scanner"><h2>Market Scanner PRO</h2><div class="toolbar"><button id="scan">Сканировать рынок</button><label>Сортировка <select id="sort"><option value="vol">Волатильность</option><option value="trend">Сила тренда</option></select></label><span id="scanStatus" role="status">Готов к запуску</span></div><p class="muted">Bybit Spot · ATR в % цены · диапазон 20 закрытых свечей.</p><div class="scan-scroll"><table><thead><tr><th>Пара</th><th>Тренд</th><th>ATR %</th><th>Поддержка</th><th>Сопротивление</th></tr></thead><tbody id="scanRows"></tbody></table></div></section></main><script type="module">
 import { rsi, ema, technical, strength, marketRegime, structure, volumeSummary, divergences } from "./trading/analytics.mjs";
 import { setupTrade, strategies, warmup } from "./trading/strategies.mjs";
@@ -26,6 +29,7 @@ import { evaluate, walkForward, advance } from "./trading/backtest.mjs";
 import { createPaper, defaults } from "./trading/paper.mjs";
 import { structureEvents } from "./trading/structure-events.mjs";
 import { getOrderFlow, summarizeBook } from "./trading/order-flow.mjs";
+import { getDerivatives } from "./trading/derivatives.mjs";
 import { connectBybitMarket } from "./trading/bybit-ws.mjs";
 import { createLiveTrades } from "./trading/live-trades.mjs";
 import { createLiveEntryGate } from "./trading/live-entry-gate.mjs";
@@ -414,6 +418,44 @@ setInterval(()=>{
   liveBookNode.textContent='Bid '+liveBook.bid+' / Ask '+liveBook.ask+' USDT · спред '+liveBook.spreadBps.toFixed(2)+' б.п. · дисбаланс '+(100*liveBook.imbalance).toFixed(1)+'% · '+new Date(liveBook.time).toLocaleTimeString('ru-RU');
 },500);
 window.addEventListener('pagehide',()=>{liveEnabled=false;stopLive();$('liveFlowToggle').textContent='Включить живой поток Bybit';});
+
+
+const derivativeResult=$('derivativeResult'), derivativeRefresh=$('derivativeRefresh');
+derivativeResult.style.whiteSpace='pre-line';
+let derivativeRequestId=0, derivativeSnapshot=null;
+function renderDerivatives(){
+  if(!derivativeSnapshot)return;
+  const {symbol,oi,funding}=derivativeSnapshot;
+  const now=Date.now();
+  const fresh=(v,limit)=>v&&now-v.timestamp>=-5000&&now-v.timestamp<=limit;
+  const number=v=>v.toLocaleString('ru-RU',{maximumSignificantDigits:8});
+  const percent=v=>number(v*100)+'%';
+  const time=v=>new Date(v).toLocaleString('ru-RU');
+  derivativeResult.textContent=[
+    symbol+' · Bybit Linear (не Spot)',
+    fresh(oi,900000)?'Open Interest: '+number(oi.openInterest)+' · '+time(oi.timestamp)+' · изменение за 5 мин: '+(oi.change5m===null?'—':percent(oi.change5m)):'Open Interest: недоступен или устарел.',
+    fresh(funding,86400000)?'Последняя опубликованная ставка Funding: '+percent(funding.fundingRate)+' · '+time(funding.timestamp):'Funding Rate: недоступен или устарел.',
+    'Справочная аналитика; не является торговым сигналом.'
+  ].join('\n');
+}
+$('symbol').addEventListener('change',()=>{
+  ++derivativeRequestId;derivativeSnapshot=null;derivativeRefresh.disabled=false;
+  derivativeResult.textContent='Запросите данные Linear для выбранной пары.';
+});
+derivativeRefresh.onclick=async()=>{
+  const id=++derivativeRequestId,symbol=$('symbol').value;
+  derivativeSnapshot=null;derivativeRefresh.disabled=true;
+  derivativeResult.textContent='Загрузка '+symbol+' · Linear…';
+  try{
+    const [oi,funding]=await getDerivatives(symbol);
+    if(id!==derivativeRequestId||symbol!==$('symbol').value)return;
+    derivativeSnapshot={symbol,oi:oi.status==='fulfilled'?oi.value:null,funding:funding.status==='fulfilled'?funding.value:null};
+    renderDerivatives();
+  }catch(error){
+    if(id===derivativeRequestId)derivativeResult.textContent='Данные Linear недоступны.';
+  }finally{if(id===derivativeRequestId)derivativeRefresh.disabled=false;}
+};
+setInterval(renderDerivatives,1000);
 
 restorePaper();
 load();
