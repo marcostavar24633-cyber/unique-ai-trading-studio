@@ -37,7 +37,8 @@ function validateCheckpoint(state) {
   }
 }
 
-export function createPaper(config = defaults, checkpoint) {
+export function createPaper(config = defaults, checkpoint, {approveEntry = () => true} = {}) {
+  if (typeof approveEntry !== 'function') throw new TypeError('Invalid entry approval policy');
   config = { dailyLoss: defaults.dailyLoss, weeklyLoss: defaults.weeklyLoss, ...config };
   validateConfig(config);
   const { balance, fee, slippage, drawdown } = config;
@@ -104,7 +105,8 @@ export function createPaper(config = defaults, checkpoint) {
     lastPrice = close;
     if (signal && canEnter()) {
       const order = sizeLong(cash, open, signal.risk, config);
-      if (order) {
+      // Evaluate the proposed order using opening equity, not the future candle close.
+      if (order && approveEntry(Object.freeze({...order, time, equity:cash})) === true) {
         position = { ...order, entryTime: time };
         cash = Math.max(0, cash - order.cost);
         fees += order.qty * order.entry * fee;
