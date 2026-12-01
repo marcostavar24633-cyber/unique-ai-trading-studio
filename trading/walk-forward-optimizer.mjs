@@ -26,8 +26,8 @@ export function optimizeWalkForward(rows,{candidates,evaluate,trainBars=100,vali
     const observations=windows.map((window,i)=>{
       let train,validation;
       try{
-        train=evaluate(window.train,structuredClone(parameters),{phase:'train',window:i});
-        validation=evaluate(window.validation,structuredClone(parameters),{phase:'validation',window:i});
+        train=evaluate(structuredClone(window.train),structuredClone(parameters),{phase:'train',window:i});
+        validation=evaluate(structuredClone(window.validation),structuredClone(parameters),{phase:'validation',window:i});
       }catch{return {window:i,valid:false,reason:'EVALUATION_ERROR'};}
       const valid=x=>x&&Number.isFinite(x.returnFraction)&&x.returnFraction>=-1&&x.returnFraction<=100&&
         Number.isFinite(x.maxDrawdown)&&x.maxDrawdown>=0&&x.maxDrawdown<=1&&Number.isSafeInteger(x.closedTrades)&&x.closedTrades>=0;
