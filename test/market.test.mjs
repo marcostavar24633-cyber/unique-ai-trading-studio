@@ -45,3 +45,22 @@ test('the snapshot cutoff includes exact closes and excludes an open candle', as
   assert.deepEqual(closedAt(rows, 60_000, 119_999), [[0]]);
   assert.deepEqual(closedAt(rows, 60_000, 120_000), [[0], [60_000]]);
 });
+
+test('primary source is retried after cooldown and restored on success', async () => {
+  let time = 0;
+  const calls = [];
+  const candles = createMarketClient(async url => {
+    calls.push(url.pathname);
+    return calls.length === 1
+      ? Response.json({ upstreamStatus: 403 }, { status: 502 })
+      : Response.json({ retCode: 0, result: { list: [] } });
+  }, { now: () => time, recoveryMs: 60000 });
+  await candles({});
+  time = 59999;
+  await candles({});
+  time = 60000;
+  const result = await candles({});
+  await candles({});
+  assert.match(result.source, /Cloudflare/);
+  assert.deepEqual(calls, ['/api/klines', '/v5/market/kline', '/v5/market/kline', '/api/klines', '/api/klines']);
+});
