@@ -135,7 +135,7 @@ function observeMarket() {
     }
   });
   const timer=setInterval(()=>gate.observe(snapshot()),500);
-  return {allows:time=>gate.allows(time,snapshot()),close(){clearInterval(timer);stream.close();gate.reset();}};
+  return {allows:time=>gate.allows(time,snapshot()),invalidate(){gate.reset();},close(){clearInterval(timer);stream.close();gate.reset();}};
 }
 
 async function poll(statePath, signal, entryAllowed) {
@@ -192,8 +192,9 @@ async function main(args) {
       try {
         await poll(statePath, controller.signal, time=>observation?.allows(time)===true);
       } catch (error) {
+        observation?.invalidate();
         if (once) throw error;
-        log(error.message, true);
+        log('NO TRADE: ошибка цикла Paper Trading: '+error.message, true);
       }
       if (once) break;
       try {
