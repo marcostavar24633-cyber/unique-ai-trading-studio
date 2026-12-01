@@ -1,0 +1,45 @@
+// Public market streams only; no authentication or order operations.
+export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=>{},WebSocketImpl=globalThis.WebSocket,heartbeatMs=20000,timeoutMs=45000}={}) {
+  if (!['spot','linear'].includes(category)||!/^[A-Z0-9]{2,30}$/.test(symbol)||typeof onData!=='function'||!WebSocketImpl) throw new TypeError('Invalid public stream configuration');
+  const topics=['orderbook.50.'+symbol,'publicTrade.'+symbol];
+  if(category==='linear') topics.push('allLiquidation.'+symbol);
+  let socket,timer,retry,stopped=false,attempt=0,generation=0;
+  function connect(){
+    if(stopped)return;
+    const g=++generation;
+    let last=Date.now(), subscribed=false, ended=false;
+    const active=()=>!stopped&&!ended&&g===generation;
+    function lost(reason){
+      if(!active())return;
+      ended=true; clearInterval(timer);
+      try{socket?.close();}catch{}
+      onStatus({state:'unavailable',reason,category,symbol});
+      retry=setTimeout(connect,Math.min(30000,1000*2**Math.min(attempt++,5)));
+    }
+    onStatus({state:'connecting',category,symbol});
+    try{socket=new WebSocketImpl('wss://stream.bybit.com/v5/public/'+category);}catch{lost('connect');return;}
+    timer=setInterval(()=>{
+      if(!active())return;
+      if(Date.now()-last>timeoutMs){lost('timeout');return;}
+      if(socket.readyState===1)try{socket.send(JSON.stringify({op:'ping'}));}catch{lost('heartbeat');}
+    },heartbeatMs);
+    socket.onopen=()=>{if(active())try{socket.send(JSON.stringify({op:'subscribe',args:topics}));}catch{lost('subscribe');}};
+    socket.onmessage=event=>{
+      if(!active())return;
+      let msg;try{msg=JSON.parse(event.data);}catch{lost('invalid JSON');return;}
+      if(!msg||typeof msg!=='object'){lost('invalid message');return;}
+      last=Date.now();
+      if(msg.op==='subscribe'){
+        if(msg.success!==true){lost('subscription rejected');return;}
+        subscribed=true;attempt=0;onStatus({state:'subscribed',category,symbol});return;
+      }
+      if(!subscribed||!topics.includes(msg.topic))return;
+      if(!Number.isSafeInteger(msg.ts)||msg.ts<=0||!msg.data||typeof msg.data!=='object'){lost('invalid payload');return;}
+      try{onData({category,symbol,topic:msg.topic,type:msg.type,timestamp:msg.ts,data:msg.data,generation:g});}catch{lost('consumer rejected payload');}
+    };
+    socket.onerror=()=>lost('socket error');
+    socket.onclose=()=>lost('socket closed');
+  }
+  connect();
+  return {close(){if(stopped)return;stopped=true;generation++;clearInterval(timer);clearTimeout(retry);try{socket?.close();}catch{}onStatus({state:'closed',category,symbol});}};
+}
