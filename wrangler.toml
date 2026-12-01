@@ -1,0 +1,6 @@
+name = "unique-ai-trading-studio"
+main = "worker/index.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+ALLOWED_ORIGIN = "https://marcostavar24633-cyber.github.io"
