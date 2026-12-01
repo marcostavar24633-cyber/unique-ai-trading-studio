@@ -1,5 +1,5 @@
 const symbols=new Set(["BTCUSDT","ETHUSDT","SOLUSDT","XRPUSDT","DOGEUSDT","ADAUSDT","AVAXUSDT","LINKUSDT","DOTUSDT","LTCUSDT"]);
-const intervals=new Set(["15","60","240","D"]);
+const intervals=new Set(["1","5","15","60","240","D"]);
 export default {async scheduled(event,env,ctx){ctx.waitUntil(scan(event,env))},async fetch(request,env){
 const url=new URL(request.url);
 const origin=request.headers.get("Origin");
