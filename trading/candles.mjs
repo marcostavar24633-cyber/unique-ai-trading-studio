@@ -26,3 +26,18 @@ export function normalizeBybitCandles(list) {
 export function closedAt(rows, duration, cutoff) {
   return rows.filter(([time]) => time + duration <= cutoff);
 }
+
+// Fixed UTC-aligned intervals only; historical backtests use their own cutoff.
+export function validateSnapshot(rows, duration, cutoff, minimum = 50) {
+  if (!Number.isSafeInteger(duration) || duration <= 0 ||
+      !Number.isSafeInteger(cutoff) || cutoff < duration ||
+      !Number.isSafeInteger(minimum) || minimum < 1) throw new RangeError('Некорректные параметры снимка');
+  validateHistory(rows);
+  if (rows.length < minimum) throw new RangeError('Недостаточно данных');
+  const expected = Math.floor(cutoff / duration) * duration - duration;
+  if (rows.at(-1)[0] !== expected) throw new RangeError('Неактуальные свечи');
+  if (rows.some(([time], i) => time % duration !== 0 || (i > 0 && time - rows[i-1][0] !== duration))) {
+    throw new RangeError('Пропуски или неверные метки времени свечей');
+  }
+  return rows;
+}
