@@ -10,7 +10,8 @@ export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=
     if(stopped)return;
     const g=++generation;
     const book=createOrderbook(symbol);
-    let last=Date.now(), bookLast=null, candleLast=null, subscribedAt=null, subscribed=false, ended=false;
+    const startedAt=Date.now();
+    let last=startedAt, bookLast=null, candleLast=null, subscribedAt=null, subscribed=false, ended=false;
     const active=()=>!stopped&&!ended&&g===generation;
     function lost(reason){
       if(!active())return;
@@ -23,6 +24,7 @@ export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=
     try{socket=new WebSocketImpl('wss://stream.bybit.com/v5/public/'+category);}catch{lost('connect');return;}
     timer=setInterval(()=>{
       if(!active())return;
+      if(!subscribed && Date.now()-startedAt>timeoutMs){lost('subscription timeout');return;}
       if(Date.now()-last>timeoutMs){lost('timeout');return;}
       if(subscribed && Date.now()-(bookLast ?? subscribedAt)>bookTimeoutMs){lost('stale orderbook');return;}
       if(subscribed && Date.now()-(candleLast ?? subscribedAt)>candleTimeoutMs){lost('stale kline');return;}
@@ -36,7 +38,8 @@ export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=
       last=Date.now();
       if(msg.op==='subscribe'){
         if(msg.success!==true){lost('subscription rejected');return;}
-        subscribed=true;subscribedAt=Date.now();attempt=0;onStatus({state:'subscribed',category,symbol});return;
+        if(subscribed)return;
+        subscribed=true;subscribedAt=Date.now();onStatus({state:'subscribed',category,symbol});return;
       }
       if(!subscribed||!topics.includes(msg.topic))return;
       if(!Number.isSafeInteger(msg.ts)||msg.ts<=0||!msg.data||typeof msg.data!=='object'){lost('invalid payload');return;}
@@ -45,9 +48,10 @@ export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=
           const full=book.apply(msg.type,msg.data);
           if(!full)return;
           msg.data=full;msg.type='snapshot';bookLast=Date.now();
+          if(candleLast!==null)attempt=0;
         }catch{lost('invalid orderbook sequence or levels');return;}
       }
-      if(msg.topic===topics[2]) candleLast=Date.now();
+      if(msg.topic===topics[2]) {candleLast=Date.now();if(bookLast!==null)attempt=0;}
       try{onData({category,symbol,topic:msg.topic,type:msg.type,timestamp:msg.ts,data:msg.data,generation:g});}catch{lost('consumer rejected payload');}
     };
     socket.onerror=()=>lost('socket error');
