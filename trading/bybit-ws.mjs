@@ -1,5 +1,12 @@
 import {createOrderbook} from './bybit-book.mjs';
 // Public market streams only; no authentication or order operations.
+function validKline(c,interval){
+  if(!c||c.interval!==interval||typeof c.confirm!=='boolean'||!Number.isSafeInteger(c.start)||!Number.isSafeInteger(c.end)||c.start<0||c.end<=c.start)return false;
+  const keys=['open','high','low','close','volume','turnover'];
+  if(keys.some(key=>typeof c[key]!=='string'||!c[key].trim()||!Number.isFinite(Number(c[key]))))return false;
+  const [open,high,low,close,volume,turnover]=keys.map(key=>Number(c[key]));
+  return low>0&&open>=low&&close>=low&&high>=open&&high>=close&&volume>=0&&turnover>=0;
+}
 export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=>{},WebSocketImpl=globalThis.WebSocket,interval='1',heartbeatMs=20000,timeoutMs=45000,bookTimeoutMs=15000,candleTimeoutMs=90000,maxMessageAgeMs=30000,maxFutureSkewMs=5000}={}) {
   if (!['spot','linear'].includes(category)||!/^[A-Z0-9]{2,30}$/.test(symbol)||typeof onData!=='function'||!WebSocketImpl) throw new TypeError('Invalid public stream configuration');
   if(!['1','3','5','15','30','60','120','240','360','720','D','W','M'].includes(interval)) throw new RangeError('Invalid candle interval');
@@ -56,7 +63,7 @@ export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=
         }catch{lost('invalid orderbook sequence or levels');return;}
       }
       if(msg.topic===topics[2]) {
-        if(!Array.isArray(msg.data)||!msg.data.length||msg.data.some(c=>!c||c.interval!==interval||typeof c.confirm!=='boolean'||!Number.isSafeInteger(c.start)||!Number.isSafeInteger(c.end)||c.start<0||c.end<=c.start)){lost('invalid kline payload');return;}
+        if(!Array.isArray(msg.data)||!msg.data.length||msg.data.some(c=>!validKline(c,interval))){lost('invalid kline payload');return;}
         candleLast=Date.now();if(bookLast!==null)attempt=0;
       }
       try{onData({category,symbol,topic:msg.topic,type:msg.type,timestamp:msg.ts,data:msg.data,generation:g});}catch{lost('consumer rejected payload');return;}
