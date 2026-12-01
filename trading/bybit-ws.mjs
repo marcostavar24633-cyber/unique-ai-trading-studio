@@ -1,8 +1,9 @@
 import {createOrderbook} from './bybit-book.mjs';
 // Public market streams only; no authentication or order operations.
-export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=>{},WebSocketImpl=globalThis.WebSocket,interval='1',heartbeatMs=20000,timeoutMs=45000,bookTimeoutMs=15000,candleTimeoutMs=90000}={}) {
+export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=>{},WebSocketImpl=globalThis.WebSocket,interval='1',heartbeatMs=20000,timeoutMs=45000,bookTimeoutMs=15000,candleTimeoutMs=90000,maxMessageAgeMs=30000,maxFutureSkewMs=5000}={}) {
   if (!['spot','linear'].includes(category)||!/^[A-Z0-9]{2,30}$/.test(symbol)||typeof onData!=='function'||!WebSocketImpl) throw new TypeError('Invalid public stream configuration');
   if(!['1','3','5','15','30','60','120','240','360','720','D','W','M'].includes(interval)) throw new RangeError('Invalid candle interval');
+  if (![heartbeatMs,timeoutMs,bookTimeoutMs,candleTimeoutMs,maxMessageAgeMs,maxFutureSkewMs].every(n=>Number.isFinite(n)&&n>0)) throw new RangeError('Invalid stream timing');
   const topics=['orderbook.50.'+symbol,'publicTrade.'+symbol,'kline.'+interval+'.'+symbol];
   if(category==='linear') topics.push('allLiquidation.'+symbol);
   let socket,timer,retry,stopped=false,attempt=0,generation=0;
@@ -43,6 +44,8 @@ export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=
       }
       if(!subscribed||!topics.includes(msg.topic))return;
       if(!Number.isSafeInteger(msg.ts)||msg.ts<=0||!msg.data||typeof msg.data!=='object'){lost('invalid payload');return;}
+      const age=Date.now()-msg.ts;
+      if(age>maxMessageAgeMs || age < -maxFutureSkewMs){lost('market timestamp outside freshness window');return;}
       if(msg.topic===topics[0]){
         try{
           const full=book.apply(msg.type,msg.data);
@@ -51,7 +54,10 @@ export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=
           if(candleLast!==null)attempt=0;
         }catch{lost('invalid orderbook sequence or levels');return;}
       }
-      if(msg.topic===topics[2]) {candleLast=Date.now();if(bookLast!==null)attempt=0;}
+      if(msg.topic===topics[2]) {
+        if(!Array.isArray(msg.data)||!msg.data.length||msg.data.some(c=>!c||c.interval!==interval||typeof c.confirm!=='boolean'||!Number.isSafeInteger(c.start)||!Number.isSafeInteger(c.end)||c.start<0||c.end<=c.start)){lost('invalid kline payload');return;}
+        candleLast=Date.now();if(bookLast!==null)attempt=0;
+      }
       try{onData({category,symbol,topic:msg.topic,type:msg.type,timestamp:msg.ts,data:msg.data,generation:g});}catch{lost('consumer rejected payload');}
     };
     socket.onerror=()=>lost('socket error');
