@@ -5,7 +5,7 @@ import {validateHistory} from './candles.mjs';
 
 // Research simulator: synchronized Spot USDT candle batches only.
 // Signals and correlations must be known at candle open. Stop wins ambiguous intrabar fills.
-export function createPortfolioPaper(options={}){
+export function createPortfolioPaper(options={},checkpoint){
   const config={...defaults,...options};
   validateConfig(config);
   const {fee,slippage}=config;
@@ -15,6 +15,36 @@ export function createPortfolioPaper(options={}){
   const day=t=>Math.floor(t/86400000),week=t=>Math.floor((day(t)+3)/7);
   const net=(p,q)=>p*q*(1-slippage)*(1-fee);
   const equity=()=>cash+[...positions.values()].reduce((sum,p)=>sum+net(p.mark,p.qty),0);
+  const configKeys=['balance','fee','slippage','risk','exposure','drawdown','dailyLoss','weeklyLoss','maxRisk','maxCorrelatedRisk','threshold','maxAgeMs'];
+  const savedConfig=Object.fromEntries(configKeys.filter(k=>config[k]!==undefined).map(k=>[k,config[k]]));
+  function restore(raw){
+    const state=structuredClone(raw);
+    const fail=()=>{throw new RangeError('Invalid portfolio checkpoint');};
+    if(!state||state.version!==1||!state.config||configKeys.some(k=>state.config[k]!==savedConfig[k]))fail();
+    if(!['cash','peak','maxDrawdown','dayStart','weekStart'].every(k=>Number.isFinite(state[k])&&state[k]>=0)||state.peak<=0||state.maxDrawdown>1||
+      !Number.isSafeInteger(state.lastTime)||state.lastTime< -1||
+      !['halted','killSwitch','dailyHalted','weeklyHalted'].every(k=>typeof state[k]==='boolean')||
+      !Array.isArray(state.positions)||state.positions.length>30||!Array.isArray(state.journal))fail();
+    function validPosition(p){
+      return p&&typeof p.symbol==='string'&&/^[A-Z0-9]{2,26}USDT$/.test(p.symbol)&&
+        ['entry','stop','target','qty','cost','mark'].every(k=>Number.isFinite(p[k])&&p[k]>0)&&
+        p.stop<p.entry&&p.target>p.entry&&Number.isSafeInteger(p.entryTime)&&p.entryTime>0&&p.entryTime<=state.lastTime&&
+        Math.abs(p.cost-p.entry*p.qty*(1+fee))<=Math.max(1e-8,p.cost*1e-10);
+    }
+    if(!state.positions.every(validPosition)||new Set(state.positions.map(p=>p.symbol)).size!==state.positions.length||
+      !state.journal.every(p=>validPosition(p)&&Number.isSafeInteger(p.exitTime)&&p.exitTime>=p.entryTime&&p.exitTime<=state.lastTime&&
+        Number.isFinite(p.exitPrice)&&p.exitPrice>0&&Number.isFinite(p.pnl)&&['STOP','STOP_GAP','TARGET'].includes(p.reason)&&
+        Math.abs(p.pnl-(p.exitPrice*p.qty*(1-fee)-p.cost))<=Math.max(1e-8,p.cost*1e-10)))fail();
+    const expectedCash=config.balance+state.journal.reduce((sum,p)=>sum+p.pnl,0)-state.positions.reduce((sum,p)=>sum+p.cost,0);
+    const expectedEquity=state.cash+state.positions.reduce((sum,p)=>sum+net(p.mark,p.qty),0);
+    if(!Number.isFinite(expectedCash)||!Number.isFinite(expectedEquity)||Math.abs(expectedCash-state.cash)>Math.max(1e-7,Math.abs(expectedCash)*1e-9)||
+      expectedEquity>state.peak+Math.max(1e-7,state.peak*1e-9)||
+      (state.lastTime===-1&&(state.positions.length||state.journal.length)))fail();
+    ({cash,lastTime,peak,maxDrawdown,halted,killSwitch,dayStart,weekStart,dailyHalted,weeklyHalted}=state);
+    for(const p of state.positions)positions.set(p.symbol,p);
+    journal.push(...state.journal);
+  }
+  if(checkpoint!==undefined)restore(checkpoint);
   function step({time,bars,signals={},correlations=null,allowEntry=false}={}){
     if(!Number.isSafeInteger(time)||time<=lastTime||time<1||!bars||typeof bars!=='object'||Array.isArray(bars))throw new RangeError('Invalid portfolio batch');
     const symbols=Object.keys(bars).sort();
@@ -85,5 +115,6 @@ export function createPortfolioPaper(options={}){
     return decisions;
   }
   function snapshot(){return structuredClone({cash,equity:equity(),lastTime,peak,maxDrawdown,halted,killSwitch,dailyHalted,weeklyHalted,positions:[...positions.values()],journal});}
-  return {step,snapshot,setKillSwitch(value){if(typeof value!=='boolean')throw new TypeError('Expected boolean');killSwitch=value;}};
+  function save(){return structuredClone({version:1,config:savedConfig,cash,lastTime,peak,maxDrawdown,halted,killSwitch,dayStart,weekStart,dailyHalted,weeklyHalted,positions:[...positions.values()],journal});}
+  return {step,snapshot,save,setKillSwitch(value){if(typeof value!=='boolean')throw new TypeError('Expected boolean');killSwitch=value;}};
 }
