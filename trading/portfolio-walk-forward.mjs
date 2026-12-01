@@ -40,7 +40,7 @@ export function portfolioWalkForward(series,{duration,cutoff,periods=20,trainBar
   }
   const controls=windows.flatMap(w=>w.control?[w.control]:[]);
   const positive=controls.filter(c=>c.returnFraction>0).length;
-  return {mode:'independent-windows',symbols,trainBars,controlBars,minTrades,windows,unusedTailBars:reference.length-warm-trainBars-count*controlBars,
+  return {mode:'independent-windows',symbols,duration,trainBars,controlBars,minTrades,windows,unusedTailBars:reference.length-warm-trainBars-count*controlBars,
     summary:{windows:count,selected:controls.length,unselected:count-controls.length,positive,
       positiveFraction:controls.length?positive/controls.length:null,
       meanControlReturn:controls.length?controls.reduce((s,c)=>s+c.returnFraction,0)/controls.length:null,
