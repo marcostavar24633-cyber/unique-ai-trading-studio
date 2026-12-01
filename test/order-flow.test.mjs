@@ -23,7 +23,22 @@ test('recent trade delta uses Bybit aggressor side and rejects duplicates', () =
 test('book and trade availability are independent', async () => {
   const [bookResult, tradeResult] = await getOrderFlow(symbol, async url =>
     url.pathname.endsWith('/orderbook') ? Response.json({ retCode: 0, result: book }) :
-      Response.json({}, { status: 403 }));
+      Response.json({}, { status: 403 }), 'spot', {now:()=>1000});
   assert.equal(bookResult.status, 'fulfilled');
   assert.equal(tradeResult.status, 'rejected');
+});
+
+
+test('stale book is rejected independently of fresh trades', async () => {
+  const now=200000;
+  const result=await getOrderFlow(symbol, async url => Response.json({retCode:0,result:url.pathname.endsWith('/orderbook')?book:{list:[{...trades[0],price:'100',time:String(now-1)}]}}),'spot',{now:()=>now});
+  assert.equal(result[0].status,'rejected');
+  assert.equal(result[1].status,'fulfilled');
+});
+
+test('future book and stale recent trade tape are rejected', async () => {
+  const now=200000;
+  const result=await getOrderFlow(symbol, async url => Response.json({retCode:0,result:url.pathname.endsWith('/orderbook')?{...book,ts:now+6000}:{list:[{...trades[0],price:'100'}]}}),'spot',{now:()=>now});
+  assert.equal(result[0].status,'rejected');
+  assert.equal(result[1].status,'rejected');
 });
