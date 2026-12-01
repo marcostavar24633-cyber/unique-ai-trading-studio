@@ -10,7 +10,28 @@ export function createBybitPublic(request = fetch) {
     if (body.retCode !== 0 || !body.result || typeof body.result !== 'object') throw new Error('Invalid Bybit response');
     return body.result;
   }
+  async function openInterestHistory(symbol, {maxPages = 5} = {}) {
+    if (!Number.isSafeInteger(maxPages) || maxPages < 1 || maxPages > 20) throw new RangeError('Invalid page limit');
+    const rows = [], seen = new Set(), cursors = new Set();
+    let cursor = '';
+    for (let page = 0; page < maxPages; page++) {
+      const result = await get('open-interest', 'linear', symbol, {intervalTime:'5min', limit:'50', ...(cursor ? {cursor} : {})});
+      if (result.symbol !== symbol || !Array.isArray(result.list) || (result.category !== undefined && result.category !== 'linear')) throw new Error('Invalid Bybit open interest page');
+      for (const row of result.list) {
+        const timestamp = Number(row?.timestamp), value = Number(row?.openInterest);
+        if (!Number.isSafeInteger(timestamp) || timestamp <= 0 || typeof row?.openInterest !== 'string' || !row.openInterest.trim() || !Number.isFinite(value) || value < 0 || seen.has(timestamp)) throw new Error('Invalid or duplicate open interest record');
+        seen.add(timestamp);
+        rows.push({timestamp, openInterest:value});
+      }
+      cursor = result.nextPageCursor ?? '';
+      if (typeof cursor !== 'string' || (cursor && cursors.has(cursor))) throw new Error('Invalid Bybit pagination cursor');
+      if (!cursor) break;
+      cursors.add(cursor);
+    }
+    return {category:'linear',symbol,rows:rows.sort((a,b)=>a.timestamp-b.timestamp),complete:!cursor,nextPageCursor:cursor};
+  }
   return Object.freeze({
+    openInterestHistory,
     orderbook: (category, symbol) => get('orderbook', category, symbol, { limit: '50' }),
     trades: (category, symbol) => get('recent-trade', category, symbol, { limit: '50' }),
     openInterest: (symbol) => get('open-interest', 'linear', symbol, { intervalTime: '5min', limit: '50' }),
