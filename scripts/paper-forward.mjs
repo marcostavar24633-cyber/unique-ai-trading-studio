@@ -7,6 +7,9 @@ import { normalizeBybitCandles } from '../trading/candles.mjs';
 import { advanceForward, createForward, nextForwardTime } from '../trading/forward.mjs';
 import { createPaper } from '../trading/paper.mjs';
 import { lookback } from '../trading/strategies.mjs';
+import { connectBybitMarket } from '../trading/bybit-ws.mjs';
+import { createLiveTrades } from '../trading/live-trades.mjs';
+import { createLiveEntryGate } from '../trading/live-entry-gate.mjs';
 
 const duration = 15 * 60 * 1000;
 const pollInterval = 60 * 1000;
@@ -111,7 +114,31 @@ async function requestCandles(first, last) {
   return normalizeBybitCandles(data.result.list).filter(([time]) => time >= first && time <= last);
 }
 
-async function poll(statePath, signal) {
+// Process-local observation: a restart never authorizes historical entries.
+function observeMarket() {
+  const gate=createLiveEntryGate(), tape=createLiveTrades(symbol);
+  let ready=false,bookAt=null,candleAt=null,subscribedAt=null;
+  const snapshot=()=>({enabled:true,ready,bookAt,candleAt,subscribedAt,tapeAvailable:!!tape.summary()});
+  const stream=connectBybitMarket({category:'spot',symbol,interval:'15',
+    onStatus(status){
+      if(status.state==='ready'){ready=true;return;}
+      ready=false;bookAt=null;candleAt=null;subscribedAt=null;
+      tape.reset();gate.reset();
+      if(status.state==='subscribed')subscribedAt=Date.now();
+      if(status.state==='unavailable')log('NO TRADE: '+status.reason,true);
+    },
+    onData(event){
+      if(event.topic.startsWith('orderbook.'))bookAt=event.timestamp;
+      else if(event.topic.startsWith('kline.'))candleAt=event.timestamp;
+      else if(event.topic.startsWith('publicTrade.'))tape.ingest(event.data);
+      gate.observe(snapshot());
+    }
+  });
+  const timer=setInterval(()=>gate.observe(snapshot()),500);
+  return {allows:time=>gate.allows(time,snapshot()),close(){clearInterval(timer);stream.close();gate.reset();}};
+}
+
+async function poll(statePath, signal, entryAllowed) {
   let state = await readState(statePath);
   if (!state) {
     state = createForward({ symbol, strategy: 'base', startedAt: Date.now() });
@@ -125,7 +152,14 @@ async function poll(statePath, signal) {
     const last = Math.min(latest, next + (requestLimit - lookback - 1) * duration);
     const rows = await requestCandles(next - lookback * duration, last);
     state = await inhibitEntries(statePath, state);
-    state = advanceForward(state, rows, last + duration);
+    if(signal.aborted)return;
+    let blocked=0;
+    state = advanceForward(state, rows, last + duration, {entryAllowed(time){
+      const allowed=entryAllowed(time)===true;
+      if(!allowed)blocked++;
+      return allowed;
+    }});
+    if(blocked)log('NO TRADE: свечей без разрешения новых входов: '+blocked);
     await saveState(statePath, state);
     log(`Свечей обработано: ${(last - next) / duration + 1}; последняя: ${new Date(state.lastTime).toISOString()}; сделок: ${state.checkpoint.journal.length}`);
     next = nextForwardTime(state);
@@ -151,10 +185,12 @@ async function main(args) {
   const stop = () => controller.abort();
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
+  let observation;
   try {
+    if(!once)observation=observeMarket();
     while (!controller.signal.aborted) {
       try {
-        await poll(statePath, controller.signal);
+        await poll(statePath, controller.signal, time=>observation?.allows(time)===true);
       } catch (error) {
         if (once) throw error;
         log(error.message, true);
@@ -167,6 +203,7 @@ async function main(args) {
       }
     }
   } finally {
+    observation?.close();
     process.off('SIGINT', stop);
     process.off('SIGTERM', stop);
     await lock.close();
