@@ -62,3 +62,55 @@ test('ambiguous intrabar stop and target resolves conservatively to stop',()=>{
   assert.equal(state.journal[0].reason,'STOP');
   assert.equal(state.journal[0].exitPrice,95);
 });
+
+
+test('JSON checkpoint restores positions, risk limits and deterministic continuation',()=>{
+  const engine=createPortfolioPaper(config);
+  engine.step({time,bars:bars(time),signals,correlations:correlations(time),allowEntry:true});
+  engine.setKillSwitch(true);
+  const saved=JSON.parse(JSON.stringify(engine.save()));
+  const restored=createPortfolioPaper(config,saved);
+  assert.deepEqual(restored.snapshot(),engine.snapshot());
+  const next=time+60000;
+  const batch={time:next,bars:{BTCUSDT:[next,90,91,89,90,10],ETHUSDT:bars(next).ETHUSDT},signals,allowEntry:true};
+  assert.deepEqual(restored.step(batch),engine.step(batch));
+  assert.deepEqual(restored.save(),engine.save());
+  const again=createPortfolioPaper(config,JSON.parse(JSON.stringify(restored.save())));
+  assert.deepEqual(again.snapshot(),restored.snapshot());
+  assert.equal(again.snapshot().journal.length,1);
+  assert.equal(again.snapshot().killSwitch,true);
+  assert.throws(()=>again.step(batch),RangeError);
+});
+
+test('checkpoint corruption or changed execution settings fail closed',()=>{
+  const engine=createPortfolioPaper(config);
+  engine.step({time,bars:bars(time),signals,correlations:correlations(time),allowEntry:true});
+  const original=engine.save();
+  for(const corrupt of [
+    s=>s.version=2,
+    s=>s.cash+=100,
+    s=>s.positions.push({...s.positions[0]}),
+    s=>s.positions[0].cost+=10,
+    s=>s.positions[0].stop=s.positions[0].entry,
+    s=>s.positions[0].entryTime=s.lastTime+1,
+    s=>s.killSwitch='false',
+    s=>s.peak=1,
+    s=>s.dayStart=-1
+  ]){
+    const state=structuredClone(original);
+    corrupt(state);
+    assert.throws(()=>createPortfolioPaper(config,state),RangeError);
+  }
+  assert.throws(()=>createPortfolioPaper({...config,fee:0.001},original),RangeError);
+  assert.deepEqual(engine.save(),original);
+});
+
+test('saved and restored records do not alias the running portfolio',()=>{
+  const engine=createPortfolioPaper(config);
+  engine.step({time,bars:bars(time),signals,correlations:correlations(time),allowEntry:true});
+  const saved=engine.save(),restored=createPortfolioPaper(config,saved),before=restored.snapshot();
+  saved.positions[0].qty=999;
+  saved.cash=0;
+  assert.deepEqual(restored.snapshot(),before);
+  assert.deepEqual(engine.snapshot(),before);
+});
