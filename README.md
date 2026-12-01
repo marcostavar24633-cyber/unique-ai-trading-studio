@@ -60,3 +60,9 @@ node --check worker/index.js
 Если Bybit возвращает 403 на запросы Worker, терминал обращается к публичному API Bybit
 напрямую из браузера и показывает фактический источник. Доступность прямых запросов
 зависит от сети пользователя. Плановый сканер Cloudflare продолжает использовать Worker.
+
+## Документация проекта
+
+[План](MASTER_PLAN.md) · [Архитектура](ARCHITECTURE.md) · [Backlog](BACKLOG.md) ·
+[Статус](DEVELOPMENT_STATUS.md) · [Стратегии](STRATEGIES.md) ·
+[Риск](RISK_MANAGEMENT.md) · [Бэктест](BACKTEST_REPORT.md) · [Изменения](CHANGELOG.md)
