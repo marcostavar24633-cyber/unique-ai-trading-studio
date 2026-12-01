@@ -17,12 +17,40 @@ export function validateHistory(rows) {
   }
 }
 
-export function createPaper(config = defaults) {
+function validPosition(position, lastTime) {
+  return ['entry', 'stop', 'target', 'qty', 'cost'].every(key =>
+    Number.isFinite(position?.[key]) && position[key] > 0) &&
+    position.stop < position.entry && position.target > position.entry &&
+    Number.isSafeInteger(position.entryTime) && position.entryTime >= 0 && position.entryTime <= lastTime;
+}
+
+function validateCheckpoint(state) {
+  const { cash, peak, maxDrawdown, fees, wins, halted, lastTime, lastPrice, position, journal } = state;
+  if (![cash, peak, maxDrawdown, fees].every(value => Number.isFinite(value) && value >= 0) ||
+    peak <= 0 || maxDrawdown > 1 || typeof halted !== 'boolean' || !Number.isSafeInteger(lastTime) ||
+    lastTime < -1 || (lastTime === -1 ? lastPrice !== null : !(Number.isFinite(lastPrice) && lastPrice > 0)) ||
+    (position !== null && !validPosition(position, lastTime)) ||
+    !Array.isArray(journal) || !journal.every(trade => validPosition(trade, lastTime) &&
+      Number.isSafeInteger(trade.exitTime) && trade.exitTime >= trade.entryTime && trade.exitTime <= lastTime &&
+      Number.isFinite(trade.exitPrice) && trade.exitPrice > 0 && Number.isFinite(trade.pnl) &&
+      typeof trade.reason === 'string') ||
+    wins !== journal.filter(trade => trade.pnl > 0).length) {
+    throw new RangeError('Повреждено сохранение виртуального счёта');
+  }
+}
+
+export function createPaper(config = defaults, checkpoint) {
+  config = { ...config };
   validateConfig(config);
   const { balance, fee, slippage, drawdown } = config;
   let cash = balance, position = null, peak = balance, maxDrawdown = 0;
-  let fees = 0, wins = 0, halted = false, lastTime = -1, lastPrice;
-  const journal = [];
+  let fees = 0, wins = 0, halted = false, lastTime = -1, lastPrice = null;
+  let journal = [];
+  if (checkpoint !== undefined) {
+    validateCheckpoint(checkpoint);
+    ({ cash, position, peak, maxDrawdown, fees, wins, halted, lastTime, lastPrice, journal } =
+      structuredClone(checkpoint));
+  }
 
   const net = (price, qty) => price * qty * (1 - slippage) * (1 - fee);
 
@@ -75,5 +103,10 @@ export function createPaper(config = defaults) {
       position: position && { ...position }, maxDrawdown, halted, fees, wins, trades: journal.length };
   }
 
-  return { step, finish, snapshot, canEnter: () => !position && !halted, journal: () => journal.map(trade => ({ ...trade })) };
+  function save() {
+    return structuredClone({ cash, position, peak, maxDrawdown, fees, wins, halted, lastTime, lastPrice, journal });
+  }
+
+  return { step, finish, snapshot, save, canEnter: () => !position && !halted,
+    journal: () => journal.map(trade => ({ ...trade })) };
 }

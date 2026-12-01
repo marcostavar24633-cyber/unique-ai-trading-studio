@@ -5,7 +5,7 @@
 <label>Лимит просадки (%) <input id="drawdown" type="number" min="1" max="100" step="1" value="20"></label>
 <p class="muted">Лимиты применяются и к бэктесту. Гэп может увеличить убыток. Просадка считается по закрытиям свечей с учётом исполнения.</p>
 <button id="paperStart">Запустить на новых свечах</button> <button id="paperStop" disabled>Закрыть сессию</button>
-<p id="paperStatus" class="muted" role="status">10 000 USDT · виртуальный счёт на время открытой вкладки</p>
+<p id="paperStatus" class="muted" role="status">10 000 USDT · виртуальный счёт с восстановлением в этой вкладке</p>
 <div class="scan-scroll"><table><caption>Последние виртуальные сделки</caption><thead><tr><th>Время выхода</th><th>Причина</th><th>P/L, USDT</th></tr></thead><tbody id="paperJournal"></tbody></table></div></section><section class="panel"><h2>Мультитаймфреймовый анализ</h2><button id="mtf">Проверить 1m / 5m / 15m / 1h / 4h</button><p id="mtfResult" class="muted" role="status">Ожидание проверки</p><h2>AI Intelligence</h2><p class="muted">Модуль ИИ пока не подключён. Сигналы не генерируются.</p></section></aside><section class="panel" id="scanner"><h2>Market Scanner PRO</h2><div class="toolbar"><button id="scan">Сканировать рынок</button><label>Сортировка <select id="sort"><option value="vol">Волатильность</option><option value="trend">Сила тренда</option></select></label><span id="scanStatus" role="status">Готов к запуску</span></div><p class="muted">Bybit Spot · ATR в % цены · диапазон 20 закрытых свечей.</p><div class="scan-scroll"><table><thead><tr><th>Пара</th><th>Тренд</th><th>ATR %</th><th>Поддержка</th><th>Сопротивление</th></tr></thead><tbody id="scanRows"></tbody></table></div></section></main><script type="module">
 import { rsi, ema, technical, strength, marketRegime, structure, volumeSummary, divergences } from "./trading/analytics.mjs";
 import { setupTrade, strategies, warmup } from "./trading/strategies.mjs";
@@ -69,6 +69,44 @@ $('backtest').onclick = () => {
 };
 
 let paper = null;
+const paperStorageKey = 'trading.paper.v1';
+
+function savePaper() {
+  const { engine, ...session } = paper;
+  try {
+    sessionStorage.setItem(paperStorageKey, JSON.stringify({ ...session, checkpoint: engine.save() }));
+    return '';
+  } catch {
+    return 'Браузер не сохранил состояние. При обновлении вкладки журнал может быть потерян.';
+  }
+}
+
+function restorePaper() {
+  try {
+    const raw = sessionStorage.getItem(paperStorageKey);
+    if (!raw) return;
+    const { checkpoint, ...session } = JSON.parse(raw);
+    const { symbol, period, strategy, last, firstEntry, active, settings } = session;
+    if (!pairs.includes(symbol) || !Object.hasOwn(intervalCodes, period) ||
+      !Object.hasOwn(strategies, strategy) || typeof active !== 'boolean' ||
+      !Number.isSafeInteger(last) || !Number.isSafeInteger(firstEntry) ||
+      !checkpoint || checkpoint.lastTime > last || (!active && checkpoint.position) || !settings) {
+      throw Error('Повреждено сохранение');
+    }
+    const engine = createPaper(settings, checkpoint);
+    paper = { ...session, engine };
+    if (active) {
+      $('symbol').value = symbol;
+      $('interval').value = period;
+      $('strategyType').value = strategy;
+    }
+    $('paperStart').disabled = active;
+    $('paperStop').disabled = !active;
+    renderPaper(active ? 'Сессия восстановлена. Ожидаем котировки.' : 'Сессия закрыта.');
+  } catch {
+    $('paperStatus').textContent = 'Сессию не удалось восстановить. Можно открыть новый виртуальный счёт.';
+  }
+}
 function renderPaper(note = '') {
   const { engine, symbol, period, strategy } = paper;
   const state = engine.snapshot();
@@ -115,7 +153,7 @@ function updatePaper(symbol, period) {
         paper.last = rows[i][0];
       }
     }
-    renderPaper('Ожидаем следующую закрытую свечу.');
+    renderPaper((index >= 0 && savePaper()) || 'Ожидаем следующую закрытую свечу.');
   } catch (error) {
     renderPaper(error.message);
   }
@@ -131,12 +169,13 @@ $('paperStart').onclick = () => {
     if (rows.length < warmup || last + 2 * duration <= Date.now()) {
       throw Error('Нужны свежие закрытые свечи для запуска.');
     }
-    const engine = createPaper(config());
-    paper = { engine, symbol, period, strategy: $('strategyType').value, last,
+    const settings = config();
+    const engine = createPaper(settings);
+    paper = { engine, settings, symbol, period, strategy: $('strategyType').value, last,
       firstEntry: Math.ceil(Date.now() / duration) * duration, active: true };
     $('paperStart').disabled = true;
     $('paperStop').disabled = false;
-    renderPaper('Ожидаем следующую закрытую свечу.');
+    renderPaper(savePaper() || 'Ожидаем следующую закрытую свечу.');
   } catch (error) {
     $('paperStatus').textContent = error.message;
   }
@@ -147,8 +186,9 @@ $('paperStop').onclick = () => {
   paper.active = false;
   $('paperStart').disabled = false;
   $('paperStop').disabled = true;
-  renderPaper('Сессия закрыта по последней обработанной цене.');
+  renderPaper(savePaper() || 'Сессия закрыта по последней обработанной цене.');
 };
+restorePaper();
 load();
 setInterval(load,30000);
 </script></body></html>

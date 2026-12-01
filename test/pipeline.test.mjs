@@ -65,3 +65,22 @@ test('modifying the holdout cannot affect selection and stats on the training pe
   assert.throws(() => validateHistory([bars[0], bars[0]]), RangeError);
   assert.throws(() => evaluate(bars.slice(0, 99), settings), RangeError);
 });
+
+test('restoring an open position preserves subsequent fills and drawdown state', () => {
+  const first = createPaper(settings);
+  first.step([1, 100, 101, 99, 100, 10], signal);
+  const checkpoint = JSON.parse(JSON.stringify(first.save()));
+  const restored = createPaper(settings, checkpoint);
+  assert.deepEqual(restored.snapshot(), first.snapshot());
+  assert.throws(() => restored.step([1, 100, 101, 99, 100, 10], signal), RangeError);
+  for (const engine of [first, restored]) engine.step([2, 80, 85, 75, 80, 10], null);
+  assert.deepEqual(restored.save(), first.save());
+  assert.throws(() => createPaper(settings, { ...checkpoint, cash: -1 }), RangeError);
+});
+
+test('a session closed before its first candle can be restored', () => {
+  const original = createPaper(settings);
+  original.finish();
+  assert.deepEqual(createPaper(settings, JSON.parse(JSON.stringify(original.save()))).snapshot(),
+    original.snapshot());
+});
