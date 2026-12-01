@@ -23,3 +23,18 @@
 ## Bybit orderbook reconstruction
 
 Added snapshot/delta reconstruction, zero-size deletion, duplicate suppression, regression rejection and fresh state per connection (3da8721, 65aaefe). Added mock WebSocket regression test (b64fd76). Non-contiguous update IDs are accepted; numeric price keys may limit precision. Live feed and reconnect acceptance remain unverified. CI query: []. Stage B remains open. No live orders or merge.
+
+
+## 01.12.2026 — контрольная точка приёмки B
+
+Проверенная база: `57d3cd1eb5d9435211e3ce1f3c21af3726c10a74`, 64 коммита в PR #1. GitHub Actions [Trading checks](https://github.com/marcostavar24633-cyber/unique-ai-trading-studio/actions/runs/46724006293) завершился успешно. Проверки включают Node test suite, синтаксис Worker и браузерного модуля. Это не заменяет живую интеграционную приёмку.
+
+| Компонент | Реализация и доказательства | Остаток |
+|---|---|---|
+| WS | Независимая свежесть стакана и свечей, таймаут подписки, проверка OHLCV, восстановление snapshot/delta; тесты bybit-ws | Живой поток, фактический reconnect, гарантия непрерывности последовательности |
+| Spot Order Flow | REST-свежесть, WS-стакан, ограниченная лента сделок, дельта за 60 секунд, очистка при отказе | Проверка браузера на публичном потоке и при потере сети |
+| NO TRADE | live-entry-gate, allowEntry, тесты блокировки новых входов и защитных выходов | Браузерная интеграционная проверка; серверный forward runner пока не имеет эквивалентной WS-защиты |
+| Linear REST | OI с ограниченной пагинацией, Funding Rate, нормализация, тесты ошибок 403/429/503, отображение в терминале | Проверка реальных схем, лимитов и периодичности API |
+| Linear WS | Окно наблюдаемых ликвидаций, Long/Short, оценочный notional, тесты пустого окна и переполнения | Живая проверка подписки, восстановления, корректности отсутствия событий; протокол не предоставляет уникальный ID ликвидации |
+
+Этап B не закрыт. Не подтверждены работа живого WS, мобильный интерфейс новых панелей, деплой Cloudflare и доступность длительного forward-процесса. Полное исходное ТЗ недоступно; рабочие критерии — MASTER_PLAN и BACKLOG. Реальные сделки, приватные торговые API и обход региональных ограничений запрещены. Merge в main не выполнен.
