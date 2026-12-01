@@ -1,0 +1,31 @@
+const workerUrl = 'https://unique-ai-trading-studio.marcostavar24633.workers.dev/api/klines';
+const bybitUrl = 'https://api.bybit.com/v5/market/kline';
+
+export function createMarketClient(request = fetch) {
+  let useDirect = false;
+
+  async function get(endpoint, params, timeout) {
+    const url = new URL(endpoint);
+    url.search = new URLSearchParams(params);
+    const response = await request(url, { signal: AbortSignal.timeout(timeout), credentials: 'omit' });
+    const data = await response.json().catch(() => null);
+    return { response, data };
+  }
+
+  return async function candles(params, timeout = 12000) {
+    let source = 'Bybit Spot напрямую';
+    let result;
+    if (!useDirect) {
+      result = await get(workerUrl, params, timeout);
+      if (result.response.status === 502 && result.data?.upstreamStatus === 403) useDirect = true;
+      else source = 'Bybit Spot через Cloudflare Workers';
+    }
+    if (useDirect) result = await get(bybitUrl, { ...params, category: 'spot' }, timeout);
+    const { response, data } = result;
+    if (!response.ok) throw new Error(`${source}: HTTP ${response.status}`);
+    if (data?.retCode !== 0 || !Array.isArray(data.result?.list)) {
+      throw new Error(`${source}: некорректный ответ`);
+    }
+    return { list: data.result.list, source };
+  };
+}

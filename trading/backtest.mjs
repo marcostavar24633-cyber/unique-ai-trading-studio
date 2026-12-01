@@ -21,10 +21,31 @@ export function evaluate(rows, config) {
   if (split - warmup < 20 || rows.length - split < 20) {
     throw new RangeError('Для разделения истории нужно минимум 100 закрытых свечей');
   }
+  return evaluateWindow(rows, config, warmup, split, rows.length);
+}
+
+function evaluateWindow(rows, config, trainStart, split, end) {
   const training = Object.keys(strategies)
-    .map(strategy => ({ strategy, ...run(rows, config, strategy, warmup, split) }))
+    .map(strategy => ({ strategy, ...run(rows, config, strategy, trainStart, split) }))
     .sort((a, b) => b.equity - a.equity);
   const winner = training.find(result => result.trades > 0);
   return { split, training, winner: winner?.strategy,
-    control: winner && run(rows, config, winner.strategy, split, rows.length) };
+    control: winner && run(rows, config, winner.strategy, split, end) };
+}
+
+
+export function walkForward(rows, config) {
+  validateHistory(rows);
+  const available = rows.length - warmup;
+  if (available < 100) {
+    throw new RangeError('Для пошаговой проверки нужно минимум 150 закрытых свечей');
+  }
+  const boundary = block => warmup + Math.floor(available * block / 5);
+  return [2, 3, 4].map(block => {
+    const trainStart = boundary(block - 2);
+    const start = boundary(block);
+    const end = boundary(block + 1);
+    const { winner, control } = evaluateWindow(rows, config, trainStart, start, end);
+    return { trainStart, start, end, winner, control };
+  });
 }

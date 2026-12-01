@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { advance, evaluate } from '../trading/backtest.mjs';
+import { advance, evaluate, walkForward } from '../trading/backtest.mjs';
 import { createPaper, defaults, validateHistory } from '../trading/paper.mjs';
 import { sizeLong } from '../trading/risk.mjs';
 
@@ -83,4 +83,20 @@ test('a session closed before its first candle can be restored', () => {
   original.finish();
   assert.deepEqual(createPaper(settings, JSON.parse(JSON.stringify(original.save()))).snapshot(),
     original.snapshot());
+});
+
+test('walk-forward uses non-overlapping control windows and excludes future candles from selection', () => {
+  const baseline = walkForward(bars, settings);
+  assert.equal(baseline.length, 3);
+  assert.equal(baseline[0].trainStart, 50);
+  assert.equal(baseline[2].end, bars.length);
+  for (const [index, window] of baseline.entries()) {
+    if (index > 0) assert.equal(baseline[index - 1].end, window.start);
+    const modified = bars.map((row, i) => i < window.start ? row :
+      row.map((value, column) => column > 0 && column < 5 ? value * .8 : value));
+    const rerun = walkForward(modified, settings);
+    assert.deepEqual(rerun.slice(0, index), baseline.slice(0, index));
+    assert.equal(rerun[index].winner, window.winner);
+  }
+  assert.throws(() => walkForward(bars.slice(0, 149), settings), RangeError);
 });
