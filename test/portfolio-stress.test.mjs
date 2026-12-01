@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {stressPortfolio} from '../trading/portfolio-stress.mjs';
+import {comparePortfolioAlgorithms} from '../trading/portfolio-comparison.mjs';
+const duration=60000,start=1700000040000,n=240,calibrationBars=210;
+const make=()=>Object.fromEntries(['BTCUSDT','ETHUSDT'].map((symbol,j)=>[symbol,{category:'spot',symbol,rows:Array.from({length:n},(_,i)=>{
+  const close=300+2*i+Math.sin(i*(j+1))*0.2;
+  return [start+i*duration,close-0.2,close+0.3,close-0.4,close,10];
+})}]));
+const options={duration,cutoff:start+n*duration,calibrationBars,config:{balance:10000,fee:0.001,slippage:0.0005},
+  walkForward:{minTrades:1},adaptive:{stabilityOptions:{minWindows:1,minTrades:1}}};
+test('default scenarios preserve input and report deltas for all algorithms',()=>{
+  const input=make(),copy=structuredClone(input);
+  const result=stressPortfolio(input,options);
+  assert.deepEqual(input,copy);
+  assert.equal(result.mode,'hypothetical-stress');
+  assert.equal(result.costPolicy,'recalibrate-per-scenario');
+  assert.equal(result.scenarios.length,3);
+  assert.equal(result.summary.length,9);
+  assert.equal(result.scenarios[1].shockTime,start+(calibrationBars+5)*duration);
+  assert.deepEqual(result.scenarios[1].evidenceSummary,result.baseline.evidenceSummary);
+  for(const scenario of result.scenarios){
+    assert.equal(scenario.results.length,9);
+    for(const row of scenario.results){
+      const base=result.baseline.results.find(r=>r.strategy===row.strategy);
+      assert.equal(row.returnDelta,row.returnFraction-base.returnFraction);
+      assert.equal(row.drawdownDelta,row.maxDrawdown-base.maxDrawdown);
+    }
+  }
+  for(const row of result.summary){
+    const variants=result.scenarios.map(s=>s.results.find(r=>r.strategy===row.strategy));
+    assert.equal(row.worstScenarioReturn,Math.min(...variants.map(r=>r.returnFraction)));
+    assert.equal(row.worstScenarioDrawdown,Math.max(...variants.map(r=>r.maxDrawdown)));
+    assert.equal(row.profitableScenarios,variants.filter(r=>r.returnFraction>0).length);
+  }
+});
+test('neutral scenario exactly reproduces baseline metrics',()=>{
+  const result=stressPortfolio(make(),options,{scenarios:[{id:'neutral'}]});
+  assert.ok(result.scenarios[0].results.every(r=>r.returnDelta===0&&r.drawdownDelta===0));
+});
+test('cost scenario matches independent recalibration with higher execution costs',()=>{
+  const result=stressPortfolio(make(),options,{scenarios:[{id:'cost',feeMultiplier:2,slippageMultiplier:3}]});
+  const expected=comparePortfolioAlgorithms(make(),{...options,config:{...options.config,fee:0.002,slippage:0.0015}});
+  assert.deepEqual(result.scenarios[0].evidenceSummary,expected.evidenceSummary);
+  for(const row of result.scenarios[0].results){
+    assert.equal(row.equity,expected.results.find(r=>r.strategy===row.strategy).equity);
+  }
+});
+test('invalid scenarios fail before simulation',()=>{
+  for(const scenarios of [[],[{id:'baseline'}],[{id:'x'},{id:'x'}],[{id:'x',feeMultiplier:100}],[{id:'x',slippageMultiplier:0.5}],[{id:'x',shockFraction:0.9}],[{id:'x',shockFraction:0.1,shockOffset:30}],[{id:'x',shockOffset:-1}]]){
+    assert.throws(()=>stressPortfolio(make(),options,{scenarios}),RangeError);
+  }
+});
