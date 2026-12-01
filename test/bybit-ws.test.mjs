@@ -155,3 +155,31 @@ test('valid zero-volume flat candle is accepted',()=>{
     assert.equal(events.length,1);
   }finally{stream.close();}
 });
+
+test('reconnect resubscribes and requires fresh book and candle; old socket is ignored',async()=>{
+  const events=[],statuses=[];
+  const stream=connectBybitMarket({category:'spot',symbol:'BTCUSDT',WebSocketImpl:Socket,onData:x=>events.push(x),onStatus:x=>statuses.push(x)});
+  const ack=s=>{s.onopen();s.receive({op:'subscribe',success:true});};
+  const book=(s,u,price)=>s.receive({topic:'orderbook.50.BTCUSDT',ts:Date.now(),type:'snapshot',data:{s:'BTCUSDT',u,seq:u,b:[[price,'1']],a:[['101','1']]}});
+  const candle=s=>{const start=Math.floor(Date.now()/60000)*60000;s.receive({topic:'kline.1.BTCUSDT',ts:Date.now(),type:'snapshot',data:[{interval:'1',confirm:false,start,end:start+59999,open:'100',high:'101',low:'99',close:'100',volume:'1',turnover:'100'}]});};
+  try{
+    const first=Socket.instances.at(-1);ack(first);book(first,100,'99');candle(first);
+    assert.equal(statuses.at(-1).state,'ready');
+    first.onclose();
+    assert.equal(statuses.at(-1).state,'unavailable');
+    const deadline=Date.now()+3000;
+    while(Socket.instances.at(-1)===first&&Date.now()<deadline)await new Promise(r=>setTimeout(r,10));
+    const second=Socket.instances.at(-1);assert.notEqual(second,first);
+    ack(second);assert.deepEqual(second.sent[0],first.sent[0]);
+    const count=events.length;
+    book(first,101,'98');candle(first);first.onclose();
+    assert.equal(events.length,count);
+    book(second,1,'97');
+    assert.deepEqual(events.at(-1).data.b,[['97','1']]);
+    assert.equal(statuses.at(-1).state,'subscribed');
+    candle(second);
+    assert.equal(statuses.at(-1).state,'ready');
+    assert.equal(statuses.at(-1).generation,2);
+    assert.equal(events.at(-1).generation,2);
+  }finally{stream.close();}
+});
