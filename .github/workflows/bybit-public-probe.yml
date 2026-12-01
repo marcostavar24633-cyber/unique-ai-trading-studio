@@ -1,6 +1,11 @@
 name: Bybit public integration
 on:
   workflow_dispatch:
+  push:
+    branches: [codex/paper-trading-pipeline]
+    paths:
+      - '.github/workflows/bybit-public-probe.yml'
+      - 'scripts/bybit-ws-probe.mjs'
 permissions:
   contents: read
 jobs:
