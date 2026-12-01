@@ -17,6 +17,7 @@
 <button id="liveFlowToggle">Включить живой поток Bybit</button>
 <p id="liveFlowStatus" class="muted" role="status">NO TRADE · Живой поток выключен.</p>
 <p id="liveFlowBook" class="muted"></p>
+<p id="liveFlowTrades" class="muted"></p>
 <p id="flowResult" class="muted" role="status">Выберите пару и запросите снимок.</p>
 <h2>AI Intelligence</h2><p class="muted">Модуль ИИ пока не подключён. Сигналы не генерируются.</p></section></aside><section class="panel" id="scanner"><h2>Market Scanner PRO</h2><div class="toolbar"><button id="scan">Сканировать рынок</button><label>Сортировка <select id="sort"><option value="vol">Волатильность</option><option value="trend">Сила тренда</option></select></label><span id="scanStatus" role="status">Готов к запуску</span></div><p class="muted">Bybit Spot · ATR в % цены · диапазон 20 закрытых свечей.</p><div class="scan-scroll"><table><thead><tr><th>Пара</th><th>Тренд</th><th>ATR %</th><th>Поддержка</th><th>Сопротивление</th></tr></thead><tbody id="scanRows"></tbody></table></div></section></main><script type="module">
 import { rsi, ema, technical, strength, marketRegime, structure, volumeSummary, divergences } from "./trading/analytics.mjs";
@@ -26,6 +27,7 @@ import { createPaper, defaults } from "./trading/paper.mjs";
 import { structureEvents } from "./trading/structure-events.mjs";
 import { getOrderFlow, summarizeBook } from "./trading/order-flow.mjs";
 import { connectBybitMarket } from "./trading/bybit-ws.mjs";
+import { createLiveTrades } from "./trading/live-trades.mjs";
 import { extendedIndicators } from "./trading/indicators.mjs";
 import { closedAt, normalizeBybitCandles, validateHistory, validateSnapshot } from "./trading/candles.mjs";
 import { createMarketClient } from "./trading/market.mjs";
@@ -343,10 +345,10 @@ $('flowRefresh').onclick = async () => {
 };
 
 
-let liveStream=null, liveEnabled=false, liveToken=0, liveBook=null, liveReady=false;
-const liveStatus=$('liveFlowStatus'), liveBookNode=$('liveFlowBook');
+let liveStream=null, liveEnabled=false, liveToken=0, liveBook=null, liveReady=false, liveTape=null;
+const liveStatus=$('liveFlowStatus'), liveBookNode=$('liveFlowBook'), liveTradeNode=$('liveFlowTrades');
 function clearLive(message){
-  liveReady=false;liveBook=null;liveBookNode.textContent='';
+  liveReady=false;liveBook=null;liveTape?.reset();liveBookNode.textContent='';liveTradeNode.textContent='';
   liveStatus.textContent='NO TRADE · '+message;
 }
 function stopLive(){
@@ -357,6 +359,7 @@ function stopLive(){
 function startLive(){
   stopLive();
   const token=liveToken,symbol=$('symbol').value,interval=intervalCodes[$('interval').value];
+  liveTape=createLiveTrades(symbol);
   clearLive('Подключение к Bybit Spot…');
   try{
     liveStream=connectBybitMarket({category:'spot',symbol,interval,
@@ -369,6 +372,8 @@ function startLive(){
         if(token!==liveToken)return;
         if(event.topic.startsWith('orderbook.')){
           liveBook=summarizeBook({...event.data,ts:event.timestamp},symbol);
+        } else if(event.topic.startsWith('publicTrade.')) {
+          liveTape.ingest(event.data);
         }
       }
     });
@@ -384,9 +389,11 @@ setInterval(()=>{
   if(!liveEnabled||!liveReady||!liveBook)return;
   const age=Date.now()-liveBook.time;
   if(age>15000||age< -5000){
-    liveBookNode.textContent='';liveStatus.textContent='NO TRADE · Стакан устарел.';return;
+    liveBookNode.textContent='';liveTradeNode.textContent='';liveStatus.textContent='NO TRADE · Стакан устарел.';return;
   }
-  liveStatus.textContent='Bybit Spot · Стакан и поток свечей доступны. Не является торговым сигналом.';
+  const tape=liveTape?.summary();
+  liveStatus.textContent=tape?'Bybit Spot · Стакан, свечи и сделки доступны. Не является торговым сигналом.':'NO TRADE · Нет актуальной ленты сделок для Order Flow.';
+  liveTradeNode.textContent=tape?'Сделки за последние 60 с (с момента подключения): '+tape.count+' · Buy '+tape.buy.toPrecision(6)+' / Sell '+tape.sell.toPrecision(6)+' · Δ '+tape.delta.toPrecision(6):'Лента сделок недоступна.';
   liveBookNode.textContent='Bid '+liveBook.bid+' / Ask '+liveBook.ask+' USDT · спред '+liveBook.spreadBps.toFixed(2)+' б.п. · дисбаланс '+(100*liveBook.imbalance).toFixed(1)+'% · '+new Date(liveBook.time).toLocaleTimeString('ru-RU');
 },500);
 window.addEventListener('pagehide',()=>{liveEnabled=false;stopLive();$('liveFlowToggle').textContent='Включить живой поток Bybit';});
