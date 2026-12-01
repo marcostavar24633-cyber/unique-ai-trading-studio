@@ -3,9 +3,16 @@ import {open,mkdir,realpath,mkdtemp,rename,rm} from 'node:fs/promises';
 import {dirname,basename,join,resolve} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createPortfolioPaper} from './portfolio-paper.mjs';
+import {createPortfolioSession} from './portfolio-session.mjs';
 
 // Linux-only storage. All cooperating writers must hold this kernel lock.
 export async function openPortfolioStore(path,config={}){
+  return openStore(path,raw=>createPortfolioPaper(config,raw).save(),state=>state);
+}
+export async function openPortfolioSessionStore(path,config={}, {maxPoints=10000}={}){
+  return openStore(path,checkpoint=>createPortfolioSession(config,{maxPoints,checkpoint}).save(),state=>state.portfolio);
+}
+async function openStore(path,normalize,portfolio){
   if(process.platform!=='linux'||typeof path!=='string'||!path.trim())throw new RangeError('Linux portfolio state path required');
   const requested=resolve(path);
   await mkdir(dirname(requested),{recursive:true,mode:0o700});
@@ -30,18 +37,19 @@ export async function openPortfolioStore(path,config={}){
       const stat=await file.stat();
       if(!stat.isFile()||stat.size>32*1024*1024)throw new Error('Invalid portfolio state file');
       const raw=JSON.parse(await file.readFile('utf8'));
-      return createPortfolioPaper(config,raw).save();
+      return normalize(raw);
     }catch(error){if(error.code==='ENOENT')return null;throw error;}
     finally{await file?.close();}
   }
   return {
     load:()=>exclusive(read),
     save:checkpoint=>exclusive(async()=>{
-      const state=createPortfolioPaper(config,checkpoint).save();
+      const state=normalize(checkpoint);
       const previous=await read();
-      if(previous&&state.lastTime<previous.lastTime)throw new RangeError('Portfolio checkpoint regression');
-      if(previous&&state.lastTime===previous.lastTime){
-        const old={...previous,killSwitch:state.killSwitch};
+      if(previous&&portfolio(state).lastTime<portfolio(previous).lastTime)throw new RangeError('Portfolio checkpoint regression');
+      if(previous&&portfolio(state).lastTime===portfolio(previous).lastTime){
+        const old=structuredClone(previous);
+        portfolio(old).killSwitch=portfolio(state).killSwitch;
         if(JSON.stringify(old)!==JSON.stringify(state))throw new RangeError('Conflicting portfolio checkpoint');
       }
       const payload=JSON.stringify(state)+'\n';
