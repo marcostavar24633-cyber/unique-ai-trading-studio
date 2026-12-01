@@ -1,0 +1,179 @@
+import { spawnSync } from 'node:child_process';
+import { constants } from 'node:fs';
+import { lstat, mkdir, mkdtemp, open, realpath, rename, rm } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { normalizeBybitCandles } from '../trading/candles.mjs';
+import { advanceForward, createForward, nextForwardTime } from '../trading/forward.mjs';
+import { createPaper } from '../trading/paper.mjs';
+import { lookback } from '../trading/strategies.mjs';
+
+const duration = 15 * 60 * 1000;
+const pollInterval = 60 * 1000;
+const requestLimit = 1000;
+const symbol = 'BTCUSDT';
+const publicKline = 'https://api.bybit.com/v5/market/kline';
+
+function log(message, error = false) {
+  (error ? console.error : console.log)(`${new Date().toISOString()} ${message}`);
+}
+
+async function acquireLock(statePath) {
+  const file = await open(`${statePath}.lock`, constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW, 0o600);
+  try {
+    if (!(await file.stat()).isFile()) throw new Error('Путь блокировки должен вести к обычному файлу');
+    // Descriptor 3 is a duplicate of the parent's open file description, which retains the kernel lock.
+    const result = spawnSync('flock', ['-n', '-E', '75', '3'], {
+      stdio: ['ignore', 'ignore', 'pipe', file.fd], encoding: 'utf8',
+    });
+    if (result.error) {
+      if (result.error.code === 'ENOENT') throw new Error('Для запуска требуется flock из util-linux');
+      throw result.error;
+    }
+    if (result.status === 75) throw new Error('Этот файл состояния уже используется другим процессом');
+    if (result.status !== 0) throw new Error(`Не удалось заблокировать состояние: ${result.stderr.trim()}`);
+    return file;
+  } catch (error) {
+    await file.close();
+    throw error;
+  }
+}
+
+async function readState(statePath) {
+  let file;
+  try {
+    file = await open(statePath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    if (!(await file.stat()).isFile()) throw new Error('Состояние должно храниться в обычном файле');
+    const state = JSON.parse(await file.readFile('utf8'));
+    if (state?.symbol !== symbol || state.interval !== '15') throw new Error('Файл состояния должен содержать сессию BTCUSDT 15m');
+    return advanceForward(state, [], state.startedAt);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  } finally {
+    await file?.close();
+  }
+}
+
+async function saveState(statePath, state) {
+  const parent = dirname(statePath);
+  const tempDir = await mkdtemp(join(parent, '.paper-forward-'));
+  const tempPath = join(tempDir, 'state.json');
+  try {
+    const file = await open(tempPath, 'wx', 0o600);
+    try {
+      await file.writeFile(`${JSON.stringify(state)}\n`);
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+    await rename(tempPath, statePath);
+    const directory = await open(parent, 'r');
+    try {
+      await directory.sync();
+    } finally {
+      await directory.close();
+    }
+  } finally {
+    await rm(tempDir, { recursive: true, force: true });
+  }
+}
+
+async function inhibitEntries(statePath, state) {
+  if (state.checkpoint.limits?.killSwitch) return state;
+  try {
+    await lstat(`${statePath}.halt`);
+  } catch (error) {
+    if (error.code === 'ENOENT') return state;
+    throw error;
+  }
+  const paper = createPaper(state.config, state.checkpoint);
+  paper.setKillSwitch(true);
+  const halted = { ...state, checkpoint: paper.save() };
+  await saveState(statePath, halted);
+  log('Аварийный запрет на новые входы сохранён');
+  return halted;
+}
+
+async function requestCandles(first, last) {
+  const url = new URL(publicKline);
+  url.search = new URLSearchParams({
+    category: 'spot', symbol, interval: '15', limit: String(requestLimit),
+    start: String(first), end: String(last),
+  });
+  const response = await fetch(url, { signal: AbortSignal.timeout(12_000), redirect: 'error' });
+  if (!response.ok) throw new Error(`Bybit Spot: HTTP ${response.status}`);
+  const data = await response.json();
+  if (data?.retCode !== 0 || data.result?.symbol !== symbol || data.result?.category !== 'spot' ||
+      !Array.isArray(data.result.list) || !Number.isSafeInteger(data.time)) {
+    throw new Error('Bybit Spot: ответ со свечами не прошёл проверку');
+  }
+  if (data.time < last + duration) throw new Error('Bybit Spot ещё не закрыл последнюю запрошенную свечу');
+  return normalizeBybitCandles(data.result.list).filter(([time]) => time >= first && time <= last);
+}
+
+async function poll(statePath, signal) {
+  let state = await readState(statePath);
+  if (!state) {
+    state = createForward({ symbol, strategy: 'base', startedAt: Date.now() });
+    await saveState(statePath, state);
+    log(`Начата виртуальная сессия ${symbol} 15m, стратегия ${state.strategy}`);
+  }
+  state = await inhibitEntries(statePath, state);
+  const latest = Math.floor(Date.now() / duration) * duration - duration;
+  let next = nextForwardTime(state);
+  while (next <= latest && !signal.aborted) {
+    const last = Math.min(latest, next + (requestLimit - lookback - 1) * duration);
+    const rows = await requestCandles(next - lookback * duration, last);
+    state = await inhibitEntries(statePath, state);
+    state = advanceForward(state, rows, last + duration);
+    await saveState(statePath, state);
+    log(`Свечей обработано: ${(last - next) / duration + 1}; последняя: ${new Date(state.lastTime).toISOString()}; сделок: ${state.checkpoint.journal.length}`);
+    next = nextForwardTime(state);
+  }
+}
+
+async function main(args) {
+  if (args.includes('--help') && args.length === 1) {
+    console.log('node --use-env-proxy scripts/paper-forward.mjs [--once] /path/to/state.json');
+    return;
+  }
+  const once = args[0] === '--once';
+  const [path] = once ? args.slice(1) : args;
+  if (!path || path.startsWith('-') || args.length !== (once ? 2 : 1)) {
+    throw new Error('Укажите путь: node --use-env-proxy scripts/paper-forward.mjs [--once] /path/to/state.json');
+  }
+  const requested = resolve(path);
+  const parent = dirname(requested);
+  await mkdir(parent, { recursive: true, mode: 0o700 });
+  const statePath = join(await realpath(parent), basename(requested));
+  const lock = await acquireLock(statePath);
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+  try {
+    while (!controller.signal.aborted) {
+      try {
+        await poll(statePath, controller.signal);
+      } catch (error) {
+        if (once) throw error;
+        log(error.message, true);
+      }
+      if (once) break;
+      try {
+        await delay(pollInterval, undefined, { signal: controller.signal });
+      } catch (error) {
+        if (!controller.signal.aborted) throw error;
+      }
+    }
+  } finally {
+    process.off('SIGINT', stop);
+    process.off('SIGTERM', stop);
+    await lock.close();
+  }
+}
+
+main(process.argv.slice(2)).catch(error => {
+  log(error.message, true);
+  process.exitCode = 1;
+});

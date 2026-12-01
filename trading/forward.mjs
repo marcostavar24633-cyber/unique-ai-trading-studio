@@ -1,0 +1,56 @@
+import { advance } from './backtest.mjs';
+import { validateHistory } from './candles.mjs';
+import { createPaper, defaults } from './paper.mjs';
+import { lookback, strategies } from './strategies.mjs';
+
+const duration = 15 * 60000;
+
+function timestamp(value) {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
+function validateSession({ version, interval, startedAt, symbol, strategy }) {
+  if (version !== 1 || interval !== '15' || !timestamp(startedAt) ||
+      typeof symbol !== 'string' || !/^[A-Z0-9]+USDT$/.test(symbol) || !Object.hasOwn(strategies, strategy)) {
+    throw new RangeError('Некорректные параметры наблюдения');
+  }
+}
+
+function firstOpen(startedAt) {
+  return (Math.floor(startedAt / duration) + 1) * duration;
+}
+
+export function createForward({ symbol = 'BTCUSDT', strategy = 'base', startedAt, config = defaults }) {
+  const state = { version: 1, interval: '15', symbol, strategy, startedAt, config: { ...defaults, ...config }, lastTime: null };
+  validateSession(state);
+  return { ...state, checkpoint: createPaper(state.config).save() };
+}
+
+export function nextForwardTime(state) {
+  return state.lastTime === null ? firstOpen(state.startedAt) : state.lastTime + duration;
+}
+
+// Supply the same symbol's normalized spot history, ending at or after the cutoff.
+// All changes are local until the caller persists the returned record.
+export function advanceForward(state, rows, cutoff) {
+  validateSession(state);
+  const { lastTime, checkpoint } = state;
+  if (!state.config || !checkpoint || checkpoint.lastTime !== (lastTime ?? -1) ||
+      (lastTime !== null && (!timestamp(lastTime) || lastTime % duration !== 0 || lastTime < firstOpen(state.startedAt)))) {
+    throw new RangeError('Состояние счёта расходится с отметкой обработанной свечи');
+  }
+  if (!timestamp(cutoff) || cutoff < state.startedAt) throw new RangeError('Некорректное время отсечения');
+  const engine = createPaper(state.config, checkpoint);
+  const first = nextForwardTime(state);
+  const end = Math.floor(cutoff / duration) * duration;
+  if (first >= end) return state;
+
+  const start = first - lookback * duration;
+  const window = rows.filter(([time]) => time >= start && time < end);
+  validateHistory(window);
+  if (window.length !== (end - start) / duration || window.some(([time], i) => time !== start + i * duration)) {
+    throw new RangeError('Для продолжения нужна непрерывная история с 300 предыдущими свечами');
+  }
+  for (let i = lookback; i < window.length; i++) advance(engine, window, i, state.strategy);
+  return { ...state, lastTime: end - duration, checkpoint: engine.save() };
+}
