@@ -1,7 +1,8 @@
 // Public market streams only; no authentication or order operations.
-export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=>{},WebSocketImpl=globalThis.WebSocket,heartbeatMs=20000,timeoutMs=45000}={}) {
+export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=>{},WebSocketImpl=globalThis.WebSocket,interval='1',heartbeatMs=20000,timeoutMs=45000}={}) {
   if (!['spot','linear'].includes(category)||!/^[A-Z0-9]{2,30}$/.test(symbol)||typeof onData!=='function'||!WebSocketImpl) throw new TypeError('Invalid public stream configuration');
-  const topics=['orderbook.50.'+symbol,'publicTrade.'+symbol];
+  if(!['1','3','5','15','30','60','120','240','360','720','D','W','M'].includes(interval)) throw new RangeError('Invalid candle interval');
+  const topics=['orderbook.50.'+symbol,'publicTrade.'+symbol,'kline.'+interval+'.'+symbol];
   if(category==='linear') topics.push('allLiquidation.'+symbol);
   let socket,timer,retry,stopped=false,attempt=0,generation=0;
   function connect(){
