@@ -101,3 +101,31 @@ test('walk-forward uses non-overlapping control windows and excludes future cand
   }
   assert.throws(() => walkForward(bars.slice(0, 149), settings), RangeError);
 });
+
+
+test('NO TRADE blocks a known entry but still processes the candle', () => {
+  const rows = Array.from({ length: 52 }, (_, i) => [i, 100+i, 102+i, 99+i, 101+i, 10]);
+  rows[50][4] += 1;
+  rows[51] = [51, 153, 154, 152, 153, 10];
+  const blocked = createPaper(settings), control = createPaper(settings);
+  advance(blocked, rows, 51, 'base', {allowEntry:false});
+  advance(control, rows, 51, 'base');
+  assert.equal(blocked.snapshot().position, null);
+  assert.equal(blocked.snapshot().trades, 0);
+  assert.equal(blocked.save().lastTime, 51);
+  assert.ok(control.snapshot().position);
+});
+
+test('NO TRADE still executes protective stop and target exits', () => {
+  for (const exitKind of ['stop','target']) {
+    const engine = createPaper(settings);
+    engine.step([1, 100, 101, 99, 100, 10], signal);
+    const pos = engine.snapshot().position;
+    assert.ok(pos);
+    const row = exitKind === 'stop' ? [2, 100, 101, pos.stop-1, pos.stop, 10] : [2, 100, pos.target+1, 99, pos.target, 10];
+    advance(engine, [row], 0, 'base', {allowEntry:false});
+    assert.equal(engine.snapshot().position, null);
+    assert.equal(engine.journal().length, 1);
+    assert.equal(engine.journal()[0].reason, exitKind === 'stop' ? 'Стоп' : 'Цель');
+  }
+});
