@@ -23,10 +23,26 @@ test('heartbeat and book messages cannot hide a stalled candle stream',async()=>
   try {
     const s=Socket.instances.at(-1);s.onopen();
     s.receive({op:'subscribe',success:true});
-    s.receive({topic:'orderbook.50.BTCUSDT',ts:Date.now(),data:{}});
+    s.receive({topic:'orderbook.50.BTCUSDT',ts:Date.now(),type:'snapshot',data:{s:'BTCUSDT',u:1,seq:1,b:[['99','1']],a:[['101','1']]}});
     s.receive({op:'pong'});
     const deadline=Date.now()+500;
     while(!statuses.some(x=>x.reason==='stale kline')&&Date.now()<deadline) await new Promise(r=>setTimeout(r,5));
     assert.ok(statuses.some(x=>x.reason==='stale kline'));
   } finally {stream.close();}
+});
+
+test('book delta updates full snapshot and rejects regressive sequence',()=>{
+  const events=[],statuses=[];
+  const stream=connectBybitMarket({symbol:'BTCUSDT',WebSocketImpl:Socket,onData:x=>events.push(x),onStatus:x=>statuses.push(x)});
+  try{
+    const s=Socket.instances.at(-1);s.onopen();s.receive({op:'subscribe',success:true});
+    const send=(type,u,seq,b,a)=>s.receive({topic:'orderbook.50.BTCUSDT',ts:Date.now(),type,data:{s:'BTCUSDT',u,seq,b,a}});
+    send('snapshot',10,20,[['99','1'],['98','2']],[['101','1']]);
+    send('delta',12,22,[['99','0'],['98','3']],[]);
+    assert.deepEqual(events[1].data.b,[['98','3']]);
+    assert.deepEqual(events[1].data.a,[['101','1']]);
+    send('delta',12,22,[],[]);assert.equal(events.length,2);
+    send('delta',11,21,[],[]);
+    assert.ok(statuses.some(x=>x.state==='unavailable'));
+  }finally{stream.close();}
 });
