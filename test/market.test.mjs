@@ -38,3 +38,10 @@ test('Bybit normalization reverses validated candles and rejects malformed or du
   assert.throws(() => normalizeBybitCandles([['2', '10', '8', '9', '11', '0']]), RangeError);
   assert.throws(() => normalizeBybitCandles([['2', '10', '12', '9', '11', '']]), RangeError);
 });
+
+test('the snapshot cutoff includes exact closes and excludes an open candle', async () => {
+  const { closedAt } = await import('../trading/candles.mjs');
+  const rows = [[0], [60_000], [120_000]];
+  assert.deepEqual(closedAt(rows, 60_000, 119_999), [[0]]);
+  assert.deepEqual(closedAt(rows, 60_000, 120_000), [[0], [60_000]]);
+});

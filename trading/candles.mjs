@@ -22,3 +22,7 @@ export function normalizeBybitCandles(list) {
   validateHistory(rows);
   return rows;
 }
+
+export function closedAt(rows, duration, cutoff) {
+  return rows.filter(([time]) => time + duration <= cutoff);
+}

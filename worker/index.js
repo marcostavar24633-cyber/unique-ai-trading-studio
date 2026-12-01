@@ -1,4 +1,5 @@
 import { ema, rsiSeries } from "../trading/analytics.mjs";
+import { closedAt, normalizeBybitCandles } from "../trading/candles.mjs";
 
 const symbols=new Set(["BTCUSDT","ETHUSDT","SOLUSDT","XRPUSDT","DOGEUSDT","ADAUSDT","AVAXUSDT","LINKUSDT","DOTUSDT","LTCUSDT"]);
 const intervals=new Set(["1","5","15","60","240","D"]);
@@ -35,8 +36,8 @@ async function scan(event,env){
  const res=await fetch(u,{signal:AbortSignal.timeout(8000)});
  if(!res.ok)throw Error("HTTP "+res.status);
  const p=await res.json();if(p.retCode!==0||!Array.isArray(p.result?.list))throw Error("Bybit data");
- const rows=p.result.list.map(a=>a.slice(0,5).map(Number)).filter(a=>a[0]+900000<=end).sort((a,b)=>a[0]-b[0]);
- if(rows.length<50||rows.some(a=>a.length!==5||a.some(v=>!Number.isFinite(v))))throw Error("Invalid candles");
+ const rows=closedAt(normalizeBybitCandles(p.result.list),900000,end);
+ if(rows.length<50)throw Error("Insufficient closed candles");
  const closes=rows.map(row=>row[4]), v=rsiSeries(closes);
  const i=rows.length-3, signals=[];
  for(const [col,sign] of [[3,1],[2,-1]]){const pivot=j=>[-2,-1,1,2].every(k=>sign*(rows[j+k][col]-rows[j][col])>0);if(!pivot(i))continue;for(let j=i-1;j>=Math.max(16,i-60);j--){if(!pivot(j))continue;if(sign*(rows[i][col]-rows[j][col])<0&&sign*(v[i]-v[j])>=3)signals.push(sign===1?"bullish":"bearish");break}}

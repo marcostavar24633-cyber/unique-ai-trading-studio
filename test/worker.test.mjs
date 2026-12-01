@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker from '../worker/index.js';
+
+test('scheduled scanner rejects duplicated candles and excludes the open bar', async t => {
+  const interval = 900_000;
+  const cutoff = 60 * interval;
+  const list = Array.from({ length: 60 }, (_, i) =>
+    [(60 - i) * interval, 100, 101, 99, 100, 10].map(String));
+  t.mock.method(globalThis, 'fetch', async url => {
+    const symbol = url.searchParams.get('symbol');
+    return Response.json({ retCode: 0, result: {
+      list: symbol === 'ETHUSDT' ? [list[0], ...list] : list,
+    } });
+  });
+  const output = t.mock.method(console, 'log', () => {});
+  let completed;
+  await worker.scheduled({ scheduledTime: cutoff }, {}, {
+    waitUntil(promise) { completed = promise; },
+  });
+  await completed;
+  const [{ arguments: [record] }] = output.mock.calls;
+  const { results } = JSON.parse(record);
+  assert.equal(results.length, 10);
+  assert.equal(results.find(result => result.symbol === 'BTCUSDT').candle, cutoff - interval);
+  assert.equal(results.find(result => result.symbol === 'ETHUSDT').ok, false);
+});
