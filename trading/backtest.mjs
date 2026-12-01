@@ -1,3 +1,4 @@
+import { tradeMetrics } from './trade-metrics.mjs';
 import { validateHistory } from './candles.mjs';
 import { createPaper } from './paper.mjs';
 import { lookback, setupTrade, strategies, warmup } from './strategies.mjs';
@@ -13,7 +14,7 @@ function run(rows, config, strategy, start, end) {
   const engine = createPaper(config);
   for (let i = start; i < end; i++) advance(engine, rows, i, strategy);
   engine.finish();
-  return engine.snapshot();
+  return { ...engine.snapshot(), metrics: tradeMetrics(engine.journal()) };
 }
 
 export function evaluate(rows, config) {

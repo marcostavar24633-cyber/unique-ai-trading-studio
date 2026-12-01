@@ -125,8 +125,15 @@ const config = () => ({ ...defaults, fee: percent('btFee'), slippage: percent('b
   dailyLoss: percent('dailyLoss'), weeklyLoss: percent('weeklyLoss'), risk: percent('risk'), exposure: percent('exposure'), drawdown: percent('drawdown') });
 const money = value => value.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const rate = value => (value * 100).toFixed(2) + '%';
-const stats = (result, balance) =>
-  `доходность ${rate(result.equity / balance - 1)} · просадка ${rate(result.maxDrawdown)} · сделок ${result.trades} · комиссии ${money(result.fees)} USDT`;
+function stats(result, balance) {
+  const m = result.metrics;
+  const amount = value => value === null ? '—' : money(value) + ' USDT';
+  return [
+    `доходность ${rate(result.equity / balance - 1)} · просадка ${rate(result.maxDrawdown)} · сделок ${result.trades} · комиссии ${money(result.fees)} USDT`,
+    `чистый результат ${amount(m.netProfit)} · прибыльных ${m.winRate === null ? '—' : rate(m.winRate)} · Profit Factor ${m.profitFactor?.toFixed(2) ?? '—'}`,
+    `среднее на сделку ${amount(m.expectancy)} · средний выигрыш ${amount(m.averageWin)} · средний убыток ${amount(m.averageLoss)} · серия убытков до ${m.longestLossStreak}`,
+  ].join('\n');
+}
 $('btResult').style.whiteSpace = $('paperStatus').style.whiteSpace = 'pre-line';
 
 $('backtest').onclick = () => {
