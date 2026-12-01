@@ -1,5 +1,5 @@
 // Public market streams only; no authentication or order operations.
-export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=>{},WebSocketImpl=globalThis.WebSocket,interval='1',heartbeatMs=20000,timeoutMs=45000,bookTimeoutMs=15000}={}) {
+export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=>{},WebSocketImpl=globalThis.WebSocket,interval='1',heartbeatMs=20000,timeoutMs=45000,bookTimeoutMs=15000,candleTimeoutMs=90000}={}) {
   if (!['spot','linear'].includes(category)||!/^[A-Z0-9]{2,30}$/.test(symbol)||typeof onData!=='function'||!WebSocketImpl) throw new TypeError('Invalid public stream configuration');
   if(!['1','3','5','15','30','60','120','240','360','720','D','W','M'].includes(interval)) throw new RangeError('Invalid candle interval');
   const topics=['orderbook.50.'+symbol,'publicTrade.'+symbol,'kline.'+interval+'.'+symbol];
@@ -8,7 +8,7 @@ export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=
   function connect(){
     if(stopped)return;
     const g=++generation;
-    let last=Date.now(), bookLast=null, subscribedAt=null, subscribed=false, ended=false;
+    let last=Date.now(), bookLast=null, candleLast=null, subscribedAt=null, subscribed=false, ended=false;
     const active=()=>!stopped&&!ended&&g===generation;
     function lost(reason){
       if(!active())return;
@@ -23,6 +23,7 @@ export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=
       if(!active())return;
       if(Date.now()-last>timeoutMs){lost('timeout');return;}
       if(subscribed && Date.now()-(bookLast ?? subscribedAt)>bookTimeoutMs){lost('stale orderbook');return;}
+      if(subscribed && Date.now()-(candleLast ?? subscribedAt)>candleTimeoutMs){lost('stale kline');return;}
       if(socket.readyState===1)try{socket.send(JSON.stringify({op:'ping'}));}catch{lost('heartbeat');}
     },heartbeatMs);
     socket.onopen=()=>{if(active())try{socket.send(JSON.stringify({op:'subscribe',args:topics}));}catch{lost('subscribe');}};
@@ -38,6 +39,7 @@ export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=
       if(!subscribed||!topics.includes(msg.topic))return;
       if(!Number.isSafeInteger(msg.ts)||msg.ts<=0||!msg.data||typeof msg.data!=='object'){lost('invalid payload');return;}
       if(msg.topic===topics[0]) bookLast=Date.now();
+      if(msg.topic===topics[2]) candleLast=Date.now();
       try{onData({category,symbol,topic:msg.topic,type:msg.type,timestamp:msg.ts,data:msg.data,generation:g});}catch{lost('consumer rejected payload');}
     };
     socket.onerror=()=>lost('socket error');
