@@ -11,6 +11,7 @@ export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=
     if(stopped)return;
     const g=++generation;
     const book=createOrderbook(symbol);
+    let ready=false;
     const startedAt=Date.now();
     let last=startedAt, bookLast=null, candleLast=null, subscribedAt=null, subscribed=false, ended=false;
     const active=()=>!stopped&&!ended&&g===generation;
@@ -18,10 +19,10 @@ export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=
       if(!active())return;
       ended=true; clearInterval(timer);
       try{socket?.close();}catch{}
-      onStatus({state:'unavailable',reason,category,symbol});
+      onStatus({state:'unavailable',reason,category,symbol,generation:g});
       retry=setTimeout(connect,Math.min(30000,1000*2**Math.min(attempt++,5)));
     }
-    onStatus({state:'connecting',category,symbol});
+    onStatus({state:'connecting',category,symbol,generation:g});
     try{socket=new WebSocketImpl('wss://stream.bybit.com/v5/public/'+category);}catch{lost('connect');return;}
     timer=setInterval(()=>{
       if(!active())return;
@@ -40,7 +41,7 @@ export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=
       if(msg.op==='subscribe'){
         if(msg.success!==true){lost('subscription rejected');return;}
         if(subscribed)return;
-        subscribed=true;subscribedAt=Date.now();onStatus({state:'subscribed',category,symbol});return;
+        subscribed=true;subscribedAt=Date.now();onStatus({state:'subscribed',category,symbol,generation:g});return;
       }
       if(!subscribed||!topics.includes(msg.topic))return;
       if(!Number.isSafeInteger(msg.ts)||msg.ts<=0||!msg.data||typeof msg.data!=='object'){lost('invalid payload');return;}
@@ -58,7 +59,8 @@ export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=
         if(!Array.isArray(msg.data)||!msg.data.length||msg.data.some(c=>!c||c.interval!==interval||typeof c.confirm!=='boolean'||!Number.isSafeInteger(c.start)||!Number.isSafeInteger(c.end)||c.start<0||c.end<=c.start)){lost('invalid kline payload');return;}
         candleLast=Date.now();if(bookLast!==null)attempt=0;
       }
-      try{onData({category,symbol,topic:msg.topic,type:msg.type,timestamp:msg.ts,data:msg.data,generation:g});}catch{lost('consumer rejected payload');}
+      try{onData({category,symbol,topic:msg.topic,type:msg.type,timestamp:msg.ts,data:msg.data,generation:g});}catch{lost('consumer rejected payload');return;}
+      if(active()&&!ready&&bookLast!==null&&candleLast!==null){ready=true;onStatus({state:'ready',category,symbol,generation:g});}
     };
     socket.onerror=()=>lost('socket error');
     socket.onclose=()=>lost('socket closed');
