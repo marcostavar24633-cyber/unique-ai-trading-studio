@@ -1,0 +1,52 @@
+// Bounded research utility. The caller supplies a deterministic evaluator that
+// must use only the supplied training slice. No parameter is applied to live trading.
+export function optimizeWalkForward(rows,{candidates,evaluate,trainBars=100,validationBars=30,stepBars=30,maxWindows=10,minTrades=5,drawdownPenalty=1}={}){
+  if(!Array.isArray(rows)||rows.length>10000||!Array.isArray(candidates)||!candidates.length||candidates.length>100||
+    typeof evaluate!=='function'||!Number.isSafeInteger(trainBars)||trainBars<20||
+    !Number.isSafeInteger(validationBars)||validationBars<10||
+    !Number.isSafeInteger(stepBars)||stepBars<1||
+    !Number.isSafeInteger(maxWindows)||maxWindows<1||maxWindows>30||
+    !Number.isSafeInteger(minTrades)||minTrades<1||
+    !Number.isFinite(drawdownPenalty)||drawdownPenalty<0||drawdownPenalty>10)
+    throw new RangeError('Invalid walk-forward optimization configuration');
+  const keys=new Set();
+  for(const candidate of candidates){
+    if(!candidate||typeof candidate!=='object'||Array.isArray(candidate))throw new RangeError('Invalid parameter candidate');
+    const key=JSON.stringify(candidate,Object.keys(candidate).sort());
+    if(keys.has(key))throw new RangeError('Duplicate parameter candidate');
+    keys.add(key);
+  }
+  const windows=[];
+  for(let split=trainBars;split+validationBars<=rows.length;split+=stepBars){
+    windows.push({train:rows.slice(split-trainBars,split),validation:rows.slice(split,split+validationBars),splitIndex:split});
+    if(windows.length>maxWindows)throw new RangeError('Optimization exceeds window budget');
+  }
+  if(!windows.length)throw new RangeError('Insufficient optimization history');
+  const results=candidates.map((parameters,index)=>{
+    const observations=windows.map((window,i)=>{
+      let train,validation;
+      try{
+        train=evaluate(window.train,structuredClone(parameters),{phase:'train',window:i});
+        validation=evaluate(window.validation,structuredClone(parameters),{phase:'validation',window:i});
+      }catch{return {window:i,valid:false,reason:'EVALUATION_ERROR'};}
+      const valid=x=>x&&Number.isFinite(x.returnFraction)&&x.returnFraction>=-1&&x.returnFraction<=100&&
+        Number.isFinite(x.maxDrawdown)&&x.maxDrawdown>=0&&x.maxDrawdown<=1&&Number.isSafeInteger(x.closedTrades)&&x.closedTrades>=0;
+      if(!valid(train)||!valid(validation))return {window:i,valid:false,reason:'INVALID_METRICS'};
+      return {window:i,valid:true,trainReturn:train.returnFraction,validationReturn:validation.returnFraction,
+        maxDrawdown:validation.maxDrawdown,closedTrades:validation.closedTrades};
+    });
+    const valid=observations.filter(x=>x.valid),qualified=valid.filter(x=>x.closedTrades>=minTrades);
+    const mean=values=>values.length?values.reduce((s,v)=>s+v,0)/values.length:null;
+    const meanReturn=mean(qualified.map(x=>x.validationReturn));
+    const worstDrawdown=qualified.length?Math.max(...qualified.map(x=>x.maxDrawdown)):null;
+    const positiveFraction=qualified.length?qualified.filter(x=>x.validationReturn>0).length/qualified.length:null;
+    const score=qualified.length===windows.length?meanReturn-drawdownPenalty*worstDrawdown:null;
+    return {parameters:structuredClone(parameters),index,windows:observations,validWindows:valid.length,
+      qualifiedWindows:qualified.length,meanValidationReturn:meanReturn,worstValidationDrawdown:worstDrawdown,
+      positiveValidationFraction:positiveFraction,robustScore:score,eligible:score!==null&&score>0&&positiveFraction>0.5};
+  });
+  results.sort((a,b)=>Number(b.eligible)-Number(a.eligible)||(b.robustScore??-Infinity)-(a.robustScore??-Infinity)||a.index-b.index);
+  const winner=results.find(r=>r.eligible);
+  return {mode:'walk-forward-parameter-research',windows:windows.map(w=>({splitIndex:w.splitIndex,trainStart:w.splitIndex-trainBars,trainEnd:w.splitIndex,validationEnd:w.splitIndex+validationBars})),
+    settings:{trainBars,validationBars,stepBars,minTrades,drawdownPenalty,maxWindows},winner:winner?.parameters??null,results};
+}
