@@ -28,6 +28,7 @@ import { structureEvents } from "./trading/structure-events.mjs";
 import { getOrderFlow, summarizeBook } from "./trading/order-flow.mjs";
 import { connectBybitMarket } from "./trading/bybit-ws.mjs";
 import { createLiveTrades } from "./trading/live-trades.mjs";
+import { createLiveEntryGate } from "./trading/live-entry-gate.mjs";
 import { extendedIndicators } from "./trading/indicators.mjs";
 import { closedAt, normalizeBybitCandles, validateHistory, validateSnapshot } from "./trading/candles.mjs";
 import { createMarketClient } from "./trading/market.mjs";
@@ -345,10 +346,11 @@ $('flowRefresh').onclick = async () => {
 };
 
 
-let liveStream=null, liveEnabled=false, liveToken=0, liveBook=null, liveReady=false, liveTape=null, liveSubscribedAt=null, liveCandleAt=null, liveEligibleSince=null;
+let liveStream=null, liveEnabled=false, liveToken=0, liveBook=null, liveReady=false, liveTape=null, liveSubscribedAt=null, liveCandleAt=null;
+const liveGate=createLiveEntryGate();
 const liveStatus=$('liveFlowStatus'), liveBookNode=$('liveFlowBook'), liveTradeNode=$('liveFlowTrades');
 function clearLive(message){
-  liveReady=false;liveBook=null;liveSubscribedAt=null;liveCandleAt=null;liveEligibleSince=null;liveTape?.reset();liveBookNode.textContent='';liveTradeNode.textContent='';
+  liveReady=false;liveBook=null;liveSubscribedAt=null;liveCandleAt=null;liveGate.reset();liveTape?.reset();liveBookNode.textContent='';liveTradeNode.textContent='';
   liveStatus.textContent='NO TRADE · '+message;
 }
 function stopLive(){
@@ -388,17 +390,14 @@ $('liveFlowToggle').onclick=()=>{
   if(liveEnabled)startLive();else stopLive();
 };
 for(const field of ['symbol','interval'])$(field).addEventListener('change',()=>{if(liveEnabled)startLive();});
-function liveDataEligible(now=Date.now()){
-  if(!liveEnabled||!liveReady||!liveBook||liveCandleAt===null||liveSubscribedAt===null)return false;
-  const bookAge=now-liveBook.time,candleAge=now-liveCandleAt;
-  return bookAge>=-5000&&bookAge<=15000&&candleAge>=-5000&&candleAge<=90000&&now-liveSubscribedAt>=60000&&!!liveTape?.summary();
+function liveGateState(){
+  return {enabled:liveEnabled,ready:liveReady,bookAt:liveBook?.time,candleAt:liveCandleAt,subscribedAt:liveSubscribedAt,tapeAvailable:!!liveTape?.summary()};
 }
 function liveEntryAllowed(candleOpen){
-  if(!liveDataEligible()){liveEligibleSince=null;return false;}
-  return liveEligibleSince!==null&&Number.isSafeInteger(candleOpen)&&candleOpen>=liveEligibleSince;
+  return liveGate.allows(candleOpen,liveGateState());
 }
 setInterval(()=>{
-  if(liveDataEligible()){if(liveEligibleSince===null)liveEligibleSince=Date.now();}else liveEligibleSince=null;
+  liveGate.observe(liveGateState());
   if(!liveEnabled||!liveReady||!liveBook)return;
   const age=Date.now()-liveBook.time;
   if(age>15000||age< -5000){
