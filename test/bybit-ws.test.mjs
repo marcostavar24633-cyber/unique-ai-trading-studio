@@ -125,3 +125,33 @@ test('readiness requires both book and candle payloads and is invalidated on dis
     assert.equal(statuses.at(-1).generation,events.at(-1).generation);
   }finally{stream.close();}
 });
+
+
+test('invalid OHLCV or turnover cannot establish stream readiness',()=>{
+  const invalid=[{open:'NaN'},{high:'99'},{low:'102'},{close:'0'},{volume:'-1'},{turnover:'Infinity'},{volume:''},{open:100},{low:'-1'},{turnover:'-1'}];
+  for(const change of invalid){
+    const statuses=[],events=[];
+    const stream=connectBybitMarket({symbol:'BTCUSDT',WebSocketImpl:Socket,onData:x=>events.push(x),onStatus:x=>statuses.push(x)});
+    try{
+      const s=Socket.instances.at(-1);s.onopen();s.receive({op:'subscribe',success:true});
+      s.receive({topic:'orderbook.50.BTCUSDT',ts:Date.now(),type:'snapshot',data:{s:'BTCUSDT',u:1,seq:1,b:[['99','1']],a:[['101','1']]}});
+      const start=Math.floor(Date.now()/60000)*60000;
+      const candle={interval:'1',confirm:false,start,end:start+59999,open:'100',high:'101',low:'99',close:'100',volume:'1',turnover:'100',...change};
+      s.receive({topic:'kline.1.BTCUSDT',ts:Date.now(),type:'snapshot',data:[candle]});
+      assert.equal(events.length,1,JSON.stringify(change));
+      assert.equal(statuses.some(x=>x.state==='ready'),false);
+      assert.equal(statuses.at(-1).reason,'invalid kline payload');
+    }finally{stream.close();}
+  }
+});
+
+test('valid zero-volume flat candle is accepted',()=>{
+  const events=[];
+  const stream=connectBybitMarket({symbol:'BTCUSDT',WebSocketImpl:Socket,onData:x=>events.push(x)});
+  try{
+    const s=Socket.instances.at(-1);s.onopen();s.receive({op:'subscribe',success:true});
+    const start=Math.floor(Date.now()/60000)*60000;
+    s.receive({topic:'kline.1.BTCUSDT',ts:Date.now(),type:'snapshot',data:[{interval:'1',confirm:false,start,end:start+59999,open:'100',high:'100',low:'100',close:'100',volume:'0',turnover:'0'}]});
+    assert.equal(events.length,1);
+  }finally{stream.close();}
+});
