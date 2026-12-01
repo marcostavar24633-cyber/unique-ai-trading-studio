@@ -22,6 +22,8 @@
 <h3>Деривативы · Bybit Linear</h3>
 <button id="derivativeRefresh">Обновить Open Interest и Funding Rate</button>
 <p id="derivativeResult" class="muted" role="status">Данные фьючерсов не загружены. Отдельно от Spot.</p>
+<button id="liquidationToggle">Включить поток ликвидаций Linear</button>
+<p id="liquidationResult" class="muted" role="status">Поток ликвидаций выключен.</p>
 <h2>AI Intelligence</h2><p class="muted">Модуль ИИ пока не подключён. Сигналы не генерируются.</p></section></aside><section class="panel" id="scanner"><h2>Market Scanner PRO</h2><div class="toolbar"><button id="scan">Сканировать рынок</button><label>Сортировка <select id="sort"><option value="vol">Волатильность</option><option value="trend">Сила тренда</option></select></label><span id="scanStatus" role="status">Готов к запуску</span></div><p class="muted">Bybit Spot · ATR в % цены · диапазон 20 закрытых свечей.</p><div class="scan-scroll"><table><thead><tr><th>Пара</th><th>Тренд</th><th>ATR %</th><th>Поддержка</th><th>Сопротивление</th></tr></thead><tbody id="scanRows"></tbody></table></div></section></main><script type="module">
 import { rsi, ema, technical, strength, marketRegime, structure, volumeSummary, divergences } from "./trading/analytics.mjs";
 import { setupTrade, strategies, warmup } from "./trading/strategies.mjs";
@@ -30,6 +32,7 @@ import { createPaper, defaults } from "./trading/paper.mjs";
 import { structureEvents } from "./trading/structure-events.mjs";
 import { getOrderFlow, summarizeBook } from "./trading/order-flow.mjs";
 import { getDerivatives } from "./trading/derivatives.mjs";
+import { createLiquidationWindow } from "./trading/liquidations.mjs";
 import { connectBybitMarket } from "./trading/bybit-ws.mjs";
 import { createLiveTrades } from "./trading/live-trades.mjs";
 import { createLiveEntryGate } from "./trading/live-entry-gate.mjs";
@@ -456,6 +459,50 @@ derivativeRefresh.onclick=async()=>{
   }finally{if(id===derivativeRequestId)derivativeRefresh.disabled=false;}
 };
 setInterval(renderDerivatives,1000);
+
+
+let liquidationStream=null,liquidationEnabled=false,liquidationToken=0,liquidationTape=null,liquidationReady=false;
+const liquidationResult=$('liquidationResult'),liquidationToggle=$('liquidationToggle');
+function stopLiquidations(){
+  ++liquidationToken;liquidationStream?.close();liquidationStream=null;
+  liquidationTape?.reset();liquidationTape=null;liquidationReady=false;
+  liquidationResult.textContent='Поток ликвидаций выключен.';
+}
+function startLiquidations(){
+  stopLiquidations();
+  const token=liquidationToken,symbol=$('symbol').value;
+  try{
+    liquidationTape=createLiquidationWindow(symbol);
+    liquidationResult.textContent='Подключение Bybit Linear…';
+    liquidationStream=connectBybitMarket({category:'linear',symbol,interval:'1',
+      onStatus(status){
+        if(token!==liquidationToken)return;
+        if(status.state==='ready'){liquidationReady=true;return;}
+        liquidationReady=false;liquidationTape.reset();
+        if(status.state==='subscribed')liquidationTape.start();
+        liquidationResult.textContent=status.state==='unavailable'?'Ликвидации недоступны · переподключение.':'Ожидаем подтверждённый поток Linear.';
+      },
+      onData(event){
+        if(token===liquidationToken&&event.topic==='allLiquidation.'+symbol)liquidationTape.ingest(event.data);
+      }
+    });
+  }catch(error){liquidationResult.textContent='Поток ликвидаций недоступен.';}
+}
+liquidationToggle.onclick=()=>{
+  liquidationEnabled=!liquidationEnabled;
+  liquidationToggle.textContent=liquidationEnabled?'Выключить поток ликвидаций Linear':'Включить поток ликвидаций Linear';
+  if(liquidationEnabled)startLiquidations();else stopLiquidations();
+};
+$('symbol').addEventListener('change',()=>{if(liquidationEnabled)startLiquidations();});
+setInterval(()=>{
+  if(!liquidationEnabled||!liquidationReady)return;
+  const data=liquidationTape?.summary();
+  const fmt=x=>x.toLocaleString('ru-RU',{maximumFractionDigits:2});
+  liquidationResult.textContent=data?
+    data.symbol+' · наблюдаемые ликвидации за 60 с: Long '+data.longCount+' / '+fmt(data.longNotional)+' USDT; Short '+data.shortCount+' / '+fmt(data.shortNotional)+' USDT. Оценка по цене банкротства, не фактический убыток.':
+    'Накопление 60-секундного окна или неполные данные ликвидаций.';
+},1000);
+window.addEventListener('pagehide',()=>{liquidationEnabled=false;stopLiquidations();liquidationToggle.textContent='Включить поток ликвидаций Linear';});
 
 restorePaper();
 load();
