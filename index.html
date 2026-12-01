@@ -24,13 +24,14 @@
 <p id="derivativeResult" class="muted" role="status">Данные фьючерсов не загружены. Отдельно от Spot.</p>
 <button id="liquidationToggle">Включить поток ликвидаций Linear</button>
 <p id="liquidationResult" class="muted" role="status">Поток ликвидаций выключен.</p>
-<h2>AI Intelligence</h2><p class="muted">Модуль ИИ пока не подключён. Сигналы не генерируются.</p></section></aside><section class="panel" id="scanner"><h2>Market Scanner PRO</h2><div class="toolbar"><button id="scan">Сканировать рынок</button><label>Сортировка <select id="sort"><option value="vol">Волатильность</option><option value="trend">Сила тренда</option></select></label><span id="scanStatus" role="status">Готов к запуску</span></div><p class="muted">Bybit Spot · ATR в % цены · диапазон 20 закрытых свечей.</p><div class="scan-scroll"><table><thead><tr><th>Пара</th><th>Тренд</th><th>ATR %</th><th>Поддержка</th><th>Сопротивление</th></tr></thead><tbody id="scanRows"></tbody></table></div></section></main><script type="module">
+<h2>AI Intelligence</h2><p class="muted">Модуль ИИ пока не подключён. Сигналы не генерируются.</p></section></aside><section class="panel" id="scanner"><h2>Market Scanner PRO</h2><h3>Корреляция и относительная сила · Spot</h3><button id="matrixRefresh">Рассчитать матрицу</button><p id="matrixStatus" role="status">Используется выбранный таймфрейм, 20 закрытых периодов.</p><div id="matrixOutput" class="scan-scroll"></div><div class="toolbar"><button id="scan">Сканировать рынок</button><label>Сортировка <select id="sort"><option value="vol">Волатильность</option><option value="trend">Сила тренда</option></select></label><span id="scanStatus" role="status">Готов к запуску</span></div><p class="muted">Bybit Spot · ATR в % цены · диапазон 20 закрытых свечей.</p><div class="scan-scroll"><table><thead><tr><th>Пара</th><th>Тренд</th><th>ATR %</th><th>Поддержка</th><th>Сопротивление</th></tr></thead><tbody id="scanRows"></tbody></table></div></section></main><script type="module">
 import { rsi, ema, technical, strength, marketRegime, structure, volumeSummary, divergences } from "./trading/analytics.mjs";
 import { setupTrade, strategies, warmup } from "./trading/strategies.mjs";
 import { evaluate, walkForward, advance } from "./trading/backtest.mjs";
 import { createPaper, defaults } from "./trading/paper.mjs";
 import { structureEvents } from "./trading/structure-events.mjs";
 import { getOrderFlow, summarizeBook } from "./trading/order-flow.mjs";
+import { marketMatrix } from "./trading/market-matrix.mjs";
 import { getDerivatives } from "./trading/derivatives.mjs";
 import { createLiquidationWindow } from "./trading/liquidations.mjs";
 import { connectBybitMarket } from "./trading/bybit-ws.mjs";
@@ -503,6 +504,49 @@ setInterval(()=>{
     'Накопление 60-секундного окна или неполные данные ликвидаций.';
 },1000);
 window.addEventListener('pagehide',()=>{liquidationEnabled=false;stopLiquidations();liquidationToggle.textContent='Включить поток ликвидаций Linear';});
+
+
+let matrixGeneration=0;
+const matrixButton=$('matrixRefresh'),matrixOutput=$('matrixOutput'),matrixStatus=$('matrixStatus');
+$('interval').addEventListener('change',()=>{
+  ++matrixGeneration;matrixOutput.replaceChildren();matrixButton.disabled=false;
+  matrixStatus.textContent='Таймфрейм изменён. Обновите расчёт.';
+});
+matrixButton.onclick=async()=>{
+  const id=++matrixGeneration,period=$('interval').value,interval=intervalCodes[period],duration=intervalMs(interval),cutoff=Date.now();
+  const series={};
+  matrixButton.disabled=true;matrixOutput.replaceChildren();matrixStatus.textContent='Загрузка синхронных свечей Spot…';
+  try{
+    for(let i=0;i<pairs.length;i+=2){
+      await Promise.all(pairs.slice(i,i+2).map(async symbol=>{
+        try{
+          const {list}=await fetchCandles({symbol,interval,limit:'50'});
+          series[symbol]={symbol,category:'spot',rows:normalizeBybitCandles(list)};
+        }catch{series[symbol]=null;}
+      }));
+      if(id!==matrixGeneration)return;
+    }
+    const result=marketMatrix(series,{category:'spot',duration,cutoff,periods:20});
+    const table=document.createElement('table'),head=table.createTHead().insertRow();
+    const heading=(row,label)=>{const cell=document.createElement('th');cell.textContent=label;row.append(cell);};
+    heading(head,'Пара');
+    result.symbols.forEach(symbol=>heading(head,symbol.replace('USDT','')));
+    const body=table.createTBody();
+    result.matrix.forEach((values,i)=>{
+      const row=body.insertRow();heading(row,result.symbols[i]);
+      values.forEach(value=>{
+        const cell=row.insertCell();cell.textContent=value===null?'—':value.toFixed(2);
+        if(value!==null){cell.style.backgroundColor=value>=0?'rgba(22,163,74,'+(0.12+0.65*value)+')':'rgba(220,38,38,'+(0.12-0.65*value)+')';cell.style.color='#fff';}
+      });
+    });
+    const ranking=document.createElement('p');
+    ranking.style.whiteSpace='pre-line';
+    ranking.textContent=result.benchmarkAvailable?'Относительная сила к BTC (20 периодов):\n'+result.ranking.map(row=>row.symbol+' · '+(100*row.relativeStrength).toFixed(2)+'%').join('\n'):'Рейтинг недоступен: нет валидных данных BTC.';
+    matrixOutput.append(table,ranking);
+    matrixStatus.textContent='Spot · '+period+' · закрытие '+new Date(result.asOf).toLocaleString('ru-RU')+' · недоступно: '+(result.unavailable.join(', ')||'нет')+'. Снимок, не торговый сигнал.';
+  }catch{if(id===matrixGeneration)matrixStatus.textContent='Матрица недоступна.';}
+  finally{if(id===matrixGeneration)matrixButton.disabled=false;}
+};
 
 restorePaper();
 load();
