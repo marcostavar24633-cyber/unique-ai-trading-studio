@@ -57,3 +57,30 @@ test('delta without a fresh snapshot is rejected',()=>{
     assert.ok(statuses.some(x=>x.state==='unavailable'));
   }finally{stream.close();}
 });
+
+test('pong cannot keep an unacknowledged subscription alive',async()=>{
+  const statuses=[];
+  const stream=connectBybitMarket({symbol:'BTCUSDT',WebSocketImpl:Socket,onData:()=>{},onStatus:x=>statuses.push(x),heartbeatMs:5,timeoutMs:30});
+  let pump;
+  try{
+    const s=Socket.instances.at(-1);s.onopen();
+    pump=setInterval(()=>s.receive({op:'pong'}),2);
+    const deadline=Date.now()+500;
+    while(!statuses.some(x=>x.reason==='subscription timeout')&&Date.now()<deadline) await new Promise(r=>setTimeout(r,5));
+    assert.ok(statuses.some(x=>x.reason==='subscription timeout'));
+  }finally{clearInterval(pump);stream.close();}
+});
+
+test('duplicate subscription acknowledgements do not restart freshness deadline',async()=>{
+  const statuses=[];
+  const stream=connectBybitMarket({symbol:'BTCUSDT',WebSocketImpl:Socket,onData:()=>{},onStatus:x=>statuses.push(x),heartbeatMs:5,timeoutMs:1000,bookTimeoutMs:30});
+  let pump;
+  try{
+    const s=Socket.instances.at(-1);s.onopen();s.receive({op:'subscribe',success:true});
+    pump=setInterval(()=>s.receive({op:'subscribe',success:true}),2);
+    const deadline=Date.now()+500;
+    while(!statuses.some(x=>x.reason==='stale orderbook')&&Date.now()<deadline) await new Promise(r=>setTimeout(r,5));
+    assert.ok(statuses.some(x=>x.reason==='stale orderbook'));
+    assert.equal(statuses.filter(x=>x.state==='subscribed').length,1);
+  }finally{clearInterval(pump);stream.close();}
+});
