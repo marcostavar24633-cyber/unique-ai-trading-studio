@@ -3,8 +3,8 @@ import { validateHistory } from './candles.mjs';
 import { createPaper } from './paper.mjs';
 import { lookback, setupTrade, strategies, warmup } from './strategies.mjs';
 
-export function advance(engine, rows, index, strategy) {
-  const signal = engine.canEnter(rows[index][0])
+export function advance(engine, rows, index, strategy, {allowEntry = true} = {}) {
+  const signal = allowEntry === true && engine.canEnter(rows[index][0])
     ? setupTrade(rows.slice(Math.max(0, index - lookback), index), strategy)
     : null;
   engine.step(rows[index], signal);
