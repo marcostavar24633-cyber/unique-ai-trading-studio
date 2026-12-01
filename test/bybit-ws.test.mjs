@@ -46,3 +46,14 @@ test('book delta updates full snapshot and rejects regressive sequence',()=>{
     assert.ok(statuses.some(x=>x.state==='unavailable'));
   }finally{stream.close();}
 });
+
+test('delta without a fresh snapshot is rejected',()=>{
+  const events=[],statuses=[];
+  const stream=connectBybitMarket({symbol:'BTCUSDT',WebSocketImpl:Socket,onData:x=>events.push(x),onStatus:x=>statuses.push(x)});
+  try{
+    const s=Socket.instances.at(-1);s.onopen();s.receive({op:'subscribe',success:true});
+    s.receive({topic:'orderbook.50.BTCUSDT',ts:Date.now(),type:'delta',data:{s:'BTCUSDT',u:2,seq:2,b:[['99','1']],a:[['101','1']]}});
+    assert.equal(events.length,0);
+    assert.ok(statuses.some(x=>x.state==='unavailable'));
+  }finally{stream.close();}
+});
