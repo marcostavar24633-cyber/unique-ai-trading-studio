@@ -28,6 +28,7 @@ import { structureEvents } from "./trading/structure-events.mjs";
 import { getOrderFlow, summarizeBook } from "./trading/order-flow.mjs";
 import { connectBybitMarket } from "./trading/bybit-ws.mjs";
 import { createLiveTrades } from "./trading/live-trades.mjs";
+import { createLiveTrades } from "./trading/live-trades.mjs";
 import { extendedIndicators } from "./trading/indicators.mjs";
 import { closedAt, normalizeBybitCandles, validateHistory, validateSnapshot } from "./trading/candles.mjs";
 import { createMarketClient } from "./trading/market.mjs";
@@ -361,17 +362,21 @@ function startLive(){
   const token=liveToken,symbol=$('symbol').value,interval=intervalCodes[$('interval').value];
   liveTape=createLiveTrades(symbol);
   clearLive('Подключение к Bybit Spot…');
+  liveTrades=createLiveTrades(symbol);
   try{
     liveStream=connectBybitMarket({category:'spot',symbol,interval,
       onStatus(status){
         if(token!==liveToken)return;
         if(status.state==='ready'){liveReady=true;return;}
         clearLive(status.state==='subscribed'?'Ожидаем стакан и свечи.':status.state==='unavailable'?'Поток недоступен; повторное подключение.':'Ожидаем подключение.');
+        if(status.state==='subscribed')liveStartedAt=Date.now();
       },
       onData(event){
         if(token!==liveToken)return;
         if(event.topic.startsWith('orderbook.')){
           liveBook=summarizeBook({...event.data,ts:event.timestamp},symbol);
+        }else if(event.topic.startsWith('publicTrade.')){
+          liveTrades.ingest(event.data);
         } else if(event.topic.startsWith('publicTrade.')) {
           liveTape.ingest(event.data);
         }
@@ -394,7 +399,7 @@ setInterval(()=>{
   const tape=liveTape?.summary();
   liveStatus.textContent=tape?'Bybit Spot · Стакан, свечи и сделки доступны. Не является торговым сигналом.':'NO TRADE · Нет актуальной ленты сделок для Order Flow.';
   liveTradeNode.textContent=tape?'Сделки за последние 60 с (с момента подключения): '+tape.count+' · Buy '+tape.buy.toPrecision(6)+' / Sell '+tape.sell.toPrecision(6)+' · Δ '+tape.delta.toPrecision(6):'Лента сделок недоступна.';
-  liveBookNode.textContent='Bid '+liveBook.bid+' / Ask '+liveBook.ask+' USDT · спред '+liveBook.spreadBps.toFixed(2)+' б.п. · дисбаланс '+(100*liveBook.imbalance).toFixed(1)+'% · '+new Date(liveBook.time).toLocaleTimeString('ru-RU');
+  liveBookNode.textContent='Bid '+liveBook.bid+' / Ask '+liveBook.ask+' USDT · спред '+liveBook.spreadBps.toFixed(2)+' б.п. · дисбаланс '+(100*liveBook.imbalance).toFixed(1)+'% · '+new Date(liveBook.time).toLocaleTimeString('ru-RU')+(complete&&tape?' · Сделки за 60 с: '+tape.count+' · Покупки '+tape.buy.toPrecision(6)+' · Продажи '+tape.sell.toPrecision(6)+' · Дельта '+tape.delta.toPrecision(6):'');
 },500);
 window.addEventListener('pagehide',()=>{liveEnabled=false;stopLive();$('liveFlowToggle').textContent='Включить живой поток Bybit';});
 
