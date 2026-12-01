@@ -1,3 +1,4 @@
+import {createOrderbook} from './bybit-book.mjs';
 // Public market streams only; no authentication or order operations.
 export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=>{},WebSocketImpl=globalThis.WebSocket,interval='1',heartbeatMs=20000,timeoutMs=45000,bookTimeoutMs=15000,candleTimeoutMs=90000}={}) {
   if (!['spot','linear'].includes(category)||!/^[A-Z0-9]{2,30}$/.test(symbol)||typeof onData!=='function'||!WebSocketImpl) throw new TypeError('Invalid public stream configuration');
@@ -8,6 +9,7 @@ export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=
   function connect(){
     if(stopped)return;
     const g=++generation;
+    const book=createOrderbook(symbol);
     let last=Date.now(), bookLast=null, candleLast=null, subscribedAt=null, subscribed=false, ended=false;
     const active=()=>!stopped&&!ended&&g===generation;
     function lost(reason){
@@ -38,7 +40,13 @@ export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=
       }
       if(!subscribed||!topics.includes(msg.topic))return;
       if(!Number.isSafeInteger(msg.ts)||msg.ts<=0||!msg.data||typeof msg.data!=='object'){lost('invalid payload');return;}
-      if(msg.topic===topics[0]) bookLast=Date.now();
+      if(msg.topic===topics[0]){
+        try{
+          const full=book.apply(msg.type,msg.data);
+          if(!full)return;
+          msg.data=full;msg.type='snapshot';bookLast=Date.now();
+        }catch{lost('invalid orderbook sequence or levels');return;}
+      }
       if(msg.topic===topics[2]) candleLast=Date.now();
       try{onData({category,symbol,topic:msg.topic,type:msg.type,timestamp:msg.ts,data:msg.data,generation:g});}catch{lost('consumer rejected payload');}
     };
