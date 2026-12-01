@@ -14,6 +14,9 @@
 <p id="paperStatus" class="muted" role="status">10 000 USDT · виртуальный счёт с восстановлением в этой вкладке</p>
 <div class="scan-scroll"><table><caption>Последние виртуальные сделки</caption><thead><tr><th>Время выхода</th><th>Причина</th><th>P/L, USDT</th></tr></thead><tbody id="paperJournal"></tbody></table></div></section><section class="panel"><h2>Мультитаймфреймовый анализ</h2><button id="mtf">Проверить 1m / 5m / 15m / 1h / 4h</button><p id="mtfResult" class="muted" role="status">Ожидание проверки</p><h2>Стакан и сделки</h2>
 <button id="flowRefresh">Запросить снимок Bybit Spot</button>
+<button id="liveFlowToggle">Включить живой поток Bybit</button>
+<p id="liveFlowStatus" class="muted" role="status">NO TRADE · Живой поток выключен.</p>
+<p id="liveFlowBook" class="muted"></p>
 <p id="flowResult" class="muted" role="status">Выберите пару и запросите снимок.</p>
 <h2>AI Intelligence</h2><p class="muted">Модуль ИИ пока не подключён. Сигналы не генерируются.</p></section></aside><section class="panel" id="scanner"><h2>Market Scanner PRO</h2><div class="toolbar"><button id="scan">Сканировать рынок</button><label>Сортировка <select id="sort"><option value="vol">Волатильность</option><option value="trend">Сила тренда</option></select></label><span id="scanStatus" role="status">Готов к запуску</span></div><p class="muted">Bybit Spot · ATR в % цены · диапазон 20 закрытых свечей.</p><div class="scan-scroll"><table><thead><tr><th>Пара</th><th>Тренд</th><th>ATR %</th><th>Поддержка</th><th>Сопротивление</th></tr></thead><tbody id="scanRows"></tbody></table></div></section></main><script type="module">
 import { rsi, ema, technical, strength, marketRegime, structure, volumeSummary, divergences } from "./trading/analytics.mjs";
@@ -21,7 +24,8 @@ import { setupTrade, strategies, warmup } from "./trading/strategies.mjs";
 import { evaluate, walkForward, advance } from "./trading/backtest.mjs";
 import { createPaper, defaults } from "./trading/paper.mjs";
 import { structureEvents } from "./trading/structure-events.mjs";
-import { getOrderFlow } from "./trading/order-flow.mjs";
+import { getOrderFlow, summarizeBook } from "./trading/order-flow.mjs";
+import { connectBybitMarket } from "./trading/bybit-ws.mjs";
 import { extendedIndicators } from "./trading/indicators.mjs";
 import { closedAt, normalizeBybitCandles, validateHistory, validateSnapshot } from "./trading/candles.mjs";
 import { createMarketClient } from "./trading/market.mjs";
@@ -337,6 +341,55 @@ $('flowRefresh').onclick = async () => {
   ].filter(Boolean).join('\n');
   $('flowRefresh').disabled = false;
 };
+
+
+let liveStream=null, liveEnabled=false, liveToken=0, liveBook=null, liveReady=false;
+const liveStatus=$('liveFlowStatus'), liveBookNode=$('liveFlowBook');
+function clearLive(message){
+  liveReady=false;liveBook=null;liveBookNode.textContent='';
+  liveStatus.textContent='NO TRADE · '+message;
+}
+function stopLive(){
+  ++liveToken;
+  liveStream?.close();liveStream=null;
+  clearLive('Живой поток выключен.');
+}
+function startLive(){
+  stopLive();
+  const token=liveToken,symbol=$('symbol').value,interval=intervalCodes[$('interval').value];
+  clearLive('Подключение к Bybit Spot…');
+  try{
+    liveStream=connectBybitMarket({category:'spot',symbol,interval,
+      onStatus(status){
+        if(token!==liveToken)return;
+        if(status.state==='ready'){liveReady=true;return;}
+        clearLive(status.state==='subscribed'?'Ожидаем стакан и свечи.':status.state==='unavailable'?'Поток недоступен; повторное подключение.':'Ожидаем подключение.');
+      },
+      onData(event){
+        if(token!==liveToken)return;
+        if(event.topic.startsWith('orderbook.')){
+          liveBook=summarizeBook({...event.data,ts:event.timestamp},symbol);
+        }
+      }
+    });
+  }catch(error){clearLive('Не удалось подключиться: '+error.message);}
+}
+$('liveFlowToggle').onclick=()=>{
+  liveEnabled=!liveEnabled;
+  $('liveFlowToggle').textContent=liveEnabled?'Выключить живой поток Bybit':'Включить живой поток Bybit';
+  if(liveEnabled)startLive();else stopLive();
+};
+for(const field of ['symbol','interval'])$(field).addEventListener('change',()=>{if(liveEnabled)startLive();});
+setInterval(()=>{
+  if(!liveEnabled||!liveReady||!liveBook)return;
+  const age=Date.now()-liveBook.time;
+  if(age>15000||age< -5000){
+    liveBookNode.textContent='';liveStatus.textContent='NO TRADE · Стакан устарел.';return;
+  }
+  liveStatus.textContent='Bybit Spot · Стакан и поток свечей доступны. Не является торговым сигналом.';
+  liveBookNode.textContent='Bid '+liveBook.bid+' / Ask '+liveBook.ask+' USDT · спред '+liveBook.spreadBps.toFixed(2)+' б.п. · дисбаланс '+(100*liveBook.imbalance).toFixed(1)+'% · '+new Date(liveBook.time).toLocaleTimeString('ru-RU');
+},500);
+window.addEventListener('pagehide',()=>{liveEnabled=false;stopLive();$('liveFlowToggle').textContent='Включить живой поток Bybit';});
 
 restorePaper();
 load();
