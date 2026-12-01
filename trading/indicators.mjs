@@ -4,7 +4,7 @@ function mean(values) {
   return values.reduce((sum, value) => sum + value, 0) / values.length;
 }
 
-function bollingerBands(closes) {
+export function bollingerBands(closes) {
   if (closes.length < 20) return null;
   const window = closes.slice(-20);
   const middle = mean(window);

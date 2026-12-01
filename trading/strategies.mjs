@@ -1,4 +1,5 @@
 import { technical, strength } from './analytics.mjs';
+import { bollingerBands } from './indicators.mjs';
 
 export const strategies = Object.freeze({
   base: 'Пробой без фильтра',
@@ -7,6 +8,8 @@ export const strategies = Object.freeze({
   mfi: 'Пробой с MFI 50–80',
   all: 'Пробой со всеми фильтрами',
   pullback: 'Возврат выше EMA 20',
+  meanReversion: 'Возврат внутрь полос Боллинджера',
+  volumeBreakout: 'Пробой с подтверждением объёмом',
 });
 
 export const warmup = 50;
@@ -16,15 +19,26 @@ export function setupTrade(rows, strategy = 'base') {
   if (!Object.hasOwn(strategies, strategy)) throw new RangeError('Неизвестная стратегия');
   if (rows.length < warmup) return null;
   const price = rows.at(-1)[4];
-  if (strategy !== 'pullback') {
-    const resistance = Math.max(...rows.slice(-21, -1).map(row => row[2]));
+  if (strategy === 'meanReversion') {
+    const closes = rows.slice(-21).map(row => row[4]);
+    const previousBands = bollingerBands(closes.slice(0, -1));
+    const bands = bollingerBands(closes);
+    if (!(closes.at(-2) < previousBands.lower && price >= bands.lower && price < bands.middle)) return null;
+  } else if (strategy !== 'pullback') {
+    const previous = rows.slice(-21, -1);
+    const resistance = Math.max(...previous.map(row => row[2]));
     if (price <= resistance) return null;
+    if (strategy === 'volumeBreakout') {
+      const average = previous.reduce((total, row) => total + row[5], 0) / previous.length;
+      if (!(average > 0 && rows.at(-1)[5] >= 1.5 * average)) return null;
+    }
   }
   const { atr, e20, e50 } = technical(rows);
-  if (!(atr > 0 && e20 > e50 && price > e20)) return null;
+  if (!(atr > 0)) return null;
+  if (strategy !== 'meanReversion' && !(e20 > e50 && price > e20)) return null;
 
   if (strategy === 'pullback' && rows.at(-2)[4] > technical(rows.slice(0, -1)).e20) return null;
-  if (strategy !== 'base' && strategy !== 'pullback') {
+  if (strategy === 'adx' || strategy === 'force' || strategy === 'mfi' || strategy === 'all') {
     const { adx, force, mfi } = strength(rows);
     if ((strategy === 'adx' || strategy === 'all') && !(adx >= 25)) return null;
     if ((strategy === 'force' || strategy === 'all') && !(force > 0)) return null;

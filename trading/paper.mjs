@@ -1,8 +1,19 @@
 import { sizeLong, validateConfig } from './risk.mjs';
 
 export const defaults = Object.freeze({
-  balance: 10000, fee: .001, slippage: .0005, risk: .01, exposure: 1, drawdown: .2,
+  balance: 10000, fee: .001, slippage: .0005, risk: .005, exposure: 1, drawdown: .05, dailyLoss: .01, weeklyLoss: .03,
 });
+
+const dayMs = 86400000;
+const dayOf = time => Math.floor(time / dayMs);
+// 1970-01-01 was Thursday. Offset three days for Monday-based weeks.
+const weekOf = time => Math.floor((dayOf(time) + 3) / 7);
+const lossFrom = (start, equity) => start > 0 ? Math.max(0, (start - equity) / start) : 0;
+
+function validLimits(limits) {
+  return limits && ['dayStart', 'weekStart'].every(key => Number.isFinite(limits[key]) && limits[key] >= 0) &&
+    ['dailyHalted', 'weeklyHalted', 'killSwitch'].every(key => typeof limits[key] === 'boolean');
+}
 
 function validPosition(position, lastTime) {
   return ['entry', 'stop', 'target', 'qty', 'cost'].every(key =>
@@ -14,7 +25,7 @@ function validPosition(position, lastTime) {
 function validateCheckpoint(state) {
   const { cash, peak, maxDrawdown, fees, wins, halted, lastTime, lastPrice, position, journal } = state;
   if (![cash, peak, maxDrawdown, fees].every(value => Number.isFinite(value) && value >= 0) ||
-    peak <= 0 || maxDrawdown > 1 || typeof halted !== 'boolean' || !Number.isSafeInteger(lastTime) ||
+    ('limits' in state && !validLimits(state.limits)) || peak <= 0 || maxDrawdown > 1 || typeof halted !== 'boolean' || !Number.isSafeInteger(lastTime) ||
     lastTime < -1 || (lastTime === -1 ? lastPrice !== null : !(Number.isFinite(lastPrice) && lastPrice > 0)) ||
     (position !== null && !validPosition(position, lastTime)) ||
     !Array.isArray(journal) || !journal.every(trade => validPosition(trade, lastTime) &&
@@ -27,7 +38,7 @@ function validateCheckpoint(state) {
 }
 
 export function createPaper(config = defaults, checkpoint) {
-  config = { ...config };
+  config = { dailyLoss: defaults.dailyLoss, weeklyLoss: defaults.weeklyLoss, ...config };
   validateConfig(config);
   const { balance, fee, slippage, drawdown } = config;
   let cash = balance, position = null, peak = balance, maxDrawdown = 0;
@@ -41,6 +52,23 @@ export function createPaper(config = defaults, checkpoint) {
 
   const net = (price, qty) => price * qty * (1 - slippage) * (1 - fee);
 
+  const equityNow = () => cash + (position ? net(lastPrice, position.qty) : 0);
+  // Older saves have no record of equity at prior UTC boundaries. Begin measuring at restore.
+  const baseline = equityNow();
+  let { dayStart, weekStart, dailyHalted, weeklyHalted, killSwitch } = checkpoint?.limits ??
+    { dayStart: baseline, weekStart: baseline, dailyHalted: false, weeklyHalted: false, killSwitch: false };
+
+  function canEnter(time = lastTime) {
+    return !position && !halted && !killSwitch &&
+      (!dailyHalted || dayOf(time) !== dayOf(lastTime)) &&
+      (!weeklyHalted || weekOf(time) !== weekOf(lastTime));
+  }
+
+  function setKillSwitch(enabled) {
+    if (typeof enabled !== 'boolean') throw new TypeError('Ожидается логическое значение');
+    killSwitch = enabled;
+  }
+
   function exit(time, price, reason) {
     const proceeds = net(price, position.qty);
     const pnl = proceeds - position.cost;
@@ -52,18 +80,29 @@ export function createPaper(config = defaults, checkpoint) {
   }
 
   function mark() {
-    const equity = cash + (position ? net(lastPrice, position.qty) : 0);
+    const equity = equityNow();
     peak = Math.max(peak, equity);
     maxDrawdown = Math.max(maxDrawdown, (peak - equity) / peak);
     halted ||= maxDrawdown >= drawdown;
+    dailyHalted ||= lossFrom(dayStart, equity) >= config.dailyLoss;
+    weeklyHalted ||= lossFrom(weekStart, equity) >= config.weeklyLoss;
     return equity;
   }
 
   function step([time, open, high, low, close], signal) {
     if (time <= lastTime) throw new RangeError('Свеча уже обработана');
+    // Carry prior closing equity into each new period so opening gaps count toward its loss.
+    if (lastTime < 0 || dayOf(time) !== dayOf(lastTime)) {
+      dayStart = equityNow();
+      dailyHalted = false;
+    }
+    if (lastTime < 0 || weekOf(time) !== weekOf(lastTime)) {
+      weekStart = equityNow();
+      weeklyHalted = false;
+    }
     lastTime = time;
     lastPrice = close;
-    if (!position && signal && !halted) {
+    if (signal && canEnter()) {
       const order = sizeLong(cash, open, signal.risk, config);
       if (order) {
         position = { ...order, entryTime: time };
@@ -86,14 +125,17 @@ export function createPaper(config = defaults, checkpoint) {
   }
 
   function snapshot() {
-    return { cash, equity: cash + (position ? net(lastPrice, position.qty) : 0),
+    const equity = equityNow();
+    return { cash, equity, dailyLoss: lossFrom(dayStart, equity), weeklyLoss: lossFrom(weekStart, equity),
+      dailyHalted, weeklyHalted, killSwitch,
       position: position && { ...position }, maxDrawdown, halted, fees, wins, trades: journal.length };
   }
 
   function save() {
-    return structuredClone({ cash, position, peak, maxDrawdown, fees, wins, halted, lastTime, lastPrice, journal });
+    return structuredClone({ cash, position, peak, maxDrawdown, fees, wins, halted, lastTime, lastPrice, journal,
+      limits: { dayStart, weekStart, dailyHalted, weeklyHalted, killSwitch } });
   }
 
-  return { step, finish, snapshot, save, canEnter: () => !position && !halted,
+  return { step, finish, snapshot, save, canEnter, setKillSwitch,
     journal: () => journal.map(trade => ({ ...trade })) };
 }

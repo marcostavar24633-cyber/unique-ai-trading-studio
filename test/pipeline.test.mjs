@@ -5,7 +5,7 @@ import { advance, evaluate, walkForward } from '../trading/backtest.mjs';
 import { createPaper, defaults } from '../trading/paper.mjs';
 import { sizeLong } from '../trading/risk.mjs';
 
-const settings = { ...defaults, fee: .005, slippage: .003 };
+const settings = { ...defaults, risk: .01, fee: .005, slippage: .003 };
 const signal = { risk: 5 };
 const bars = Array.from({ length: 180 }, (_, i) => {
   const close = 200 + i + 10 * Math.sin(i / 5);
