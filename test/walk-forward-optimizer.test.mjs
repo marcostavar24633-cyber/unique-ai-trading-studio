@@ -43,3 +43,17 @@ test('duplicate candidates, excessive work and invalid configuration are rejecte
     {evaluate:null}
   ])assert.throws(()=>optimizeWalkForward(rows,{candidates,evaluate:()=>({returnFraction:0.1,maxDrawdown:0.01,closedTrades:10}),...opts}),RangeError);
 });
+
+test('mutating evaluator inputs cannot contaminate later candidates or source history',()=>{
+  const original=structuredClone(rows),seen=[];
+  optimizeWalkForward(rows,{candidates:[{period:5},{period:10}],trainBars:60,validationBars:20,stepBars:60,
+    evaluate:(sample,p,{phase,window})=>{
+      seen.push({period:p.period,phase,window,first:sample[0].value});
+      sample[0].value=-999;
+      p.period=-1;
+      return {returnFraction:0.02,maxDrawdown:0.01,closedTrades:10};
+    }});
+  assert.deepEqual(rows,original);
+  assert.ok(seen.every(x=>x.first>=0));
+  assert.equal(seen.length,8);
+});
