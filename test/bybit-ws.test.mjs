@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {connectBybitMarket} from '../trading/bybit-ws.mjs';
+
+class Socket {
+  static instances=[];
+  constructor(url){this.url=url;this.readyState=1;this.sent=[];Socket.instances.push(this);}
+  send(raw){this.sent.push(JSON.parse(raw));}
+  close(){this.readyState=3;}
+  receive(msg){this.onmessage({data:JSON.stringify(msg)});}
+}
+test('spot subscribes to candles without derivative liquidation topic',()=>{
+  const stream=connectBybitMarket({category:'spot',symbol:'BTCUSDT',WebSocketImpl:Socket,onData:()=>{}});
+  try {
+    const s=Socket.instances.at(-1);s.onopen();
+    assert.equal(s.url,'wss://stream.bybit.com/v5/public/spot');
+    assert.deepEqual(s.sent[0].args,['orderbook.50.BTCUSDT','publicTrade.BTCUSDT','kline.1.BTCUSDT']);
+  } finally {stream.close();}
+});
+test('heartbeat and book messages cannot hide a stalled candle stream',async()=>{
+  const statuses=[];
+  const stream=connectBybitMarket({symbol:'BTCUSDT',WebSocketImpl:Socket,onData:()=>{},onStatus:s=>statuses.push(s),heartbeatMs:5,timeoutMs:1000,bookTimeoutMs:1000,candleTimeoutMs:15});
+  try {
+    const s=Socket.instances.at(-1);s.onopen();
+    s.receive({op:'subscribe',success:true});
+    s.receive({topic:'orderbook.50.BTCUSDT',ts:Date.now(),data:{}});
+    s.receive({op:'pong'});
+    const deadline=Date.now()+500;
+    while(!statuses.some(x=>x.reason==='stale kline')&&Date.now()<deadline) await new Promise(r=>setTimeout(r,5));
+    assert.ok(statuses.some(x=>x.reason==='stale kline'));
+  } finally {stream.close();}
+});
