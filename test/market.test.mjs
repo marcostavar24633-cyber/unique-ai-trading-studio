@@ -64,3 +64,14 @@ test('primary source is retried after cooldown and restored on success', async (
   assert.match(result.source, /Cloudflare/);
   assert.deepEqual(calls, ['/api/klines', '/v5/market/kline', '/v5/market/kline', '/api/klines', '/api/klines']);
 });
+
+test('snapshot rejects stale, missing, duplicate and insufficient closed candles', async () => {
+  const { validateSnapshot } = await import('../trading/candles.mjs');
+  const rows = Array.from({length: 50}, (_, i) => [i * 60000, 10, 12, 9, 11, 1]);
+  const cutoff = 50 * 60000;
+  assert.equal(validateSnapshot(rows, 60000, cutoff), rows);
+  assert.throws(() => validateSnapshot(rows, 60000, cutoff + 60000), /Неактуальные/);
+  assert.throws(() => validateSnapshot(rows.slice(1), 60000, cutoff), /Недостаточно/);
+  assert.throws(() => validateSnapshot(rows.filter((_, i) => i !== 20), 60000, cutoff, 49), /Пропуски/);
+  assert.throws(() => validateSnapshot([...rows.slice(0, 49), rows[48]], 60000, cutoff), RangeError);
+});
