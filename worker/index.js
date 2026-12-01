@@ -8,7 +8,8 @@ const headers={"Content-Type":"application/json","Access-Control-Allow-Origin":a
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers});
 if(origin&&origin!==allowed)return json({error:"Origin not allowed"},403);
 if(request.method!=="GET")return json({error:"Method not allowed"},405);
-if(url.pathname==="/health")return json({ok:true,provider:"Bybit"});
+if(url.pathname==="/health")return json({ok:true,provider:"Bybit",historyConfigured:!!env.SCAN_HISTORY,telegramConfigured:!!(env.TELEGRAM_BOT_TOKEN&&env.TELEGRAM_CHAT_ID)});
+if(url.pathname==="/api/scanner/history"){if(!env.SCAN_HISTORY)return json({error:"History binding not configured"},503);try{const rows=await env.SCAN_HISTORY.prepare("SELECT id,symbol,candle,direction,rsi,trend,created_at,notified FROM signals ORDER BY candle DESC,id DESC LIMIT 100").all();const latest=await env.SCAN_HISTORY.prepare("SELECT * FROM scan_state WHERE id=1").first();return json({signals:rows.results,latest})}catch{return json({error:"History unavailable"},503)}}
 if(url.pathname!=="/api/klines")return json({error:"Not found"},404);
 const symbol=url.searchParams.get("symbol"),interval=url.searchParams.get("interval");
 if(!symbols.has(symbol)||!intervals.has(interval))return json({error:"Invalid parameters"},400);
@@ -43,4 +44,18 @@ async function scan(event,env){
  }catch(e){results.push({symbol,ok:false,error:String(e.message)})}
  }
  console.log(JSON.stringify({type:"market_scan",scheduledTime:end,results}));
+ if(env.SCAN_HISTORY)await persist(env,end,results);
+}
+
+async function persist(env,end,results){
+ const db=env.SCAN_HISTORY;
+ await db.batch([db.prepare("CREATE TABLE IF NOT EXISTS signals (id TEXT PRIMARY KEY,symbol TEXT NOT NULL,candle INTEGER NOT NULL,direction TEXT NOT NULL,rsi REAL,trend TEXT,created_at INTEGER NOT NULL,notified INTEGER NOT NULL DEFAULT 0)"),db.prepare("CREATE TABLE IF NOT EXISTS scan_state (id INTEGER PRIMARY KEY,scheduled_at INTEGER,success_count INTEGER,error_count INTEGER)")]);
+ const statements=[db.prepare("INSERT INTO scan_state VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET scheduled_at=excluded.scheduled_at,success_count=excluded.success_count,error_count=excluded.error_count WHERE excluded.scheduled_at>=scan_state.scheduled_at").bind(end,results.filter(r=>r.ok).length,results.filter(r=>!r.ok).length)];
+ for(const r of results.filter(r=>r.ok))for(const direction of r.signals){const id=r.symbol+":"+r.candle+":"+direction;statements.push(db.prepare("INSERT OR IGNORE INTO signals(id,symbol,candle,direction,rsi,trend,created_at) VALUES(?,?,?,?,?,?,?)").bind(id,r.symbol,r.candle,direction,r.rsi,r.trend,end))}
+ await db.batch(statements);
+ if(!env.TELEGRAM_BOT_TOKEN||!env.TELEGRAM_CHAT_ID)return;
+ const pending=await db.prepare("SELECT * FROM signals WHERE notified=0 AND created_at>=? ORDER BY created_at LIMIT 10").bind(end-86400000).all();
+ for(const s of pending.results){
+ try{const res=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:env.TELEGRAM_CHAT_ID,text:s.symbol+" · RSI 15m · "+(s.direction==="bullish"?"Бычья":"Медвежья")+" дивергенция\nRSI: "+s.rsi.toFixed(1)+"\nПодтверждение: "+new Date(s.candle+900000).toISOString()+"\nАналитический сигнал, не торговый приказ."}),signal:AbortSignal.timeout(8000)});if(res.ok&&(await res.json()).ok)await db.prepare("UPDATE signals SET notified=1 WHERE id=?").bind(s.id).run();else console.warn("Telegram delivery failed",res.status)}catch{console.warn("Telegram delivery failed")}
+ }
 }
