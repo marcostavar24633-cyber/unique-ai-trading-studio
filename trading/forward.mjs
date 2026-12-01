@@ -32,7 +32,8 @@ export function nextForwardTime(state) {
 
 // Supply the same symbol's normalized spot history, ending at or after the cutoff.
 // All changes are local until the caller persists the returned record.
-export function advanceForward(state, rows, cutoff) {
+export function advanceForward(state, rows, cutoff, {entryAllowed = () => true} = {}) {
+  if (typeof entryAllowed !== 'function') throw new TypeError('Invalid entry policy');
   validateSession(state);
   const { lastTime, checkpoint } = state;
   if (!state.config || !checkpoint || checkpoint.lastTime !== (lastTime ?? -1) ||
@@ -51,6 +52,8 @@ export function advanceForward(state, rows, cutoff) {
   if (window.length !== (end - start) / duration || window.some(([time], i) => time !== start + i * duration)) {
     throw new RangeError('Для продолжения нужна непрерывная история с 300 предыдущими свечами');
   }
-  for (let i = lookback; i < window.length; i++) advance(engine, window, i, state.strategy);
+  for (let i = lookback; i < window.length; i++) {
+    advance(engine, window, i, state.strategy, {allowEntry: entryAllowed(window[i][0]) === true});
+  }
   return { ...state, lastTime: end - duration, checkpoint: engine.save() };
 }
