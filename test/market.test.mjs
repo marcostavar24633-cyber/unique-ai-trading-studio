@@ -28,3 +28,13 @@ test('other upstream failures stay visible without additional API requests', asy
   await assert.rejects(candles({}), /HTTP 502/);
   assert.equal(calls, 1);
 });
+
+test('Bybit normalization reverses validated candles and rejects malformed or duplicate rows', async () => {
+  const { normalizeBybitCandles } = await import('../trading/candles.mjs');
+  const candle = ['2', '10', '12', '9', '11', '0', '0'];
+  assert.deepEqual(normalizeBybitCandles([candle, ['1', ...candle.slice(1)]]),
+    [[1, 10, 12, 9, 11, 0], [2, 10, 12, 9, 11, 0]]);
+  assert.throws(() => normalizeBybitCandles([candle, candle]), RangeError);
+  assert.throws(() => normalizeBybitCandles([['2', '10', '8', '9', '11', '0']]), RangeError);
+  assert.throws(() => normalizeBybitCandles([['2', '10', '12', '9', '11', '']]), RangeError);
+});

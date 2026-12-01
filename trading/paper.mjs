@@ -4,19 +4,6 @@ export const defaults = Object.freeze({
   balance: 10000, fee: .001, slippage: .0005, risk: .01, exposure: 1, drawdown: .2,
 });
 
-export function validateHistory(rows) {
-  let previous = -1;
-  for (const row of rows) {
-    const [time, open, high, low, close, volume] = row;
-    if (row.length !== 6 || !row.every(Number.isFinite) || !Number.isSafeInteger(time) ||
-      time <= previous || low <= 0 || volume < 0 ||
-      low > Math.min(open, close) || high < Math.max(open, close)) {
-      throw new RangeError('Некорректные или неупорядоченные свечи');
-    }
-    previous = time;
-  }
-}
-
 function validPosition(position, lastTime) {
   return ['entry', 'stop', 'target', 'qty', 'cost'].every(key =>
     Number.isFinite(position?.[key]) && position[key] > 0) &&

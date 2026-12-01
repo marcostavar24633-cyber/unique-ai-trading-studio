@@ -1,4 +1,5 @@
-import { createPaper, validateHistory } from './paper.mjs';
+import { validateHistory } from './candles.mjs';
+import { createPaper } from './paper.mjs';
 import { lookback, setupTrade, strategies, warmup } from './strategies.mjs';
 
 export function advance(engine, rows, index, strategy) {

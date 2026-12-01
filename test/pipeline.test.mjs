@@ -1,7 +1,8 @@
+import { validateHistory } from '../trading/candles.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { advance, evaluate, walkForward } from '../trading/backtest.mjs';
-import { createPaper, defaults, validateHistory } from '../trading/paper.mjs';
+import { createPaper, defaults } from '../trading/paper.mjs';
 import { sizeLong } from '../trading/risk.mjs';
 
 const settings = { ...defaults, fee: .005, slippage: .003 };
