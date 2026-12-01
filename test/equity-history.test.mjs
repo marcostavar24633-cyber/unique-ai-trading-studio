@@ -55,3 +55,39 @@ test('portfolio closing snapshots produce realized loss observations',()=>{
   assert.equal(history.summary().maxDrawdown,0.01);
   assert.equal(history.summary().equity,engine.snapshot().equity);
 });
+
+test('JSON history checkpoint preserves retained and lifetime metrics',()=>{
+  for(const maxPoints of [2,10]){
+    const options={maxPoints},history=createEquityHistory(options);
+    [12000,6000,9000,10000].forEach((v,i)=>history.record(point(i+1,v)));
+    const restored=createEquityHistory(options,JSON.parse(JSON.stringify(history.save())));
+    assert.deepEqual(restored.summary(),history.summary());
+    assert.deepEqual(restored.series(),history.series());
+    restored.record(point(5,13000));history.record(point(5,13000));
+    assert.deepEqual(restored.save(),history.save());
+    assert.equal(restored.summary().maxDrawdown,0.5);
+  }
+});
+test('invalid history checkpoints fail closed',()=>{
+  const history=createEquityHistory();
+  history.record(point(1,12000));history.record(point(2,9000));
+  for(const corrupt of [
+    s=>s.version=2,s=>s.count=3,s=>s.peak=10000,
+    s=>s.maxDrawdown=0,s=>s.points[1].time=1,
+    s=>s.points[1].cash=10000,s=>s.points[1].returnFraction=0,
+    s=>s.points[1].drawdown=0.1
+  ]){
+    const state=history.save();corrupt(state);
+    assert.throws(()=>createEquityHistory({},state),RangeError);
+  }
+  assert.throws(()=>createEquityHistory({initialBalance:5000},history.save()),RangeError);
+});
+test('empty and detached history checkpoints round trip',()=>{
+  const history=createEquityHistory();
+  assert.deepEqual(createEquityHistory({},history.save()).summary(),history.summary());
+  history.record(point(1,10000));
+  const saved=history.save(),restored=createEquityHistory({},saved);
+  saved.points[0].equity=0;
+  assert.deepEqual(restored.summary(),history.summary());
+  assert.throws(()=>restored.record(point(1,10000)),RangeError);
+});
