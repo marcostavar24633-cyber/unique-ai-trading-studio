@@ -43,3 +43,33 @@ test('missing lookback, a missing trade bar, a duplicate or an inconsistent reco
   assert.throws(() => advanceForward({ ...previous, lastTime: previous.lastTime - duration }, rows, 410 * duration), RangeError);
   assert.deepEqual(previous, snapshot);
 });
+
+
+test('unobserved catch-up bars cannot create positions, including after restart', () => {
+  const denied = {entryAllowed: () => false};
+  const first = advanceForward(init(), rows, 405 * duration, denied);
+  assert.equal(first.checkpoint.position, null);
+  assert.equal(first.checkpoint.journal.length, 0);
+  assert.equal(first.lastTime, 404 * duration);
+  const restored = JSON.parse(JSON.stringify(first));
+  const recoveredAt = 410 * duration;
+  const resumed = advanceForward(restored, rows, 412 * duration, {entryAllowed: time => time >= recoveredAt});
+  assert.equal(resumed.lastTime, 411 * duration);
+  const entries = [...resumed.checkpoint.journal, resumed.checkpoint.position].filter(Boolean);
+  assert.ok(entries.length > 0);
+  assert.ok(entries.every(position => position.entryTime >= recoveredAt));
+});
+
+test('catch-up with entries blocked still closes an existing position at its stop', () => {
+  const initial = advanceForward(init(), rows, 402 * duration);
+  const position = initial.checkpoint.position;
+  assert.ok(position);
+  const gapPrice = position.stop * 0.9;
+  const history = rows.map((row,i) => i === 402 ? [row[0],gapPrice,gapPrice,gapPrice,gapPrice,10] : row);
+  const recovered = advanceForward(JSON.parse(JSON.stringify(initial)), history, 410 * duration, {entryAllowed: () => false});
+  assert.equal(recovered.checkpoint.position, null);
+  assert.equal(recovered.checkpoint.journal.length, 1);
+  assert.equal(recovered.checkpoint.journal[0].reason, 'Стоп с гэпом');
+  assert.equal(recovered.checkpoint.journal[0].exitTime, 402 * duration);
+  assert.equal(recovered.lastTime, 409 * duration);
+});
