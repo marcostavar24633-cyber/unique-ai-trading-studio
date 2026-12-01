@@ -41,15 +41,23 @@ export function summarizeTrades(trades, symbol) {
   return { buy, sell, delta: buy - sell, count: trades.length, from, to };
 }
 
-export function getOrderFlow(symbol, request = fetch, category = 'spot') {
+export function getOrderFlow(symbol, request = fetch, category = 'spot', {now = Date.now, maxBookAgeMs = 15000, maxTradeAgeMs = 120000, maxFutureSkewMs = 5000} = {}) {
+  if (typeof now !== 'function' || ![maxBookAgeMs,maxTradeAgeMs,maxFutureSkewMs].every(n=>Number.isFinite(n)&&n>0)) throw new RangeError('Invalid freshness configuration');
+  const fresh = (timestamp, maxAge) => {
+    const age = now() - timestamp;
+    if (!Number.isFinite(age) || age > maxAge || age < -maxFutureSkewMs) throw new RangeError('Данные Bybit устарели или имеют неверное время');
+  };
   const api = createBybitPublic(request);
   return Promise.allSettled([
     api.orderbook(category, symbol).then(raw => {
       const b = normalizeBybit('orderbook', raw, category, symbol);
+      fresh(b.timestamp,maxBookAgeMs);
       return summarizeBook({s:symbol,ts:b.timestamp,b:b.bids.map(x=>[String(x.price),String(x.size)]),a:b.asks.map(x=>[String(x.price),String(x.size)])},symbol);
     }),
     api.trades(category, symbol).then(raw => {
       const t = normalizeBybit('trades',raw,category,symbol);
+      if (!t.rows.length) throw new RangeError('Сделки недоступны');
+      fresh(t.rows.at(-1).timestamp,maxTradeAgeMs);
       return summarizeTrades(t.rows.map(x=>({symbol,execId:x.id,time:String(x.timestamp),side:x.side,size:String(x.size)})),symbol);
     })
   ]);
