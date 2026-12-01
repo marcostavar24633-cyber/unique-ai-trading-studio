@@ -53,3 +53,47 @@ test('explicit reset and temporary tape loss both invalidate the prior observati
   assert.equal(gate.allows(old,ready(at)),false);
   assert.equal(gate.allows(at,ready(at)),true);
 });
+
+
+test('observation gap invalidates earlier candles even when feed timestamps are fresh',()=>{
+  let at=200000;
+  const gate=createLiveEntryGate({now:()=>at});
+  const initial=at;
+  gate.observe(ready(at));
+  at+=5000;
+  assert.equal(gate.allows(initial,ready(at)),true);
+  at+=5001;
+  assert.equal(gate.allows(initial,ready(at)),false);
+  assert.equal(gate.allows(at-1,ready(at)),false);
+  assert.equal(gate.allows(at,ready(at)),true);
+});
+
+test('clock regression invalidates observation period even when clock stays above original start',()=>{
+  let at=200000;
+  const gate=createLiveEntryGate({now:()=>at});
+  const initial=at;
+  gate.observe(ready(at));
+  at+=4000;
+  assert.equal(gate.allows(initial,ready(at)),true);
+  at-=1000;
+  assert.equal(gate.allows(initial,ready(at)),false);
+  assert.equal(gate.allows(at,ready(at)),true);
+});
+
+test('invalid clock readings fail closed and custom observation gap is enforced',()=>{
+  let at=200000;
+  const gate=createLiveEntryGate({now:()=>at,maxObservationGapMs:1000});
+  gate.observe(ready(at));
+  const initial=at;
+  at+=1001;
+  assert.equal(gate.allows(initial,ready(at)),false);
+  for(const value of [NaN,Infinity,0,-1,200000.5]){
+    at=value;
+    assert.equal(gate.observe(ready(at)),false);
+    assert.equal(gate.allows(initial,ready(at)),false);
+  }
+  at=210000;
+  assert.equal(gate.allows(initial,ready(at)),false);
+  assert.equal(gate.allows(at,ready(at)),true);
+  for(const gap of [0,-1,NaN,Infinity])assert.throws(()=>createLiveEntryGate({maxObservationGapMs:gap}),RangeError);
+});
