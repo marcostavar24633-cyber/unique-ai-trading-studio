@@ -107,3 +107,21 @@ test('malformed kline cannot reach the consumer',()=>{
     assert.ok(statuses.some(x=>x.reason==='invalid kline payload'));
   }finally{stream.close();}
 });
+
+test('readiness requires both book and candle payloads and is invalidated on disconnect',()=>{
+  const statuses=[],events=[];
+  const stream=connectBybitMarket({symbol:'BTCUSDT',WebSocketImpl:Socket,onData:x=>events.push(x),onStatus:x=>statuses.push(x)});
+  try{
+    const s=Socket.instances.at(-1);s.onopen();s.receive({op:'subscribe',success:true});
+    assert.equal(statuses.some(x=>x.state==='ready'),false);
+    s.receive({topic:'orderbook.50.BTCUSDT',ts:Date.now(),type:'snapshot',data:{s:'BTCUSDT',u:1,seq:1,b:[['99','1']],a:[['101','1']]}});
+    assert.equal(statuses.some(x=>x.state==='ready'),false);
+    const start=Math.floor(Date.now()/60000)*60000;
+    s.receive({topic:'kline.1.BTCUSDT',ts:Date.now(),type:'snapshot',data:[{interval:'1',confirm:false,start,end:start+59999,open:'100',high:'101',low:'99',close:'100',volume:'1',turnover:'100'}]});
+    assert.equal(statuses.at(-1).state,'ready');
+    assert.equal(statuses.at(-1).generation,events.at(-1).generation);
+    s.onclose();
+    assert.equal(statuses.at(-1).state,'unavailable');
+    assert.equal(statuses.at(-1).generation,events.at(-1).generation);
+  }finally{stream.close();}
+});
