@@ -1,5 +1,5 @@
-const base = 'https://api.bybit.com/v5/market/';
-
+import { createBybitPublic } from './bybit-public.mjs';
+import { normalizeBybit } from './bybit-normalize.mjs';
 function positive(value) {
   const number = typeof value === 'string' && value.trim() ? Number(value) : NaN;
   if (!Number.isFinite(number) || number <= 0) throw new RangeError('Некорректное значение Bybit');
@@ -41,18 +41,16 @@ export function summarizeTrades(trades, symbol) {
   return { buy, sell, delta: buy - sell, count: trades.length, from, to };
 }
 
-export function getOrderFlow(symbol, request = fetch) {
-  async function get(path, limit) {
-    const url = new URL(path, base);
-    url.search = new URLSearchParams({ category: 'spot', symbol, limit });
-    const res = await request(url, { signal: AbortSignal.timeout(10000), credentials: 'omit' });
-    if (!res.ok) throw Error(`Bybit HTTP ${res.status}`);
-    const data = await res.json();
-    if (data.retCode !== 0 || !data.result) throw Error('Bybit вернул ошибку');
-    return data.result;
-  }
+export function getOrderFlow(symbol, request = fetch, category = 'spot') {
+  const api = createBybitPublic(request);
   return Promise.allSettled([
-    get('orderbook', '5').then(book => summarizeBook(book, symbol)),
-    get('recent-trade', '60').then(data => summarizeTrades(data.list, symbol)),
+    api.orderbook(category, symbol).then(raw => {
+      const b = normalizeBybit('orderbook', raw, category, symbol);
+      return summarizeBook({s:symbol,ts:b.timestamp,b:b.bids.map(x=>[String(x.price),String(x.size)]),a:b.asks.map(x=>[String(x.price),String(x.size)])},symbol);
+    }),
+    api.trades(category, symbol).then(raw => {
+      const t = normalizeBybit('trades',raw,category,symbol);
+      return summarizeTrades(t.rows.map(x=>({symbol,execId:x.id,time:String(x.timestamp),side:x.side,size:String(x.size)})),symbol);
+    })
   ]);
 }
