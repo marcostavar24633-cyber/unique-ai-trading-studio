@@ -84,3 +84,26 @@ test('duplicate subscription acknowledgements do not restart freshness deadline'
     assert.equal(statuses.filter(x=>x.state==='subscribed').length,1);
   }finally{clearInterval(pump);stream.close();}
 });
+
+test('old and future market timestamps are rejected before reaching consumers',()=>{
+  for(const offset of [-31000,6000]){
+    const statuses=[],events=[];
+    const stream=connectBybitMarket({symbol:'BTCUSDT',WebSocketImpl:Socket,onData:x=>events.push(x),onStatus:x=>statuses.push(x)});
+    try{
+      const s=Socket.instances.at(-1);s.onopen();s.receive({op:'subscribe',success:true});
+      s.receive({topic:'orderbook.50.BTCUSDT',ts:Date.now()+offset,type:'snapshot',data:{s:'BTCUSDT',u:1,seq:1,b:[['99','1']],a:[['101','1']]}});
+      assert.equal(events.length,0);
+      assert.ok(statuses.some(x=>x.reason==='market timestamp outside freshness window'));
+    }finally{stream.close();}
+  }
+});
+test('malformed kline cannot reach the consumer',()=>{
+  const statuses=[],events=[];
+  const stream=connectBybitMarket({symbol:'BTCUSDT',WebSocketImpl:Socket,onData:x=>events.push(x),onStatus:x=>statuses.push(x)});
+  try{
+    const s=Socket.instances.at(-1);s.onopen();s.receive({op:'subscribe',success:true});
+    s.receive({topic:'kline.1.BTCUSDT',ts:Date.now(),data:[{interval:'5',confirm:true,start:100,end:200}]});
+    assert.equal(events.length,0);
+    assert.ok(statuses.some(x=>x.reason==='invalid kline payload'));
+  }finally{stream.close();}
+});
