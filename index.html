@@ -263,11 +263,11 @@ function updatePaper(symbol, period) {
         previous = rows[i][0];
       }
       for (let i = index; i < rows.length; i++) {
-        if (rows[i][0] >= paper.firstEntry) advance(paper.engine, rows, i, paper.strategy);
+        if (rows[i][0] >= paper.firstEntry) advance(paper.engine, rows, i, paper.strategy, {allowEntry: liveEntryAllowed(rows[i][0])});
         paper.last = rows[i][0];
       }
     }
-    renderPaper((index >= 0 && savePaper()) || 'Ожидаем следующую закрытую свечу.');
+    renderPaper((index >= 0 && savePaper()) || (liveEntryAllowed(Date.now()) ? 'Ожидаем следующую закрытую свечу.' : 'NO TRADE · Новые входы заблокированы; защитные выходы по проверенным свечам действуют.'));
   } catch (error) {
     renderPaper(error.message);
   }
@@ -345,10 +345,10 @@ $('flowRefresh').onclick = async () => {
 };
 
 
-let liveStream=null, liveEnabled=false, liveToken=0, liveBook=null, liveReady=false, liveTape=null, liveSubscribedAt=null, liveCandleAt=null;
+let liveStream=null, liveEnabled=false, liveToken=0, liveBook=null, liveReady=false, liveTape=null, liveSubscribedAt=null, liveCandleAt=null, liveEligibleSince=null;
 const liveStatus=$('liveFlowStatus'), liveBookNode=$('liveFlowBook'), liveTradeNode=$('liveFlowTrades');
 function clearLive(message){
-  liveReady=false;liveBook=null;liveSubscribedAt=null;liveCandleAt=null;liveTape?.reset();liveBookNode.textContent='';liveTradeNode.textContent='';
+  liveReady=false;liveBook=null;liveSubscribedAt=null;liveCandleAt=null;liveEligibleSince=null;liveTape?.reset();liveBookNode.textContent='';liveTradeNode.textContent='';
   liveStatus.textContent='NO TRADE · '+message;
 }
 function stopLive(){
@@ -388,7 +388,17 @@ $('liveFlowToggle').onclick=()=>{
   if(liveEnabled)startLive();else stopLive();
 };
 for(const field of ['symbol','interval'])$(field).addEventListener('change',()=>{if(liveEnabled)startLive();});
+function liveDataEligible(now=Date.now()){
+  if(!liveEnabled||!liveReady||!liveBook||liveCandleAt===null||liveSubscribedAt===null)return false;
+  const bookAge=now-liveBook.time,candleAge=now-liveCandleAt;
+  return bookAge>=-5000&&bookAge<=15000&&candleAge>=-5000&&candleAge<=90000&&now-liveSubscribedAt>=60000&&!!liveTape?.summary();
+}
+function liveEntryAllowed(candleOpen){
+  if(!liveDataEligible()){liveEligibleSince=null;return false;}
+  return liveEligibleSince!==null&&Number.isSafeInteger(candleOpen)&&candleOpen>=liveEligibleSince;
+}
 setInterval(()=>{
+  if(liveDataEligible()){if(liveEligibleSince===null)liveEligibleSince=Date.now();}else liveEligibleSince=null;
   if(!liveEnabled||!liveReady||!liveBook)return;
   const age=Date.now()-liveBook.time;
   if(age>15000||age< -5000){
