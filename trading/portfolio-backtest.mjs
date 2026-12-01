@@ -1,3 +1,4 @@
+import {adaptiveStrategy} from './adaptive-strategy.mjs';
 import {validateSnapshot} from './candles.mjs';
 import {marketMatrix} from './market-matrix.mjs';
 import {createPortfolioSession} from './portfolio-session.mjs';
@@ -5,12 +6,16 @@ import {strategies,setupTrade,warmup,lookback} from './strategies.mjs';
 
 // Fixed strategy chosen before simulation; no in-sample optimization.
 // All assets must have identical contiguous closed candle timestamps.
-export function portfolioBacktest(series,{duration,cutoff,strategy='base',benchmark='BTCUSDT',periods=20,config={},maxPoints=10000}={}){
-  if(!series||typeof series!=='object'||Array.isArray(series)||!Object.hasOwn(strategies,strategy)||
+export function portfolioBacktest(series,{duration,cutoff,strategy='base',benchmark='BTCUSDT',periods=20,config={},maxPoints=10000,adaptive=null}={}){
+  if(!series||typeof series!=='object'||Array.isArray(series)||!(strategy==='adaptive'||Object.hasOwn(strategies,strategy))||
     !Number.isSafeInteger(periods)||periods<2||periods>1000)throw new RangeError('Invalid portfolio backtest configuration');
   const symbols=Object.keys(series).sort();
   if(!symbols.length||symbols.length>30||!symbols.includes(benchmark)||!symbols.every(s=>/^[A-Z0-9]{2,26}USDT$/.test(s)))throw new RangeError('Invalid portfolio universe');
-  const start=Math.max(warmup,periods+1);
+  const isAdaptive=strategy==='adaptive';
+  if(isAdaptive&&(!adaptive||!Array.isArray(adaptive.evidence?.windows)||!Array.isArray(adaptive.evidence?.symbols)||adaptive.evidence.symbols.slice().sort().join(',')!==symbols.join(',')||adaptive.evidence.duration!==duration))
+    throw new RangeError('Adaptive evidence must match market universe and interval');
+  const start=Math.max(isAdaptive?64:warmup,periods+1);
+  const routing={candidates:0,blocked:0,strategies:{},reasons:{}};
   let reference;
   for(const symbol of symbols){
     const item=series[symbol];
@@ -29,7 +34,19 @@ export function portfolioBacktest(series,{duration,cutoff,strategy='base',benchm
       bars[symbol]=rows[i];
       const history=rows.slice(Math.max(0,i-Math.max(lookback,periods+1)),i);
       past[symbol]={category:'spot',symbol,rows:history};
-      const signal=setupTrade(history.slice(-lookback),strategy);
+      let signal;
+      if(isAdaptive){
+        const evidence={...adaptive.evidence,windows:adaptive.evidence.windows.filter(w=>Number.isSafeInteger(w?.controlEnd)&&w.controlEnd<=time)};
+        const result=adaptiveStrategy(history.slice(-lookback),{duration,cutoff:time,evidence,minimumScore:adaptive.minimumScore,regimeOptions:adaptive.regimeOptions,stabilityOptions:adaptive.stabilityOptions});
+        if(result.decision==='PAPER_CANDIDATE'){
+          signal=result.signal;
+          routing.candidates++;
+          routing.strategies[result.strategy]=(routing.strategies[result.strategy]??0)+1;
+        }else{
+          routing.blocked++;
+          for(const reason of result.reasons)routing.reasons[reason]=(routing.reasons[reason]??0)+1;
+        }
+      }else signal=setupTrade(history.slice(-lookback),strategy);
       if(signal)signals[symbol]=signal;
     }
     // Both signal and correlation inputs end before the simulated execution candle.
@@ -43,5 +60,5 @@ export function portfolioBacktest(series,{duration,cutoff,strategy='base',benchm
     }
   }
   return {strategy,symbols,duration,periods,startTime:reference[start][0],endTime:reference.at(-1)[0]+duration,
-    barsProcessed:reference.length-start,audit,...session.snapshot()};
+    barsProcessed:reference.length-start,audit,...(isAdaptive?{routing}:{}),...session.snapshot()};
 }
