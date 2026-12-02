@@ -86,10 +86,13 @@ function fifteenMinuteSignals(rows) {
 
 // Funding events must be independently sourced from Bybit Linear and aligned
 // to candle timestamps. Settlement is at the candle opening boundary.
-export function compareLinear(rows, events, config={...defaults,balance:50},{startIndex=warmup,minTargetCostMultiple=0,stopCooldownCandles=0,signalIntervalMinutes=5,diagnosePullback=false}={}) {
+export function compareLinear(rows, events, config={...defaults,balance:50},{startIndex=warmup,minTargetCostMultiple=0,stopCooldownCandles=0,signalIntervalMinutes=5,diagnosePullback=false,requirePullbackBreakdown=false}={}) {
  if(!Number.isFinite(minTargetCostMultiple)||minTargetCostMultiple<0) throw new RangeError('Invalid target cost multiple');
  if(!Number.isSafeInteger(stopCooldownCandles)||stopCooldownCandles<0) throw new RangeError('Invalid stop cooldown');
  if(![5,15].includes(signalIntervalMinutes)) throw new RangeError('Invalid signal interval');
+ if(requirePullbackBreakdown&&(!diagnosePullback||signalIntervalMinutes!==15)){
+  throw new RangeError('Pullback breakdown requires the 15-minute short diagnostic');
+ }
  validateHistory(rows);
  if(!Number.isSafeInteger(startIndex)||startIndex<warmup||rows.length<startIndex+20||!Array.isArray(events)) throw new RangeError('Incomplete linear inputs');
  const signalHistory=signalIntervalMinutes===15?fifteenMinuteSignals(rows):null;
@@ -133,7 +136,8 @@ export function compareLinear(rows, events, config={...defaults,balance:50},{sta
     const candles=signalHistory?.candles??rows;
     const prior=candles.slice(Math.max(0,signalEnd-lookback),signalEnd);
     const long=side!=='short'?setupTrade(prior,strategy):null;
-    const short=side!=='long'?setupShort(prior,strategy):null;
+    const confirmsBreakdown=!requirePullbackBreakdown||prior.at(-1)[4]<prior.at(-2)[3];
+    const short=side!=='long'&&confirmsBreakdown?setupShort(prior,strategy):null;
     signal=long&&short?null:long??short;
    }
    engine.step(rows[i],signal,funding.get(rows[i][0]));

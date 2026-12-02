@@ -172,3 +172,22 @@ test('pullback diagnostics exclude post-exit extremes and flag a dual-hit candle
  assert.equal(trade.stopType,'initial');
  assert.equal(trade.stopAndTargetTouched,true);
 });
+
+test('pullback confirmation requires the closed signal price below the previous candle low',()=>{
+ const run=(previousLow,requirePullbackBreakdown)=>{
+  const prices=new Map([
+   [149,[100,111,previousLow,110,10]],
+   [152,[100,101,84,85,10]]
+  ]);
+  const history=Array.from({length:180},(_,index)=>[
+   index*300000,...(prices.get(index)??[100,101,99,100,10])
+  ]);
+  return compareLinear(history,[],undefined,{
+   startIndex:150,signalIntervalMinutes:15,diagnosePullback:true,requirePullbackBreakdown
+  })[0].trades;
+ };
+ assert.equal(run(85,false),1);
+ assert.equal(run(85,true),0);
+ assert.equal(run(80,true),0);
+ assert.equal(run(86,true),1);
+});

@@ -29,8 +29,8 @@ function validateDataset(dataset, end) {
 }
 
 const [path, mode, ...extra] = process.argv.slice(2);
-if (!path || (mode !== undefined && !['--tune-target-cost', '--compare-stop-cooldown', '--compare-execution-costs', '--compare-signal-intervals', '--diagnose-pullback'].includes(mode)) || extra.length) {
-  throw new Error('Usage: node scripts/compare-linear-history.mjs <bybit-linear-90d.json> [--tune-target-cost | --compare-stop-cooldown | --compare-execution-costs | --compare-signal-intervals | --diagnose-pullback]');
+if (!path || (mode !== undefined && !['--tune-target-cost', '--compare-stop-cooldown', '--compare-execution-costs', '--compare-signal-intervals', '--diagnose-pullback', '--compare-pullback-entry'].includes(mode)) || extra.length) {
+  throw new Error('Usage: node scripts/compare-linear-history.mjs <bybit-linear-90d.json> [--tune-target-cost | --compare-stop-cooldown | --compare-execution-costs | --compare-signal-intervals | --diagnose-pullback | --compare-pullback-entry]');
 }
 
 const input = await readFile(path);
@@ -94,20 +94,27 @@ const signalIntervals = mode === '--compare-signal-intervals' ? {
   config: {...config, fee: 0.00055, slippage: 0.0002}
 } : undefined;
 
-const pullbackDiagnostics = mode === '--diagnose-pullback' ? {
+const comparePullbackEntry = mode === '--compare-pullback-entry';
+const pullbackDiagnostics = mode === '--diagnose-pullback' || comparePullbackEntry ? {
   executionMinutes: 5, signalMinutes: 15, minTargetCostMultiple: 2,
   config: {...config, fee: 0.00055, slippage: 0.0002},
+  ...(comparePullbackEntry ? {entryRule: 'Signal close strictly below the previous 15-minute candle low'} : {}),
   excursionMethod: 'Full candles while open and observed exit price level; exclude unknown exit candle extremes'
 } : undefined;
 
 const output = histories.map((history, index) => {
   const {symbol, rows, funding} = history;
   if (pullbackDiagnostics) {
-    const [pullbackHoldout] = compareLinear(rows, funding, pullbackDiagnostics.config, {
-      startIndex: split, minTargetCostMultiple: pullbackDiagnostics.minTargetCostMultiple,
-      signalIntervalMinutes: pullbackDiagnostics.signalMinutes, diagnosePullback: true
-    });
-    return {symbol, pullbackHoldout};
+    const runPullback = requirePullbackBreakdown => compareLinear(rows, funding, pullbackDiagnostics.config, {
+      startIndex: comparePullbackEntry ? warmup : split,
+      minTargetCostMultiple: pullbackDiagnostics.minTargetCostMultiple,
+      signalIntervalMinutes: pullbackDiagnostics.signalMinutes,
+      diagnosePullback: true, requirePullbackBreakdown
+    })[0];
+    if (comparePullbackEntry) {
+      return {symbol, pullbackBaseline: runPullback(false), pullbackBreakdown: runPullback(true)};
+    }
+    return {symbol, pullbackHoldout: runPullback(false)};
   }
   if (signalIntervals) {
     return {
@@ -160,6 +167,9 @@ const output = histories.map((history, index) => {
 });
 console.log(JSON.stringify({
   source, interval: '5m', inputSha256: createHash('sha256').update(input).digest('hex'),
-  start: end - count * interval, end, splitTime, warmup,
-  baselineCandles: split - warmup, holdoutCandles: count - split, config, targetCostFilter, stopCooldown, executionCosts, signalIntervals, pullbackDiagnostics, output
+  start: end - count * interval, end, warmup,
+  ...(comparePullbackEntry
+    ? {evaluationStart: Math.ceil((end-count*interval)/(3*interval))*3*interval + warmup*3*interval}
+    : {splitTime, baselineCandles: split - warmup, holdoutCandles: count - split}),
+  config, targetCostFilter, stopCooldown, executionCosts, signalIntervals, pullbackDiagnostics, output
 }, null, 2));
