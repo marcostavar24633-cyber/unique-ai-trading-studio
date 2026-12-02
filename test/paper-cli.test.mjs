@@ -47,7 +47,7 @@ test('status rejects incompatible checkpoints and reports overdue first candle',
   assert.ok(report.closedBarsPending > 0);
   assert.equal(report.lastProcessedBarAgeMs, null);
   for (const invalid of [{ ...state, symbol: 'BTCUSDT' }, { ...state, interval: '15' },
-    { ...state, lastTime: state.startedAt }]) {
+    { ...state, lastTime: state.startedAt }, createForward({ startedAt: Date.now() + 3600000 })]) {
     await writeFile(path, JSON.stringify(invalid));
     await assert.rejects(status(), { code: 1 });
   }
