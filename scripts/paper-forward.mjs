@@ -49,7 +49,12 @@ async function readState(statePath) {
     if (!(await file.stat()).isFile()) throw new Error('Состояние должно храниться в обычном файле');
     const state = JSON.parse(await file.readFile('utf8'));
     if (state?.symbol !== symbol || state.interval !== '5') throw new Error('Файл состояния должен содержать сессию ETHUSDT 5m');
-    return advanceForward(state, [], state.startedAt);
+    const validated = advanceForward(state, [], state.startedAt);
+    const now = Date.now();
+    if (state.startedAt > now || (state.lastTime !== null && state.lastTime + duration > now)) {
+      throw new Error('Контрольная точка содержит будущие временные отметки');
+    }
+    return validated;
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   } finally {
