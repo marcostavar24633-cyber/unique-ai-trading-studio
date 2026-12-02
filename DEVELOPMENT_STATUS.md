@@ -137,3 +137,6 @@ CI 1c95de9 run 46799319329: 217/217, mock reconnect пройден. cb2ce43 и c
 ## 02.12.2026 — безопасное чтение статуса ETH50
 
 Исходный HEAD f7b86e3: PR #1 mergeable, Trading checks 46818168271 success. Historical comparison 46818168192 failed; журнал подтверждает BTCUSDT Bybit HTTP 403. Без обхода ограничений. CLI статуса теперь открывает только обычный файл без следования символьным ссылкам и без блокирующего открытия FIFO (d503a13); Linux-регрессия a5d3a32 проверяет ссылки, FIFO, каталог и сохранность исходного состояния. CI теста на момент записи: []. Отдельный облачный процесс, постоянный диск, живой поток, восстановление и 72 часа не подтверждены. Без merge и реальных ордеров.
+
+### Browser history download
+- Browser UI and public Bybit Linear candle downloader added in dd913e0 and b12fb3d. Exports 90-day JSON for BTC/ETH/SOL, progress and cancellation. CI 46818942125 passed; historical comparison 46818942128 failed. ff5a559 adds pagination, duplicate and HTTP 403 tests; new CI pending. Browser CORS and real full download not verified. Funding and mark-price history not included yet.
