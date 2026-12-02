@@ -9,7 +9,7 @@ async function main(path) {
   const engine = createPaper(state.config, state.checkpoint);
   const account = engine.snapshot();
   const metrics = tradeMetrics(engine.journal());
-  const barMs = 15 * 60_000;
+  const barMs = 5 * 60_000;
   const expected = nextForwardTime(state);
   const backlog = Math.max(0, Math.floor((Date.now() - expected) / barMs));
   const iso = time => new Date(time).toISOString();
