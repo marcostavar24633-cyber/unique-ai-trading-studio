@@ -1,11 +1,19 @@
-import { readFile } from 'node:fs/promises';
+import { open } from 'node:fs/promises';
+import { constants } from 'node:fs';
 import { createPaper } from '../trading/paper.mjs';
 import { advanceForward, nextForwardTime } from '../trading/forward.mjs';
 import { tradeMetrics } from '../trading/trade-metrics.mjs';
 
 async function main(path) {
   if (!path) throw new Error('Укажите путь к сохранённой виртуальной сессии');
-  const state = JSON.parse(await readFile(path, 'utf8'));
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  let state;
+  try {
+    if (!(await file.stat()).isFile()) throw new Error('Состояние должно храниться в обычном файле');
+    state = JSON.parse(await file.readFile('utf8'));
+  } finally {
+    await file.close();
+  }
   if (state?.symbol !== 'ETHUSDT' || state.interval !== '5') throw new Error('Файл состояния должен содержать сессию ETHUSDT 5m');
   if (state.config?.balance !== 50) throw new Error('Начальный баланс сессии должен быть 50 USDT');
   advanceForward(state, [], state.startedAt);
