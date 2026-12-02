@@ -115,8 +115,11 @@ function showStructureEvents(rows) {
   const date = time => new Date(time + duration).toLocaleString('ru-RU');
   const status = { open: 'открыт', partial: 'частично заполнен', filled: 'заполнен' };
   const labels = [
-    ...levels.slice(-3).reverse().map(level =>
-      `${level.side === 'high' ? 'Равные максимумы' : 'Равные минимумы'} · ${number(level.price)} · подтверждение ${date(level.confirmedAt)}`),
+    ...levels.slice(-3).reverse().map(level => {
+      const {resolution}=level;
+      const state=resolution ? `${resolution.type === 'sweep' ? 'захват ликвидности' : 'пробой уровня'} · ${date(resolution.time)}` : 'уровень активен';
+      return `${level.side === 'high' ? 'Равные максимумы' : 'Равные минимумы'} · ${number(level.price)} · подтверждение ${date(level.confirmedAt)} · ${state}`;
+    }),
     ...gaps.slice(-3).reverse().map(gap =>
       `${gap.direction === 'bullish' ? 'Бычий' : 'Медвежий'} FVG · ${number(gap.lower)}–${number(gap.upper)} · ${status[gap.status]} · ${date(gap.filledAt ?? gap.touchedAt ?? gap.formedAt)}`),
   ];

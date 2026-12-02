@@ -18,6 +18,22 @@ test('equal strict pivots become visible on the second following bar', () => {
   assert.deepEqual(structureEvents(plateau).levels, []);
 });
 
+test('equal pivot levels resolve on the first strict crossing after confirmation', () => {
+  const rows = history([[5, 6], [4, 7], [3, 8], [4, 7], [5, 6], [4, 7], [3, 8], [4, 7], [5, 6], [3, 8]]);
+  assert.ok(structureEvents(rows).levels.every(level => level.resolution === undefined));
+  rows.push([10, 5, 9, 2, 7, 1]);
+  assert.deepEqual(structureEvents(rows).levels.map(level => level.resolution), [
+    { type: 'sweep', time: 10 }, { type: 'sweep', time: 10 },
+  ]);
+  rows.push([11, 5, 10, 3, 9, 1]);
+  assert.deepEqual(structureEvents(rows).levels[0].resolution, { type: 'sweep', time: 10 });
+  for (const [low, high, close, side] of [[5, 9, 8, 'high'], [2, 7, 2, 'low']]) {
+    const crossed = [...rows.slice(0, 10), [10, 5, high, low, close, 1]];
+    assert.deepEqual(structureEvents(crossed).levels.find(level => level.side === side).resolution,
+      { type: 'break', time: 10 });
+  }
+});
+
 for (const direction of ['bullish', 'bearish']) {
   test(direction + ' gap changes state only on later closed bars', () => {
     const ranges = [[10, 12], [11, 16], [15, 17], [14, 17], [13, 16], [12, 14], [10, 16]];
