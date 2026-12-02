@@ -4,7 +4,7 @@ import {setupTrade,setupShort,strategies,warmup,lookback} from './strategies.mjs
 import {tradeMetrics} from './trade-metrics.mjs';
 
 // Funding events must be independently sourced from Bybit Linear and aligned
-// to candle timestamps. Settlement uses the prior open position, before new entries.
+// to candle timestamps. Settlement is approximate and follows candle processing.
 export function compareLinear(rows, events, config={...defaults,balance:50}) {
  validateHistory(rows);
  if(rows.length<warmup+20 || !Array.isArray(events)) throw new RangeError('Incomplete linear inputs');
