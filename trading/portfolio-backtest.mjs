@@ -31,7 +31,8 @@ export function portfolioBacktest(series,{duration,cutoff,strategy='base',benchm
   }
   const session=createPortfolioSession(config,{maxPoints});
   const audit={accepted:0,rejected:0,reasons:{}};
-  const execution=volumeParticipation===undefined?null:{volumeParticipation,fullFills:0,partialFills:0,noLiquidity:0};
+  const execution=volumeParticipation===undefined?null:{volumeParticipation,fullFills:0,partialFills:0,noLiquidity:0,
+    requestedNotional:0,filledNotional:0};
   for(let i=start;i<reference.length;i++){
     const time=reference[i][0],bars={},signals={},past={};
     const openingLiquidity=execution?{}:undefined;
@@ -61,6 +62,12 @@ export function portfolioBacktest(series,{duration,cutoff,strategy='base',benchm
     // Both signal and correlation inputs end before the simulated execution candle.
     const correlations=Object.keys(signals).length?marketMatrix(past,{duration,cutoff:time,benchmark,periods}):null;
     for(const decision of session.step({time,bars,signals,correlations,allowEntry:true,openingLiquidity})){
+      if(execution&&decision.execution){
+        // Use the same opening price for both volumes and a common quote currency across markets.
+        const open=bars[decision.symbol][1];
+        execution.requestedNotional+=decision.execution.requestedQty*open;
+        execution.filledNotional+=decision.execution.filledQty*open;
+      }
       if(decision.allowed){
         audit.accepted++;
         if(execution){
@@ -74,6 +81,11 @@ export function portfolioBacktest(series,{duration,cutoff,strategy='base',benchm
         for(const reason of decision.reasons)audit.reasons[reason]=(audit.reasons[reason]??0)+1;
       }
     }
+  }
+  if(execution){
+    if(!Number.isFinite(execution.requestedNotional)||!Number.isFinite(execution.filledNotional))
+      throw new RangeError('Portfolio execution notional overflow');
+    execution.fillFraction=execution.requestedNotional>0?execution.filledNotional/execution.requestedNotional:null;
   }
   return {strategy,symbols,duration,periods,startTime:reference[start][0],endTime:reference.at(-1)[0]+duration,
     barsProcessed:reference.length-start,audit,...(isAdaptive?{routing}:{}),...(execution?{execution}:{}),...session.snapshot()};

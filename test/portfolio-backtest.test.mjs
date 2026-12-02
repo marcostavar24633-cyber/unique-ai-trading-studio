@@ -31,6 +31,10 @@ test('opening liquidity uses previous candle volume and reports partial fills',(
   const options={...opts(100),volumeParticipation:0.01};
   const result=portfolioBacktest(series,options);
   assert.ok(result.execution.partialFills>0);
+  assert.ok(result.execution.fillFraction>0&&result.execution.fillFraction<1);
+  const entries=[...result.portfolio.positions,...result.portfolio.journal];
+  const filled=entries.reduce((sum,entry)=>sum+entry.qty*entry.entry,0);
+  assert.ok(Math.abs(result.execution.filledNotional-filled)<1e-8);
   assert.equal(result.execution.partialFills+result.execution.fullFills,result.audit.accepted);
   for(const entry of [...result.portfolio.positions,...result.portfolio.journal])assert.ok(entry.qty<=0.1);
   for(const item of Object.values(series))item.rows.at(-1)[5]=1e6;
@@ -39,6 +43,9 @@ test('opening liquidity uses previous candle volume and reports partial fills',(
   const noLiquidity=portfolioBacktest(series,{...options,volumeParticipation:0});
   assert.equal(noLiquidity.audit.accepted,0);
   assert.ok(noLiquidity.execution.noLiquidity>0);
+  assert.equal(noLiquidity.execution.filledNotional,0);
+  assert.ok(noLiquidity.execution.requestedNotional>0);
+  assert.equal(noLiquidity.execution.fillFraction,0);
   assert.throws(()=>portfolioBacktest(series,{...options,volumeParticipation:1.01}),RangeError);
 });
 test('missing misaligned wrong-market and unclosed histories fail validation',()=>{

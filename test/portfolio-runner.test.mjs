@@ -112,7 +112,7 @@ test('a partial entry cancels the remainder and survives restart as one funded p
   first.signals.ETHUSDT={risk:5};
   const decisions=await runner.step({...first,openingLiquidity:{BTCUSDT:2}});
   assert.deepEqual(decisions,[{symbol:'BTCUSDT',allowed:true,reasons:[],execution:{requestedQty:10,filledQty:2,cancelledQty:8}},
-    {symbol:'ETHUSDT',allowed:false,reasons:['NO_OPENING_LIQUIDITY']}]);
+    {symbol:'ETHUSDT',allowed:false,reasons:['NO_OPENING_LIQUIDITY'],execution:{requestedQty:9.8,filledQty:0,cancelledQty:9.8}}]);
   assert.equal(runner.snapshot().portfolio.cash,9800);
   await runner.close();
   const restored=await f.open();

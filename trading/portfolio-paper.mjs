@@ -102,7 +102,8 @@ export function createPortfolioPaper(options={},checkpoint){
         order.qty=Math.min(requestedQty,available);
         order.cost=order.qty*(order.entry*(1+fee));
         if(!(order.qty>0&&order.cost>0)){
-          decisions.push({symbol,allowed:false,reasons:['NO_OPENING_LIQUIDITY']});continue;
+          decisions.push({symbol,allowed:false,reasons:['NO_OPENING_LIQUIDITY'],
+            execution:{requestedQty,filledQty:0,cancelledQty:requestedQty}});continue;
         }
       }
       const existing=[...positions.values()].map(p=>({category:'spot',symbol:p.symbol,qty:p.qty,price:p.mark,stop:p.stop}));
