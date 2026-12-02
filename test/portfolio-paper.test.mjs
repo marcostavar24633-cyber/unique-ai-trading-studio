@@ -92,9 +92,9 @@ test('a gapped stop blocks new orders before sizing and releases the gate on the
   assert.deepEqual(retry,[{symbol:'ETHUSDT',allowed:true,reasons:[]}]);
 });
 
-test('daily and weekly portfolio limits block entry while the protective stop still executes',()=>{
+test('portfolio loss limits reset independently and preserve protective stops',()=>{
   const settings={...config,dailyLoss:0.002,weeklyLoss:0.002};
-  const start=Date.UTC(2026,10,29,23,50); // Sunday, UTC.
+  const start=Date.UTC(2026,10,24,23,50); // Tuesday, UTC.
   const engine=createPortfolioPaper(settings);
   engine.step({time:start,bars:bars(start),signals:{BTCUSDT:{risk:5}},allowEntry:true});
   const next=start+300000;
@@ -107,7 +107,15 @@ test('daily and weekly portfolio limits block entry while the protective stop st
   const restored=createPortfolioPaper(settings,JSON.parse(JSON.stringify(engine.save())));
   assert.equal(restored.snapshot().dailyHalted,true);
   assert.equal(restored.snapshot().weeklyHalted,true);
-  const monday=next+300000;
+  const wednesday=next+300000;
+  const overnight=restored.step({time:wednesday,bars:bars(wednesday),signals:{ETHUSDT:{risk:5}},allowEntry:true});
+  assert.deepEqual(overnight,[{symbol:'ETHUSDT',allowed:false,reasons:['ENTRY_BLOCKED','WEEKLY_LOSS_LIMIT']}]);
+  assert.equal(restored.snapshot().dailyHalted,false);
+  assert.equal(restored.snapshot().weeklyHalted,true);
+  assert.equal(restored.save().dayStart,restored.snapshot().equity);
+  assert.equal(restored.save().weekStart,10000);
+
+  const monday=Date.UTC(2026,10,30);
   const retry=restored.step({time:monday,bars:bars(monday),signals:{ETHUSDT:{risk:5}},allowEntry:true});
   assert.deepEqual(retry,[{symbol:'ETHUSDT',allowed:true,reasons:[]}]);
   assert.equal(restored.snapshot().dailyHalted,false);
