@@ -27,9 +27,10 @@ export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=
       ended=true; clearInterval(timer);
       try{socket?.close();}catch{}
       onStatus({state:'unavailable',reason,category,symbol,generation:g});
-      retry=setTimeout(connect,Math.min(30000,1000*2**Math.min(attempt++,5)));
+      if(!stopped)retry=setTimeout(connect,Math.min(30000,1000*2**Math.min(attempt++,5)));
     }
     onStatus({state:'connecting',category,symbol,generation:g});
+    if(!active())return;
     try{socket=new WebSocketImpl('wss://stream.bybit.com/v5/public/'+category);}catch{lost('connect');return;}
     timer=setInterval(()=>{
       if(!active())return;
