@@ -37,14 +37,17 @@ test('kline proxy rejects responses for a different market', async t => {
   assert.equal(cases.length, 0);
 });
 
-test('scheduled scanner rejects duplicated candles and excludes the open bar', async t => {
+test('scheduled scanner rejects wrong markets and duplicate candles and excludes the open bar', async t => {
   const interval = 900_000;
   const cutoff = 60 * interval;
   const list = Array.from({ length: 60 }, (_, i) =>
     [(60 - i) * interval, 100, 101, 99, 100, 10].map(String));
-  t.mock.method(globalThis, 'fetch', async url => {
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(options.redirect, 'error');
     const symbol = url.searchParams.get('symbol');
     return Response.json({ retCode: 0, result: {
+      symbol: symbol === 'SOLUSDT' ? 'BTCUSDT' : symbol,
+      category: symbol === 'XRPUSDT' ? 'linear' : 'spot',
       list: symbol === 'ETHUSDT' ? [list[0], ...list] : list,
     } });
   });
@@ -59,4 +62,7 @@ test('scheduled scanner rejects duplicated candles and excludes the open bar', a
   assert.equal(results.length, 10);
   assert.equal(results.find(result => result.symbol === 'BTCUSDT').candle, cutoff - interval);
   assert.equal(results.find(result => result.symbol === 'ETHUSDT').ok, false);
+  for (const symbol of ['SOLUSDT', 'XRPUSDT']) {
+    assert.deepEqual(results.find(result => result.symbol === symbol), { symbol, ok: false, error: 'Bybit data' });
+  }
 });
