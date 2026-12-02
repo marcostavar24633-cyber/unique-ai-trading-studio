@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -75,4 +75,21 @@ test('ETH50 CLI rejects a different initial balance without rewriting state', { 
     await assert.rejects(exec(process.execPath, args), error => error.code === 1 && /50 USDT/.test(error.stderr));
     assert.equal(await readFile(path, 'utf8'), saved);
   }
+});
+
+ test('Linux status rejects symlinks and FIFOs without blocking', { skip: process.platform !== 'linux' }, async t => {
+  const { createForward } = await import('../trading/forward.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'paper-special-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'state.json');
+  const saved = JSON.stringify(createForward({ startedAt: Date.now() }));
+  await writeFile(path, saved);
+  const link = join(dir, 'link');
+  const fifo = join(dir, 'fifo');
+  await symlink(path, link);
+  await exec('mkfifo', [fifo]);
+  for (const invalid of [link, fifo, dir]) {
+    await assert.rejects(exec(process.execPath, ['scripts/paper-status.mjs', invalid], { timeout: 3000 }), { code: 1 });
+  }
+  assert.equal(await readFile(path, 'utf8'), saved);
 });
