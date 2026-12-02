@@ -1,5 +1,5 @@
 import { ema, rsiSeries } from "../trading/analytics.mjs";
-import { closedAt, normalizeBybitCandles } from "../trading/candles.mjs";
+import { closedAt, normalizeBybitCandles, validateSnapshot } from "../trading/candles.mjs";
 
 const symbols=new Set(["BTCUSDT","ETHUSDT","SOLUSDT","XRPUSDT","DOGEUSDT","ADAUSDT","AVAXUSDT","LINKUSDT","DOTUSDT","LTCUSDT"]);
 const intervals=new Set(["1","5","15","60","240","D"]);
@@ -36,16 +36,17 @@ return json(data);
 }};
 async function scan(event,env){
  const end=event.scheduledTime, results=[];
+ const duration=900000;
+ const historyEnd=Math.floor(end/duration)*duration-1;
  for(const symbol of symbols){
  try{
  const u=new URL("https://api.bybit.com/v5/market/kline");
- u.search=new URLSearchParams({category:"spot",symbol,interval:"15",limit:"100"});
+ u.search=new URLSearchParams({category:"spot",symbol,interval:"15",limit:"100",end:String(historyEnd)});
  const res=await fetch(u,{signal:AbortSignal.timeout(8000),redirect:"error"});
  if(!res.ok)throw Error("HTTP "+res.status);
  const list=spotKlineList(await res.json(),symbol);
  if(!list)throw Error("Bybit data");
- const rows=closedAt(normalizeBybitCandles(list),900000,end);
- if(rows.length<50)throw Error("Insufficient closed candles");
+ const rows=validateSnapshot(closedAt(normalizeBybitCandles(list),duration,end),duration,end);
  const closes=rows.map(row=>row[4]), v=rsiSeries(closes);
  const i=rows.length-3, signals=[];
  for(const [col,sign] of [[3,1],[2,-1]]){const pivot=j=>[-2,-1,1,2].every(k=>sign*(rows[j+k][col]-rows[j][col])>0);if(!pivot(i))continue;for(let j=i-1;j>=Math.max(16,i-60);j--){if(!pivot(j))continue;if(sign*(rows[i][col]-rows[j][col])<0&&sign*(v[i]-v[j])>=3)signals.push(sign===1?"bullish":"bearish");break}}
