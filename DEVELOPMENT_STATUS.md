@@ -111,3 +111,9 @@ CI 1c95de9 run 46799319329: 217/217, mock reconnect пройден. cb2ce43 и c
 ## 02.12.2026 — контроль начального капитала ETH50
 
 Исходный HEAD 685156a: PR #1 mergeable, Trading checks 46810113650 и Historical comparison 46810113843 успешно завершены. Runner и CLI диагностики отклоняют сохранения с начальным капиталом, отличным от 50 USDT (2f7cc9f, 098ee00); тест e3e74a6 проверяет отказ обоих CLI и неизменность файла. CI теста на момент записи: []. Доказательств отдельного облачного процесса, постоянного диска, живой свежести и 72 часов нет. Без merge и реальных ордеров.
+
+
+### Protective stops — 2026-12-02
+- Opt-in completed-candle protective stops integrated in `56032f6`; initial risk retained for checkpoint recovery.
+- Four regression tests added in `0c31c23` for Long/Short break-even, restore and monotonic trailing.
+- CI for integration was in progress at inspection (46817023620, 46817023607); new test results not yet verified. Live WS reconnect and continuous paper session remain unverified. Synthetic margin is not an exact Bybit liquidation model. No real orders or main merge.
