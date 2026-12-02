@@ -22,6 +22,8 @@
 <button id="openReplay">Исторический повтор</button>
 <p id="paperStatus" class="muted" role="status">10 000 USDT · виртуальный счёт с восстановлением в этой вкладке</p>
 <div class="toolbar"><button id="paperJournalCsv" disabled>Скачать журнал CSV</button><button id="paperReportJson" disabled>Скачать отчёт JSON</button></div>
+<p id="paperEventStatus" role="status" class="muted"></p>
+<details><summary>События виртуальной сессии</summary><ol id="paperEvents"></ol></details>
 <div class="scan-scroll"><table><caption id="paperJournalCaption">Последние виртуальные сделки</caption><thead><tr><th>Время выхода</th><th>Причина</th><th>P/L, USDT</th></tr></thead><tbody id="paperJournal"></tbody></table></div></section><section class="panel"><h2>Мультитаймфреймовый анализ</h2><button id="mtf">Проверить 1m / 5m / 15m / 1h / 4h</button><p id="mtfResult" class="muted" role="status">Ожидание проверки</p><h2>Стакан и сделки</h2>
 <button id="flowRefresh">Запросить снимок Bybit Spot</button>
 <button id="liveFlowToggle">Включить живой поток Bybit</button>
@@ -183,7 +185,7 @@ function showExtended(rows) {
 }
 $('vwapAnchor').onchange = () => showExtended(closedCandles());
 
-async function load(){const id=++seq,s=$('symbol').value,t=$('interval').value, cutoff=Date.now();$('status').textContent='Загрузка '+s;try{const {list,source}=await fetchCandles({symbol:s,interval:intervalCodes[t],limit:'301'});const rows=normalizeBybitCandles(list);if(rows.length<16)throw Error('Недостаточно данных');if(id!==seq)return;candles=rows;closedSnapshot=validateSnapshot(closed(rows,intervalCodes[t],cutoff),intervalMs(intervalCodes[t]),cutoff);snapshotMarket=s+':'+t;$('source').textContent=source+' · обновление каждые 30 секунд.';showTechnical(closedCandles());updatePaper(s,t);$('price').textContent=s+' · '+rows.at(-1)[4].toLocaleString('ru-RU',{maximumFractionDigits:4});$('rsi').textContent=rsi(closedCandles().map(a=>a[4]))?.toFixed(1)??"—";$('status').textContent='Получено '+new Date().toLocaleTimeString('ru-RU');draw()}catch(e){if(id!==seq)return;candles=[];closedSnapshot=[];$('source').textContent='Котировки недоступны';showTechnical([]);draw();if(paper?.active)renderPaper('Котировки недоступны. Ожидаем обновления.');$('price').textContent='—';$('rsi').textContent='—';$('status').textContent='NO TRADE · Данные недоступны: '+e.message}}
+async function load(){const id=++seq,s=$('symbol').value,t=$('interval').value, cutoff=Date.now();$('status').textContent='Загрузка '+s;try{const {list,source}=await fetchCandles({symbol:s,interval:intervalCodes[t],limit:'301'});const rows=normalizeBybitCandles(list);if(rows.length<16)throw Error('Недостаточно данных');if(id!==seq)return;candles=rows;closedSnapshot=validateSnapshot(closed(rows,intervalCodes[t],cutoff),intervalMs(intervalCodes[t]),cutoff);snapshotMarket=s+':'+t;$('source').textContent=source+' · обновление каждые 30 секунд.';showTechnical(closedCandles());updatePaper(s,t);$('price').textContent=s+' · '+rows.at(-1)[4].toLocaleString('ru-RU',{maximumFractionDigits:4});$('rsi').textContent=rsi(closedCandles().map(a=>a[4]))?.toFixed(1)??"—";$('status').textContent='Получено '+new Date().toLocaleTimeString('ru-RU');draw()}catch(e){if(id!==seq)return;candles=[];closedSnapshot=[];$('source').textContent='Котировки недоступны';showTechnical([]);draw();if(paper?.active&&paper.symbol===s&&paper.period===t)markPaperDataUnavailable('Котировки недоступны. Ожидаем обновления.');$('price').textContent='—';$('rsi').textContent='—';$('status').textContent='NO TRADE · Данные недоступны: '+e.message}}
 $('symbol').onchange=$('interval').onchange=()=>{candles=[];closedSnapshot=[];showTechnical([]);draw();$('price').textContent=$('rsi').textContent='—';load()};$('refresh').onclick=load;window.addEventListener('resize',draw);
 
 const pairs=['BTCUSDT','ETHUSDT','SOLUSDT','XRPUSDT','DOGEUSDT','ADAUSDT','AVAXUSDT','LINKUSDT','DOTUSDT','LTCUSDT'];let scanData=[];
@@ -552,6 +554,34 @@ for(const [id,action] of [['replayStep','step'],['replayFast','runToExit']]){
 
 let paper = null;
 const paperStorageKey = 'trading.paper.v1';
+const paperEventLimit = 20;
+
+function recordPaperEvent(message, time = Date.now()) {
+  paper.events ??= [];
+  paper.events.push({ time, message });
+  if (paper.events.length > paperEventLimit) paper.events.shift();
+}
+
+function recordPaperExecution(before, time) {
+  const { engine } = paper;
+  const after = engine.snapshot();
+  const closed = after.trades > before.trades ? engine.journal().slice(before.trades) : [];
+  const opened = !before.position && (after.position || closed[0]);
+  if (opened) recordPaperEvent(`Открыта позиция ${(opened.side ?? 'long').toUpperCase()} по ${opened.entry.toPrecision(7)}`, time);
+  for (const trade of closed) recordPaperEvent(`Позиция закрыта · ${trade.reason} · ${money(trade.pnl)} USDT`, time);
+  for (const [field, label] of [['dailyHalted', 'Дневной лимит потерь'], ['weeklyHalted', 'Недельный лимит потерь'], ['halted', 'Лимит просадки']]) {
+    if (after[field] && !before[field]) recordPaperEvent(label + ' заблокировал новые входы', time);
+  }
+}
+
+function markPaperDataUnavailable(note) {
+  if (!paper.marketUnavailable) {
+    paper.marketUnavailable = true;
+    recordPaperEvent('Рыночные данные недоступны');
+    note = savePaper() || note;
+  }
+  renderPaper(note);
+}
 
 function savePaper() {
   const { engine, ...session } = paper;
@@ -581,7 +611,9 @@ function restorePaper() {
       throw Error('Повреждено сохранение');
     }
     const engine = createPaper(settings, checkpoint, {allowShort:mode==='manual',futuresMargin:mode==='manual'});
-    paper = { ...session, mode, engine };
+    const events = Array.isArray(session.events) ? session.events.slice(-paperEventLimit).filter(event =>
+      Number.isSafeInteger(event?.time) && event.time >= 0 && event.time <= 8.64e15 && typeof event.message === 'string') : [];
+    paper = { ...session, mode, engine, events, marketUnavailable: session.marketUnavailable === true };
     $('paperMode').value = mode;
     if (active) {
       $('symbol').value = symbol;
@@ -622,6 +654,16 @@ function renderPaper(note = '') {
     note,
   ];
   $('paperStatus').textContent = status.filter(Boolean).join('\n');
+  const events = paper.events ?? [];
+  const latestEvent = events.at(-1);
+  const eventStatus = latestEvent?.message ?? '';
+  if ($('paperEventStatus').textContent !== eventStatus) $('paperEventStatus').textContent = eventStatus;
+  const visibleEvents = events.length ? events.slice().reverse() : [{time: null, message: 'Событий пока нет.'}];
+  $('paperEvents').replaceChildren(...visibleEvents.map(({time, message}) => {
+    const item = document.createElement('li');
+    item.textContent = time === null ? message : new Date(time).toLocaleString('ru-RU') + ' · ' + message;
+    return item;
+  }));
   const body = $('paperJournal');
   body.replaceChildren();
   const recent = journal.slice(-10).reverse();
@@ -655,7 +697,7 @@ $('paperReportJson').onclick = () => {
   const { engine, symbol, period, strategy, mode, active, settings, last, pending } = paper;
   const journal = engine.journal();
   const report = { version: 1, mode: 'paper', symbol, period, strategy, sessionMode: mode, active,
-    lastBarOpen: last, settings, account: engine.snapshot(), pending: pending ?? null, metrics: tradeMetrics(journal), journal };
+    lastBarOpen: last, settings, account: engine.snapshot(), pending: pending ?? null, metrics: tradeMetrics(journal), journal, events: paper.events ?? [] };
   downloadPaperReport(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }), 'report.json');
 };
 
@@ -673,6 +715,7 @@ function updatePaper(symbol, period) {
     let manualNote='';
     if(paper.pending&&Date.now()>=paper.pending.time+2*duration){
       paper.pending=null;
+      recordPaperEvent('Срок ручной заявки истёк');
       manualNote=savePaper()||'Запланированный вход истёк: свеча не получена вовремя.';
     }
     if (index >= 0) {
@@ -687,9 +730,10 @@ function updatePaper(symbol, period) {
       for (let i = index; i < rows.length; i++) {
         const row=rows[i];
         if(row[0]>=paper.firstEntry){
+          const before=paper.engine.snapshot();
           if(paper.mode==='manual'){
             const order=paper.pending?.time===row[0]?paper.pending:null;
-            const trades=order?paper.engine.snapshot().trades:0;
+            const trades=before.trades;
             paper.engine.step(row,order?{side:order.side,risk:Math.abs(row[1]-order.stop),levels:order}:null);
             if(order){
               paper.pending=null;
@@ -697,17 +741,24 @@ function updatePaper(symbol, period) {
               manualNote=result.position||result.trades>trades
                 ?'Ручной вход исполнен по модели.'
                 :'Вход отменён: цена открытия или лимиты не позволяют исполнить сценарий.';
+              if (!result.position && result.trades === trades) recordPaperEvent('Ручной вход отклонён', row[0] + duration);
             }
           }else{
             advance(paper.engine, rows, i, paper.strategy, {allowEntry: liveEntryAllowed(row[0])});
           }
+          recordPaperExecution(before, row[0] + duration);
         }
         paper.last = row[0];
       }
     }
-    renderPaper((index >= 0 && savePaper()) || manualNote || (paper.mode==='manual'||liveEntryAllowed(Date.now()) ? 'Ожидаем следующую закрытую свечу.' : 'NO TRADE · Новые входы заблокированы; защитные выходы по проверенным свечам действуют.'));
+    const recovered = paper.marketUnavailable === true;
+    if (recovered) {
+      paper.marketUnavailable = false;
+      recordPaperEvent('Рыночные данные восстановлены');
+    }
+    renderPaper(((index >= 0 || recovered) && savePaper()) || manualNote || (paper.mode==='manual'||liveEntryAllowed(Date.now()) ? 'Ожидаем следующую закрытую свечу.' : 'NO TRADE · Новые входы заблокированы; защитные выходы по проверенным свечам действуют.'));
   } catch (error) {
-    renderPaper(error.message);
+    markPaperDataUnavailable(error.message);
   }
 }
 
@@ -727,6 +778,7 @@ $('paperStart').onclick = () => {
     const engine = createPaper(settings,undefined,{allowShort:mode==='manual',futuresMargin:mode==='manual'});
     paper = { engine, settings, symbol, period, mode, strategy: $('strategyType').value, last,
       firstEntry: Math.ceil(Date.now() / duration) * duration, active: true };
+    recordPaperEvent('Виртуальная сессия запущена');
     $('paperStart').disabled = true;
     $('paperStop').disabled = false;
     renderPaper(savePaper() || 'Ожидаем следующую закрытую свечу.');
@@ -751,6 +803,7 @@ function queueManual(side){
       throw Error('Стоп и цель должны быть по разные стороны последней закрытой цены.');
     }
     paper.pending={side,stop,target,time:Math.floor(now/duration)*duration+duration};
+    recordPaperEvent('Запланирован ручной вход ' + side.toUpperCase());
     renderPaper(savePaper()||'Вход запланирован. Оставьте вкладку открытой.');
   }catch(error){renderPaper(error.message);}
 }
@@ -759,6 +812,7 @@ $('paperManualShort').onclick=()=>queueManual('short');
 $('paperManualCancel').onclick=()=>{
   if(!paper?.pending)return;
   paper.pending=null;
+  recordPaperEvent('Ручная заявка отменена');
   renderPaper(savePaper()||'Вход отменён.');
 };
 
@@ -766,11 +820,16 @@ $('killSwitch').onclick = () => {
   if (!paper?.active) return;
   paper.pending=null;
   paper.engine.setKillSwitch(true);
+  recordPaperEvent('Аварийная остановка новых входов');
   renderPaper(savePaper() || 'Защитные выходы открытой позиции действуют.');
 };
 
 $('paperStop').onclick = () => {
+  if (!paper?.active) return;
+  const before = paper.engine.snapshot();
   paper.engine.finish();
+  recordPaperExecution(before, Date.now());
+  recordPaperEvent('Виртуальная сессия завершена');
   paper.active = false;
   paper.pending=null;
   $('paperStart').disabled = false;
