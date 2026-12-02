@@ -1,3 +1,4 @@
+import { isolatedMargin } from './margin.mjs';
 import { fundingCashflow } from './funding.mjs';
 import { sizeLong, sizeShort, validateConfig } from './risk.mjs';
 
@@ -40,10 +41,12 @@ function validateCheckpoint(state) {
   }
 }
 
-export function createPaper(config = defaults, checkpoint, {approveEntry = () => true, allowShort = false} = {}) {
+export function createPaper(config = defaults, checkpoint, {approveEntry = () => true, allowShort = false, futuresMargin = false, maintenanceRate = .005} = {}) {
   if (typeof approveEntry !== 'function') throw new TypeError('Invalid entry approval policy');
   config = { dailyLoss: defaults.dailyLoss, weeklyLoss: defaults.weeklyLoss, ...config };
   validateConfig(config);
+  if (typeof futuresMargin !== 'boolean' || !Number.isFinite(maintenanceRate) || maintenanceRate < 0 || maintenanceRate >= .5) throw new RangeError('Invalid margin configuration');
+  const margin = (p, price) => isolatedMargin(p, price, {fee, slippage, maintenanceRate});
   const { balance, fee, slippage, drawdown } = config;
   let cash = balance, position = null, peak = balance, maxDrawdown = 0;
   let fees = 0, wins = 0, halted = false, lastTime = -1, lastPrice = null;
@@ -77,8 +80,8 @@ export function createPaper(config = defaults, checkpoint, {approveEntry = () =>
   function exit(time, price, reason) {
     const short = position.side === 'short';
     const proceeds = short ? shortValue(price, position) : net(price, position.qty);
-    const pnl = proceeds - position.cost + (position.funding ?? 0);
-    cash = Math.max(0, cash + proceeds + (position.funding ?? 0));
+    const pnl = (futuresMargin ? Math.max(0, proceeds + (position.funding ?? 0)) : proceeds + (position.funding ?? 0)) - position.cost;
+    cash = Math.max(0, cash + (futuresMargin ? Math.max(0, proceeds + (position.funding ?? 0)) : proceeds + (position.funding ?? 0)));
     fees += position.qty * price * (short ? 1 + slippage : 1 - slippage) * fee;
     wins += Number(pnl > 0);
     journal.push({ ...position, exitTime: time, exitPrice: price * (short ? 1 + slippage : 1 - slippage), pnl, reason });
@@ -118,7 +121,9 @@ export function createPaper(config = defaults, checkpoint, {approveEntry = () =>
       }
     }
     if (position) {
-      if (position.side === 'short') {
+      const m = futuresMargin ? margin(position, open) : null;
+      if (m?.liquidatable) exit(time, open, 'Ликвидация с гэпом');
+      else if (position.side === 'short') {
         if (open >= position.stop) exit(time, open, 'Стоп с гэпом');
         else if (open <= position.target) exit(time, position.target, 'Цель');
         else if (high >= position.stop) exit(time, position.stop, 'Стоп');
@@ -139,6 +144,7 @@ export function createPaper(config = defaults, checkpoint, {approveEntry = () =>
     // Reserve funding inside position value so negative flows do not disappear when free cash is zero.
     position.funding = (position.funding ?? 0) + flow;
     position.lastFundingTime = time;
+    if (futuresMargin && margin(position, markPrice).liquidatable) exit(time, markPrice, 'Ликвидация после funding');
     mark();
     return flow;
   }
@@ -150,7 +156,7 @@ export function createPaper(config = defaults, checkpoint, {approveEntry = () =>
 
   function snapshot() {
     const equity = equityNow();
-    return { cash, equity, dailyLoss: lossFrom(dayStart, equity), weeklyLoss: lossFrom(weekStart, equity),
+    return { cash, equity, ...(futuresMargin ? {freeMargin:cash, usedMargin:position?.cost ?? 0, margin:position ? margin(position,lastPrice) : null} : {}), dailyLoss: lossFrom(dayStart, equity), weeklyLoss: lossFrom(weekStart, equity),
       dailyHalted, weeklyHalted, killSwitch,
       position: position && { ...position }, maxDrawdown, halted, fees, wins, trades: journal.length };
   }
