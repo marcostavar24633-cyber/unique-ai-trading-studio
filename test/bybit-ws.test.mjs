@@ -183,3 +183,11 @@ test('reconnect resubscribes and requires fresh book and candle; old socket is i
     assert.equal(events.at(-1).generation,2);
   }finally{stream.close();}
 });
+
+
+test('closing from unavailable status does not leave a reconnect timer',async()=>{
+  let stream; const statuses=[];
+  stream=connectBybitMarket({symbol:'BTCUSDT',WebSocketImpl:Socket,onData:()=>{},onStatus(status){statuses.push(status);if(status.state==='unavailable')stream.close();}});
+  const first=Socket.instances.at(-1);
+  try{first.onclose();assert.equal(statuses.at(-1).state,'closed');await new Promise(r=>setTimeout(r,1100));assert.equal(Socket.instances.at(-1),first);assert.equal(statuses.filter(s=>s.state==='connecting').length,1);}finally{stream.close();}
+});
