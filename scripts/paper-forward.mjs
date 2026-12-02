@@ -49,6 +49,7 @@ async function readState(statePath) {
     if (!(await file.stat()).isFile()) throw new Error('Состояние должно храниться в обычном файле');
     const state = JSON.parse(await file.readFile('utf8'));
     if (state?.symbol !== symbol || state.interval !== '5') throw new Error('Файл состояния должен содержать сессию ETHUSDT 5m');
+    if (state.config?.balance !== 50) throw new Error('Начальный баланс сессии должен быть 50 USDT');
     const validated = advanceForward(state, [], state.startedAt);
     const now = Date.now();
     if (state.startedAt > now || (state.lastTime !== null && state.lastTime + duration > now)) {
