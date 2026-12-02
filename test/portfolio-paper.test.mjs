@@ -51,6 +51,7 @@ test('missing open-position bar or mismatched timestamps reject without mutation
   assert.throws(()=>engine.step({time:next,bars:{BTCUSDT:bars(next).BTCUSDT}}),RangeError);
   assert.throws(()=>engine.step({time:next,bars:bars(time)}),RangeError);
   assert.throws(()=>engine.step({time,bars:bars(time)}),RangeError);
+  assert.throws(()=>engine.step({time:next,bars:bars(next),openingLiquidity:{BTCUSDT:-1}}),/opening liquidity/);
   assert.deepEqual(engine.snapshot(),before);
 });
 

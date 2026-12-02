@@ -105,3 +105,22 @@ test('explicit recovery reloads the durable state under the same lock before rep
   assert.equal(runner.snapshot().portfolio.journal.length,1);
   assert.equal(runner.snapshot().history.observations,2);
 });
+test('a partial entry cancels the remainder and survives restart as one funded position',linux,async t=>{
+  const f=await fixture(t),runner=await f.open();
+  const first=batch(time);
+  first.bars.ETHUSDT=[time,100,101,99,100,10];
+  first.signals.ETHUSDT={risk:5};
+  const decisions=await runner.step({...first,openingLiquidity:{BTCUSDT:2}});
+  assert.deepEqual(decisions,[{symbol:'BTCUSDT',allowed:true,reasons:[],execution:{requestedQty:10,filledQty:2,cancelledQty:8}},
+    {symbol:'ETHUSDT',allowed:false,reasons:['NO_OPENING_LIQUIDITY']}]);
+  assert.equal(runner.snapshot().portfolio.cash,9800);
+  await runner.close();
+  const restored=await f.open();
+  assert.equal(restored.snapshot().portfolio.positions[0].requestedQty,10);
+  assert.equal(restored.snapshot().portfolio.positions[0].qty,2);
+  const exit=batch(time+60000,90);
+  await restored.step({...exit,openingLiquidity:{}});
+  assert.equal(restored.snapshot().portfolio.cash,9980);
+  assert.deepEqual(restored.snapshot().portfolio.journal.map(({requestedQty,qty,pnl})=>({requestedQty,qty,pnl})),
+    [{requestedQty:10,qty:2,pnl:-20}]);
+});

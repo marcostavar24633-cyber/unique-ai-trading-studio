@@ -29,7 +29,8 @@ export function createPortfolioPaper(options={},checkpoint){
       return p&&typeof p.symbol==='string'&&/^[A-Z0-9]{2,26}USDT$/.test(p.symbol)&&
         ['entry','stop','target','qty','cost','mark'].every(k=>Number.isFinite(p[k])&&p[k]>0)&&
         p.stop<p.entry&&p.target>p.entry&&Number.isSafeInteger(p.entryTime)&&p.entryTime>0&&p.entryTime<=state.lastTime&&
-        Math.abs(p.cost-p.entry*p.qty*(1+fee))<=Math.max(1e-8,p.cost*1e-10);
+        Math.abs(p.cost-p.entry*p.qty*(1+fee))<=Math.max(1e-8,p.cost*1e-10)&&
+        (p.requestedQty===undefined||(Number.isFinite(p.requestedQty)&&p.requestedQty>=p.qty));
     }
     if(!state.positions.every(validPosition)||new Set(state.positions.map(p=>p.symbol)).size!==state.positions.length||
       !state.journal.every(p=>validPosition(p)&&Number.isSafeInteger(p.exitTime)&&p.exitTime>=p.entryTime&&p.exitTime<=state.lastTime&&
@@ -45,7 +46,7 @@ export function createPortfolioPaper(options={},checkpoint){
     journal.push(...state.journal);
   }
   if(checkpoint!==undefined)restore(checkpoint);
-  function step({time,bars,signals={},correlations=null,allowEntry=false}={}){
+  function step({time,bars,signals={},correlations=null,allowEntry=false,openingLiquidity}={}){
     if(!Number.isSafeInteger(time)||time<=lastTime||time<1||!bars||typeof bars!=='object'||Array.isArray(bars))throw new RangeError('Invalid portfolio batch');
     const symbols=Object.keys(bars).sort();
     if(!symbols.length||symbols.length>30||!symbols.every(s=>/^[A-Z0-9]{2,26}USDT$/.test(s)))throw new RangeError('Invalid spot universe');
@@ -55,6 +56,10 @@ export function createPortfolioPaper(options={},checkpoint){
       if(row[0]!==time)throw new RangeError('Unsynchronized portfolio bars');
     }
     for(const symbol of positions.keys())if(!Object.hasOwn(bars,symbol))throw new RangeError('Missing open-position candle');
+    const liquidity=openingLiquidity===undefined?null:openingLiquidity;
+    if(openingLiquidity!==undefined&&(!liquidity||typeof liquidity!=='object'||Array.isArray(liquidity)||
+      Object.entries(liquidity).some(([symbol,qty])=>!Object.hasOwn(bars,symbol)||!Number.isFinite(qty)||qty<0)))
+      throw new RangeError('Invalid opening liquidity');
     const previousEquity=equity();
     if(lastTime<0||day(time)!==day(lastTime)){dayStart=previousEquity;dailyHalted=false;}
     if(lastTime<0||week(time)!==week(lastTime)){weekStart=previousEquity;weeklyHalted=false;}
@@ -91,6 +96,15 @@ export function createPortfolioPaper(options={},checkpoint){
         const reason=Number.isFinite(stop)&&stop>=open?'STOP_REACHED_AT_OPEN':'INSUFFICIENT_CAPITAL';
         decisions.push({symbol,allowed:false,reasons:[reason]});continue;
       }
+      const requestedQty=order.qty;
+      if(liquidity){
+        const available=Object.hasOwn(liquidity,symbol)?liquidity[symbol]:0;
+        order.qty=Math.min(requestedQty,available);
+        order.cost=order.qty*(order.entry*(1+fee));
+        if(!(order.qty>0&&order.cost>0)){
+          decisions.push({symbol,allowed:false,reasons:['NO_OPENING_LIQUIDITY']});continue;
+        }
+      }
       const existing=[...positions.values()].map(p=>({category:'spot',symbol:p.symbol,qty:p.qty,price:p.mark,stop:p.stop}));
       const candidate={category:'spot',symbol,qty:order.qty,price:order.cost/order.qty,stop:net(order.stop,1)};
       let risk;
@@ -98,10 +112,11 @@ export function createPortfolioPaper(options={},checkpoint){
         risk=assessPortfolio({equity:equity(),positions:existing.map(p=>({...p,stop:net(p.stop,1)})),candidate,correlations,now:time,
           maxRisk:config.maxRisk,maxCorrelatedRisk:config.maxCorrelatedRisk,threshold:config.threshold,maxAgeMs:config.maxAgeMs});
       }catch{decisions.push({symbol,allowed:false,reasons:['INVALID_PORTFOLIO_RISK']});continue;}
-      decisions.push({symbol,allowed:risk.allowed,reasons:risk.reasons});
+      const execution=liquidity&&risk.allowed?{requestedQty,filledQty:order.qty,cancelledQty:requestedQty-order.qty}:null;
+      decisions.push({symbol,allowed:risk.allowed,reasons:risk.reasons,...(execution?{execution}:{})});
       if(!risk.allowed)continue;
       cash=Math.max(0,cash-order.cost);
-      positions.set(symbol,{...order,symbol,entryTime:time,mark:bars[symbol][1]});
+      positions.set(symbol,{...order,symbol,entryTime:time,mark:open,...(execution?{requestedQty}:{})});
       markRisk();
     }
     for(const [symbol,p] of positions){
