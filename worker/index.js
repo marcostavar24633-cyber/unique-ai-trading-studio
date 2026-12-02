@@ -16,7 +16,9 @@ if(url.pathname==="/api/scanner/history"){if(!env.SCAN_HISTORY)return json({erro
 if(url.pathname!=="/api/klines")return json({error:"Not found"},404);
 const symbol=url.searchParams.get("symbol"),interval=url.searchParams.get("interval");
 if(!symbols.has(symbol)||!intervals.has(interval))return json({error:"Invalid parameters"},400);
-const limit=Number(url.searchParams.get("limit")||100),end=url.searchParams.get("end");if(!Number.isInteger(limit)||limit<1||limit>1000||(end!==null&&(!/^\d{13}$/.test(end)||Number(end)>Date.now())))return json({error:"Invalid history parameters"},400);
+const rawLimit=url.searchParams.get("limit")??"100",end=url.searchParams.get("end");
+const limit=Number(rawLimit);
+if(!/^\d+$/.test(rawLimit)||limit<1||limit>1000||(end!==null&&(!/^\d{13}$/.test(end)||Number(end)>Date.now())))return json({error:"Invalid history parameters"},400);
 const upstream=new URL("https://api.bybit.com/v5/market/kline");
 upstream.search=new URLSearchParams({category:"spot",symbol,interval,limit:String(limit)});if(end!==null)upstream.searchParams.set("end",end);
 try{
