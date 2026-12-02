@@ -63,6 +63,16 @@ test('ambiguous intrabar stop and target resolves conservatively to stop',()=>{
   assert.equal(state.journal[0].exitPrice,95);
 });
 
+test('slipped entries cannot open with a stop already reached at the market open',()=>{
+  const engine=createPortfolioPaper({...config,slippage:0.01});
+  const decisions=engine.step({time,bars:bars(time),signals:{BTCUSDT:{risk:0.5},ETHUSDT:{risk:3}},allowEntry:true});
+  assert.equal(decisions[0].allowed,false);
+  assert.equal(decisions[1].allowed,true);
+  const state=engine.snapshot();
+  assert.deepEqual(state.journal,[]);
+  assert.equal(state.positions[0].symbol,'ETHUSDT');
+});
+
 
 test('JSON checkpoint restores positions, risk limits and deterministic continuation',()=>{
   const engine=createPortfolioPaper(config);

@@ -12,7 +12,8 @@ export function sizeLong(cash, open, distance, config, levels) {
   if (![cash, open, distance, config.slippage, config.fee, config.exposure, config.risk].every(Number.isFinite) || cash <= 0 || open <= 0 || distance <= 0 || config.slippage < 0 || config.slippage > .05 || config.fee < 0 || config.fee > .05 || config.exposure <= 0 || config.exposure > 1 || config.risk <= 0 || config.risk > .05) return null;
   const entry = open * (1 + config.slippage);
   const stop = levels?.stop ?? entry - distance;
-  if (!(stop > 0 && stop < (levels ? Math.min(open, entry) : entry))) return null;
+  // The candle's opening price is the first market price used for stop checks.
+  if (!(stop > 0 && stop < open)) return null;
   const unitCost = entry * (1 + config.fee);
   const stopProceeds = stop * (1 - config.slippage) * (1 - config.fee);
   const qty = Math.min(cash * config.exposure / unitCost,
@@ -30,6 +31,6 @@ export function sizeShort(cash, open, distance, config, levels) {
   const unitCost=entry*(1+fee);
   const loss=stop*(1+slippage)*(1+fee)-entry*(1-fee);
   const qty=Math.min(cash*exposure/unitCost,cash*risk/loss),cost=qty*unitCost;
-  if (![entry,stop,target,loss,qty,cost].every(Number.isFinite)||!(target>0&&target<entry&&stop>(levels?Math.max(open,entry):entry)&&loss>0&&qty>0&&cost>0)) return null;
+  if (![entry,stop,target,loss,qty,cost].every(Number.isFinite)||!(target>0&&target<entry&&stop>open&&loss>0&&qty>0&&cost>0)) return null;
   return {side:'short',entry,stop,target,qty,cost};
 }

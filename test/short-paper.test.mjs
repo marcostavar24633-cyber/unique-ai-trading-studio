@@ -10,6 +10,12 @@ test('short sizing includes round-trip costs',()=>{
  const loss=p.qty*(p.stop*(1+config.slippage)*(1+config.fee)-p.entry*(1-config.fee));
  assert.ok(loss<=.25+1e-10);
 });
+test('short sizing rejects a stop already reached at the raw opening price',()=>{
+ const settings={...config,slippage:0.01};
+ assert.equal(sizeShort(50,100,0.5,settings),null);
+ assert.equal(sizeShort(50,100,1,settings),null);
+ assert.ok(sizeShort(50,100,2,settings).stop>100);
+});
 test('spot rejects short signals by default',()=>{
  const p=createPaper(config);p.step([0,100,101,99,100],signal);
  assert.equal(p.snapshot().position,null);
