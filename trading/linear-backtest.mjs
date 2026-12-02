@@ -29,7 +29,8 @@ function executionBreakdown(journal, {fee, slippage}) {
 
 // Funding events must be independently sourced from Bybit Linear and aligned
 // to candle timestamps. Settlement is at the candle opening boundary.
-export function compareLinear(rows, events, config={...defaults,balance:50},{startIndex=warmup}={}) {
+export function compareLinear(rows, events, config={...defaults,balance:50},{startIndex=warmup,minTargetCostMultiple=0}={}) {
+ if(!Number.isFinite(minTargetCostMultiple)||minTargetCostMultiple<0) throw new RangeError('Invalid target cost multiple');
  validateHistory(rows);
  if(!Number.isSafeInteger(startIndex)||startIndex<warmup||rows.length<startIndex+20||!Array.isArray(events)) throw new RangeError('Incomplete linear inputs');
  const times=new Set(rows.map(r=>r[0]));
@@ -39,7 +40,21 @@ export function compareLinear(rows, events, config={...defaults,balance:50},{sta
   funding.set(e.time,e);
  }
  return Object.keys(strategies).flatMap(strategy=>['long','short','both'].map(side=>{
-  const engine=createPaper(config,undefined,{allowShort:true,futuresMargin:true,protectiveStops:true});
+  let blockedByTargetCost = 0;
+  const engine=createPaper(config,undefined,{
+   allowShort:true,futuresMargin:true,protectiveStops:true,
+   approveEntry:({entry,target,side:orderSide})=>{
+    if(minTargetCostMultiple===0)return true;
+    const direction=orderSide==='short'?-1:1;
+    const rawEntry=entry/(1+direction*config.slippage);
+    const exit=target*(1-direction*config.slippage);
+    const roundTripCost=config.slippage*(rawEntry+target)+config.fee*(entry+exit);
+    const netTarget=direction*(target-rawEntry)-roundTripCost;
+    if(netTarget>=minTargetCostMultiple*roundTripCost)return true;
+    blockedByTargetCost++;
+    return false;
+   }
+  });
   for(let i=startIndex;i<rows.length;i++){
    const prior=rows.slice(Math.max(0,i-lookback),i);
    const long=side!=='short'?setupTrade(prior,strategy):null;
@@ -50,6 +65,6 @@ export function compareLinear(rows, events, config={...defaults,balance:50},{sta
   engine.finish();
   const journal = engine.journal();
   const execution = executionBreakdown(journal,config);
-  return {strategy,side,...engine.snapshot(),metrics:tradeMetrics(journal),funding:execution.funding,execution,limitations:['Synthetic isolated 1x margin','Funding requires exact candle-open alignment; exchange timing remains approximate','Research only; no out-of-sample selection']};
+  return {strategy,side,...engine.snapshot(),metrics:tradeMetrics(journal),funding:execution.funding,execution,blockedByTargetCost,limitations:['Synthetic isolated 1x margin','Funding requires exact candle-open alignment; exchange timing remains approximate','Research only; no out-of-sample selection']};
  }));
 }

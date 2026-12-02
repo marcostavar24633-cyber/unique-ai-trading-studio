@@ -28,8 +28,10 @@ function validateDataset(dataset, end) {
   return {symbol, rows, funding};
 }
 
-const [path, ...extra] = process.argv.slice(2);
-if (!path || extra.length) throw new Error('Usage: node scripts/compare-linear-history.mjs <bybit-linear-90d.json>');
+const [path, mode, ...extra] = process.argv.slice(2);
+if (!path || (mode !== undefined && mode !== '--tune-target-cost') || extra.length) {
+  throw new Error('Usage: node scripts/compare-linear-history.mjs <bybit-linear-90d.json> [--tune-target-cost]');
+}
 
 const input = await readFile(path);
 const {source: inputSource, datasets} = JSON.parse(input);
@@ -49,13 +51,43 @@ const histories = symbols.map(symbol => {
 const config = {...defaults, balance: 50};
 const split = warmup + Math.floor((count - warmup) * 0.7);
 const splitTime = end - (count - split) * interval;
-const output = histories.map(({symbol, rows, funding}) => ({
-  symbol,
-  baseline: compareLinear(rows.slice(0, split), funding.filter(event => event.time < splitTime), config),
-  holdout: compareLinear(rows, funding, config, {startIndex: split})
-}));
+const runBaseline = ({rows, funding}, minTargetCostMultiple = 0) =>
+  compareLinear(rows.slice(0, split), funding.filter(event => event.time < splitTime),
+    config, {minTargetCostMultiple});
+
+let targetCostFilter;
+let filteredBaselines;
+if (mode === '--tune-target-cost') {
+  const candidates = [1, 2].map(multiple => {
+    const results = histories.map(history => runBaseline(history, multiple));
+    const runs = results.flat();
+    return {multiple, results, totalNetPnl: runs.reduce((sum, row) => sum + row.metrics.netProfit, 0)};
+  });
+  const selected = candidates.reduce((best, candidate) =>
+    candidate.totalNetPnl > best.totalNetPnl ? candidate : best);
+  targetCostFilter = {
+    selectedMultiple: selected.multiple,
+    candidates: candidates.map(({multiple, totalNetPnl}) => ({multiple, totalNetPnl})),
+    selection: 'Highest aggregate net P/L on baseline only; ties use the lower threshold'
+  };
+  filteredBaselines = selected.results;
+}
+
+const output = histories.map((history, index) => {
+  const {symbol, rows, funding} = history;
+  const baseline = runBaseline(history);
+  const holdout = compareLinear(rows, funding, config, {startIndex: split});
+  if (!targetCostFilter) return {symbol, baseline, holdout};
+  return {
+    symbol, baseline, holdout,
+    filteredBaseline: filteredBaselines[index],
+    filteredHoldout: compareLinear(rows, funding, config, {
+      startIndex: split, minTargetCostMultiple: targetCostFilter.selectedMultiple
+    })
+  };
+});
 console.log(JSON.stringify({
   source, interval: '5m', inputSha256: createHash('sha256').update(input).digest('hex'),
   start: end - count * interval, end, splitTime, warmup,
-  baselineCandles: split - warmup, holdoutCandles: count - split, config, output
+  baselineCandles: split - warmup, holdoutCandles: count - split, config, targetCostFilter, output
 }, null, 2));

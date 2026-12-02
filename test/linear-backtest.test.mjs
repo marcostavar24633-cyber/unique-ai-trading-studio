@@ -65,3 +65,21 @@ test('execution breakdown includes funding and isolated margin adjustment after 
  assert.equal(exits['Ликвидация с гэпом'].trades,1);
  assert.ok(Math.abs(grossPnl-fees-slippage+funding+marginAdjustment-result.metrics.netProfit)<1e-10);
 });
+
+test('target filter blocks costly entries and preserves wider targets in both directions',()=>{
+ for(const side of ['long','short']){
+  const history=rows.map((row,i)=>i===139
+   ? (side==='long'?[row[0],100,111,99,110,10]:[row[0],100,101,89,90,10])
+   : row);
+  const run=minTargetCostMultiple=>compareLinear(history,[],undefined,{startIndex:140,minTargetCostMultiple})
+   .find(row=>row.strategy==='base'&&row.side===side);
+  assert.equal(run(0).trades,1);
+  assert.equal(run(1).trades,1);
+  const blocked=run(100);
+  assert.equal(blocked.trades,0);
+  assert.equal(blocked.blockedByTargetCost,1);
+  assert.equal(blocked.equity,50);
+  assert.equal(blocked.fees,0);
+ }
+ assert.throws(()=>compareLinear(rows,[],undefined,{minTargetCostMultiple:-1}),/Invalid target cost multiple/);
+});
