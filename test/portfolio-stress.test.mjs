@@ -46,6 +46,15 @@ test('cost scenario matches independent recalibration with higher execution cost
     assert.equal(row.equity,expected.results.find(r=>r.strategy===row.strategy).equity);
   }
 });
+test('fixed calibration keeps baseline evidence while applying higher costs in the holdout',()=>{
+  const result=stressPortfolio(make(),options,{costPolicy:'fixed-calibration',scenarios:[{id:'cost',feeMultiplier:2,slippageMultiplier:3}]});
+  assert.equal(result.costPolicy,'fixed-calibration');
+  const [scenario]=result.scenarios;
+  assert.deepEqual(scenario.evidenceSummary,result.baseline.evidenceSummary);
+  const baseline=scenario.results.find(row=>row.strategy==='base');
+  assert.notEqual(baseline.returnDelta,0);
+  assert.throws(()=>stressPortfolio(make(),options,{costPolicy:'unknown'}),/cost policy/);
+});
 test('invalid scenarios fail before simulation',()=>{
   for(const scenarios of [[],[{id:'baseline'}],[{id:'x'},{id:'x'}],[{id:'x',feeMultiplier:100}],[{id:'x',slippageMultiplier:0.5}],[{id:'x',shockFraction:0.9}],[{id:'x',shockFraction:0.1,shockOffset:30}],[{id:'x',shockOffset:-1}]]){
     assert.throws(()=>stressPortfolio(make(),options,{scenarios}),RangeError);

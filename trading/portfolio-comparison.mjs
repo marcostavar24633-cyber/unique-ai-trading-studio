@@ -7,7 +7,7 @@ import {tradeMetrics} from './trade-metrics.mjs';
 // Derive evidence internally from the preceding calibration segment.
 // All nine algorithms start with fresh capital on the same evaluation bar.
 // The resulting ranking is descriptive, not an independently validated winner.
-export function comparePortfolioAlgorithms(series,{duration,cutoff,calibrationBars,periods=20,benchmark='BTCUSDT',config={},maxPoints=10000,walkForward={},adaptive={}}={}){
+export function comparePortfolioAlgorithms(series,{duration,cutoff,calibrationBars,periods=20,benchmark='BTCUSDT',config={},calibrationConfig=config,maxPoints=10000,walkForward={},adaptive={}}={}){
   if(!series||typeof series!=='object'||Array.isArray(series)||
     !Number.isSafeInteger(periods)||periods<2||periods>1000||
     !Number.isSafeInteger(calibrationBars)||calibrationBars<Math.max(64,periods+1))throw new RangeError('Invalid comparison configuration');
@@ -23,7 +23,7 @@ export function comparePortfolioAlgorithms(series,{duration,cutoff,calibrationBa
   }
   const splitTime=reference[calibrationBars][0];
   const calibration=Object.fromEntries(symbols.map(symbol=>[symbol,{category:'spot',symbol,rows:series[symbol].rows.slice(0,calibrationBars)}]));
-  const evidence=portfolioWalkForward(calibration,{trainBars:walkForward.trainBars,controlBars:walkForward.controlBars,minTrades:walkForward.minTrades,maxWindows:walkForward.maxWindows,duration,cutoff:splitTime,periods,benchmark,config,maxPoints});
+  const evidence=portfolioWalkForward(calibration,{trainBars:walkForward.trainBars,controlBars:walkForward.controlBars,minTrades:walkForward.minTrades,maxWindows:walkForward.maxWindows,duration,cutoff:splitTime,periods,benchmark,config:calibrationConfig,maxPoints});
   const algorithms=[...Object.keys(strategies),'adaptive'];
   const results=algorithms.map(strategy=>{
     const result=portfolioBacktest(series,{duration,cutoff,periods,benchmark,config,maxPoints,startIndex:calibrationBars,strategy,

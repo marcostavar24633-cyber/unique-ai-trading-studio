@@ -4,12 +4,14 @@ import {defaults} from './paper.mjs';
 // Scenario results are hypothetical sensitivity tests, not market forecasts.
 // Shocks begin strictly inside the holdout; calibration candles stay unchanged.
 export function stressPortfolio(series,options={},{
+  costPolicy='recalibrate-per-scenario',
   scenarios=[
     {id:'higher-costs',feeMultiplier:2,slippageMultiplier:3},
     {id:'market-gap',shockFraction:0.1,shockOffset:5},
     {id:'combined',feeMultiplier:2,slippageMultiplier:3,shockFraction:0.1,shockOffset:5}
   ]
 }={}){
+  if(!['recalibrate-per-scenario','fixed-calibration'].includes(costPolicy))throw new RangeError('Invalid stress cost policy');
   if(!Array.isArray(scenarios)||!scenarios.length||scenarios.length>10)throw new RangeError('Invalid stress scenario count');
   const config={...defaults,...options.config};
   const first=Object.values(series??{})[0]?.rows;
@@ -33,9 +35,9 @@ export function stressPortfolio(series,options={},{
       if(i<s.shockIndex||s.shockFraction===0)return row.slice();
       return [row[0],...row.slice(1,5).map(price=>price*(1-s.shockFraction)),row[5]];
     })}]));
-    // Cost stress applies to both historical calibration and evaluation:
-    // the adaptive model is recalibrated using the stressed cost assumptions.
-    const comparison=comparePortfolioAlgorithms(stressed,{...options,config:{...config,fee:config.fee*s.feeMultiplier,slippage:config.slippage*s.slippageMultiplier}});
+    const executionConfig={...config,fee:config.fee*s.feeMultiplier,slippage:config.slippage*s.slippageMultiplier};
+    const calibrationConfig=costPolicy==='fixed-calibration'?(options.calibrationConfig??config):executionConfig;
+    const comparison=comparePortfolioAlgorithms(stressed,{...options,config:executionConfig,calibrationConfig});
     return {scenario:s,shockTime:s.shockFraction?first[s.shockIndex][0]:null,evidenceSummary:comparison.evidenceSummary,
       results:comparison.results.map(r=>{
         const base=baseByStrategy.get(r.strategy);
@@ -49,5 +51,5 @@ export function stressPortfolio(series,options={},{
     return {strategy:base.strategy,baselineReturn:base.returnFraction,worstScenarioReturn:Math.min(...variants.map(r=>r.returnFraction)),
       worstScenarioDrawdown:Math.max(...variants.map(r=>r.maxDrawdown)),profitableScenarios:variants.filter(r=>r.returnFraction>0).length};
   });
-  return {mode:'hypothetical-stress',costPolicy:'recalibrate-per-scenario',baseline,scenarios:results,summary};
+  return {mode:'hypothetical-stress',costPolicy,baseline,scenarios:results,summary};
 }
