@@ -29,4 +29,7 @@ test('Linux runner persists an emergency stop and reports an untouched 50 USDT i
   assert.equal(status.cash, 50);
   assert.equal(status.trades, 0);
   assert.equal(status.closedBarsPending, 0);
+  assert.equal(status.processedDataFreshness, 'waiting_for_first_bar');
+  assert.equal(status.lastProcessedBarAgeMs, null);
+  assert.equal(status.lastClosedTrade, null);
 });
