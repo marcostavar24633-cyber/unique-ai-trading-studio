@@ -7,7 +7,7 @@ export function createBybitPublic(request = fetch) {
     const response = await request(url, { method: 'GET', credentials: 'omit', signal: AbortSignal.timeout(12000) });
     if (!response.ok) throw new Error('Bybit HTTP ' + response.status);
     const body = await response.json();
-    if (body.retCode !== 0 || !body.result || typeof body.result !== 'object') throw new Error('Invalid Bybit response');
+    if (!body || typeof body !== 'object' || Array.isArray(body) || body.retCode !== 0 || !body.result || typeof body.result !== 'object' || Array.isArray(body.result)) throw new Error('Invalid Bybit response');
     return body.result;
   }
   async function openInterestHistory(symbol, {maxPages = 5} = {}) {
@@ -19,7 +19,7 @@ export function createBybitPublic(request = fetch) {
       if (result.symbol !== symbol || !Array.isArray(result.list) || (result.category !== undefined && result.category !== 'linear')) throw new Error('Invalid Bybit open interest page');
       for (const row of result.list) {
         const timestamp = Number(row?.timestamp), value = Number(row?.openInterest);
-        if (!Number.isSafeInteger(timestamp) || timestamp <= 0 || typeof row?.openInterest !== 'string' || !row.openInterest.trim() || !Number.isFinite(value) || value < 0 || seen.has(timestamp)) throw new Error('Invalid or duplicate open interest record');
+        if (typeof row?.timestamp !== 'string' || !/^\d+$/.test(row.timestamp) || !Number.isSafeInteger(timestamp) || timestamp <= 0 || typeof row?.openInterest !== 'string' || !/^\d+(?:\.\d+)?$/.test(row.openInterest) || !Number.isFinite(value) || value < 0 || seen.has(timestamp)) throw new Error('Invalid or duplicate open interest record');
         seen.add(timestamp);
         rows.push({timestamp, openInterest:value});
       }
