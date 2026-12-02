@@ -71,6 +71,15 @@ export function optimizeWalkForward(rows,{candidates,evaluate,trainBars=100,vali
         maxDrawdown:holdout.maxDrawdown-baseline.maxDrawdown,
         closedTrades:holdout.closedTrades-baseline.closedTrades,
       }:null;
+      const reasons=[];
+      if(!holdout.valid)reasons.push('CANDIDATE_HOLDOUT_UNAVAILABLE');
+      if(!baseline.valid)reasons.push('BASELINE_HOLDOUT_UNAVAILABLE');
+      if(holdout.delta){
+        if(holdout.closedTrades<minTrades||baseline.closedTrades<minTrades)reasons.push('INSUFFICIENT_HOLDOUT_TRADES');
+        if(holdout.returnFraction<=0||holdout.delta.returnFraction<=0)reasons.push('NO_POSITIVE_RETURN_ADVANTAGE');
+        if(holdout.delta.maxDrawdown>0)reasons.push('HIGHER_DRAWDOWN');
+      }
+      holdout.assessment={meetsCriteria:reasons.length===0,minTrades,reasons};
     }
   }
   return {mode:'walk-forward-parameter-research',windows:windows.map(w=>({splitIndex:w.splitIndex,trainStart:w.splitIndex-trainBars,trainEnd:w.splitIndex,validationEnd:w.splitIndex+validationBars})),

@@ -63,10 +63,24 @@ test('baseline and winner share the holdout without sharing mutable inputs',()=>
   assert.deepEqual(holdoutCalls,[[10,160,179],[2,160,179]]);
   assert.deepEqual(result.holdout.baseline,{parameters:{period:2},valid:true,returnFraction:0.125,maxDrawdown:0.25,closedTrades:5});
   assert.deepEqual(result.holdout.delta,{returnFraction:0.125,maxDrawdown:-0.125,closedTrades:2});
+  assert.deepEqual(result.holdout.assessment,{meetsCriteria:true,minTrades:5,reasons:[]});
   const noWinner=optimizeWalkForward(rows,{...options,evaluate:()=>({returnFraction:0,maxDrawdown:0,closedTrades:0})});
   assert.equal(noWinner.holdout.reason,'NO_ELIGIBLE_PARAMETER');
   assert.equal(noWinner.holdout.baseline.valid,true);
   assert.equal(noWinner.holdout.delta,null);
+  assert.deepEqual(noWinner.holdout.assessment.reasons,['CANDIDATE_HOLDOUT_UNAVAILABLE']);
+});
+
+test('positive holdout delta cannot compensate for too few deals or greater drawdown',()=>{
+  const result=optimizeWalkForward(rows,{candidates:[{period:10}],baselineParameters:{period:2},trainBars:60,
+    validationBars:20,holdoutBars:20,evaluate:(sample,p,{phase})=>{
+      if(phase!=='holdout')return {returnFraction:0.1,maxDrawdown:0,closedTrades:5};
+      return p.period===10?{returnFraction:0.125,maxDrawdown:0.25,closedTrades:4}
+        :{returnFraction:0,maxDrawdown:0.125,closedTrades:5};
+    }});
+  assert.equal(result.holdout.delta.returnFraction,0.125);
+  assert.deepEqual(result.holdout.assessment,{meetsCriteria:false,minTrades:5,reasons:['INSUFFICIENT_HOLDOUT_TRADES','HIGHER_DRAWDOWN']});
+  assert.deepEqual(result.winner,{period:10});
 });
 test('evaluation exceptions and malformed metrics fail closed',()=>{
   const result=optimizeWalkForward(rows,{candidates:[{p:1}],trainBars:60,validationBars:20,
