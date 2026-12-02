@@ -58,3 +58,11 @@ test('capacity loss invalidates window until discarded events expire',()=>{
   at+=1000;
   assert.equal(tape.summary().longCount,0);
 });
+
+test('liquidation batch rejects non-decimal values atomically',()=>{
+ let at=100000;
+ const tape=createLiquidationWindow('BTCUSDT',{now:()=>at});tape.start();
+ const row={s:'BTCUSDT',S:'Buy',T:at,v:'1',p:'100'};
+ assert.throws(()=>tape.ingest([row,{...row,p:'0x10'}]),/Invalid liquidation decimal/);
+ at+=60000;assert.equal(tape.summary().longCount,0);
+});
