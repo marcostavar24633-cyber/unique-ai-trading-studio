@@ -32,7 +32,18 @@ test('rolling VWAP and relative volume become available on their own window boun
 test('a structure break clears the preceding Order Block when no new candidate qualifies', () => {
   const highs = [10, 11, 12, 11, 10, 14, 15, 15, 16, 17, 18, 17, 16, 16, 17, 17, 20];
   const rows = highs.map((high, time) => [time, time === 4 ? 10 : high - 1, high, 8, high - 1, 1]);
-  assert.match(structure(rows.slice(0, 6)), /^BOS вверх[\s\S]*Кандидат Order Block: 8 — 10$/);
-  assert.match(structure(rows.slice(0, -1)), /Кандидат Order Block: 8 — 10$/);
+  assert.match(structure(rows.slice(0, 6)), /^BOS вверх[\s\S]*Кандидат Order Block: 8 — 10 · свеча 4 · подтверждение 5 · без касания$/);
+  assert.match(structure(rows.slice(0, -1)), /Кандидат Order Block: 8 — 10 · свеча 4 · подтверждение 5 · первое касание 6$/);
   assert.match(structure(rows), /^BOS вверх[\s\S]*Кандидат Order Block: —$/);
+});
+
+test('Order Block records its first later touch and invalidates on a close beyond the far edge', () => {
+  const rows = [10, 11, 12, 11, 10, 14].map((high, time) =>
+    [time, time === 4 ? 10 : high - 1, high, 8, high - 1, 1]);
+  rows.push([6, 12, 13, 11, 12, 1]);
+  assert.match(structure(rows), /без касания$/);
+  rows.push([7, 11, 12, 10, 11, 1], [8, 10, 11, 7, 8, 1]);
+  assert.match(structure(rows), /первое касание 7$/);
+  rows.push([9, 8, 10, 7, 7.5, 1], [10, 9, 11, 8, 10, 1]);
+  assert.match(structure(rows), /аннулирован 9$/);
 });

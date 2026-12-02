@@ -104,7 +104,7 @@ function draw(){const c=$('chart'),w=c.clientWidth,h=c.clientHeight,d=devicePixe
     x.stroke();
   }
 }
-function showTechnical(rows){showExtended(rows);showStructureEvents(rows);$("smc").style.whiteSpace="pre-line";$("smc").textContent=rows.length>=5?structure(rows):"Недостаточно данных";$("volumeAnalysis").textContent=volumeSummary(rows);$("regime").textContent=marketRegime(rows);const extra=strength(rows);for(const k of ["adx","force","mfi"])$(k).textContent=Number.isFinite(extra[k])?extra[k].toLocaleString("ru-RU",{maximumFractionDigits:2}):"—";const t=technical(rows);for(const k of ['e20','e50','m','signal','atr'])$(k).textContent=Number.isFinite(t[k])?t[k].toLocaleString('ru-RU',{maximumFractionDigits:4}):'—';$('trend').textContent=t.trend}
+function showTechnical(rows){showExtended(rows);showStructureEvents(rows);$("smc").style.whiteSpace="pre-line";$("smc").textContent=rows.length>=5?structure(rows,time=>new Date(time+intervalMs(intervalCodes[$('interval').value])).toLocaleString('ru-RU')):"Недостаточно данных";$("volumeAnalysis").textContent=volumeSummary(rows);$("regime").textContent=marketRegime(rows);const extra=strength(rows);for(const k of ["adx","force","mfi"])$(k).textContent=Number.isFinite(extra[k])?extra[k].toLocaleString("ru-RU",{maximumFractionDigits:2}):"—";const t=technical(rows);for(const k of ['e20','e50','m','signal','atr'])$(k).textContent=Number.isFinite(t[k])?t[k].toLocaleString('ru-RU',{maximumFractionDigits:4}):'—';$('trend').textContent=t.trend}
 
 function showStructureEvents(rows) {
   const output = $('structureEvents');
