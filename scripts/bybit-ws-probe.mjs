@@ -1,10 +1,12 @@
 // Opt-in, bounded public-feed integration probe. No orders or credentials.
 import {connectBybitMarket} from '../trading/bybit-ws.mjs';
+import {createLiveTrades} from '../trading/live-trades.mjs';
 const category=process.argv[2]??'spot';
 if(!['spot','linear'].includes(category)||process.argv.length>3)throw Error('Usage: node scripts/bybit-ws-probe.mjs [spot|linear]');
 if(typeof globalThis.WebSocket!=='function')throw Error('Native WebSocket required (Node 22+)');
 let socket,stream,deadline,firstGeneration=null,forced=false,finished=false;
 const observed=new Map();
+let tape=createLiveTrades('BTCUSDT');
 const Native=globalThis.WebSocket;
 class ObservedSocket extends Native {
   constructor(url){super(url);socket=this;}
@@ -31,6 +33,7 @@ try{
   stream=connectBybitMarket({category,symbol:'BTCUSDT',WebSocketImpl:ObservedSocket,
     onStatus(status){
       console.log(JSON.stringify(status));
+      if(status.state==='connecting')tape=createLiveTrades('BTCUSDT');
       if(status.state==='ready'){
         const topics=observed.get(status.generation)??new Set();
         topics.add('ready');observed.set(status.generation,topics);evaluate(status.generation);
@@ -38,7 +41,12 @@ try{
     },
     onData(event){
       const topics=observed.get(event.generation)??new Set();
-      topics.add(event.topic.split('.')[0]);observed.set(event.generation,topics);evaluate(event.generation);
+      const topic=event.topic.split('.')[0];
+      if(topic==='publicTrade'){
+        tape.ingest(event.data);
+        if(!tape.summary())return;
+      }
+      topics.add(topic);observed.set(event.generation,topics);evaluate(event.generation);
     }
   });
 }catch(error){finish(false,error.message);}
