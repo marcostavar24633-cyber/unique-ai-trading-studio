@@ -29,8 +29,8 @@ function validateDataset(dataset, end) {
 }
 
 const [path, mode, ...extra] = process.argv.slice(2);
-if (!path || (mode !== undefined && mode !== '--tune-target-cost') || extra.length) {
-  throw new Error('Usage: node scripts/compare-linear-history.mjs <bybit-linear-90d.json> [--tune-target-cost]');
+if (!path || (mode !== undefined && !['--tune-target-cost', '--compare-stop-cooldown'].includes(mode)) || extra.length) {
+  throw new Error('Usage: node scripts/compare-linear-history.mjs <bybit-linear-90d.json> [--tune-target-cost | --compare-stop-cooldown]');
 }
 
 const input = await readFile(path);
@@ -73,8 +73,28 @@ if (mode === '--tune-target-cost') {
   filteredBaselines = selected.results;
 }
 
+// Keep the target filter fixed while measuring the effect of the pause.
+const stopCooldown = mode === '--compare-stop-cooldown'
+  ? {minTargetCostMultiple: 2, stopCooldownCandles: 6}
+  : undefined;
+
 const output = histories.map((history, index) => {
   const {symbol, rows, funding} = history;
+  if (stopCooldown) {
+    const run = (startIndex, segment, events, stopCooldownCandles) =>
+      compareLinear(segment, events, config, {
+        startIndex, minTargetCostMultiple: stopCooldown.minTargetCostMultiple, stopCooldownCandles
+      });
+    const earlyRows = rows.slice(0, split);
+    const earlyFunding = funding.filter(event => event.time < splitTime);
+    return {
+      symbol,
+      baseline: run(warmup, earlyRows, earlyFunding, 0),
+      holdout: run(split, rows, funding, 0),
+      cooldownBaseline: run(warmup, earlyRows, earlyFunding, stopCooldown.stopCooldownCandles),
+      cooldownHoldout: run(split, rows, funding, stopCooldown.stopCooldownCandles)
+    };
+  }
   const baseline = runBaseline(history);
   const holdout = compareLinear(rows, funding, config, {startIndex: split});
   if (!targetCostFilter) return {symbol, baseline, holdout};
@@ -89,5 +109,5 @@ const output = histories.map((history, index) => {
 console.log(JSON.stringify({
   source, interval: '5m', inputSha256: createHash('sha256').update(input).digest('hex'),
   start: end - count * interval, end, splitTime, warmup,
-  baselineCandles: split - warmup, holdoutCandles: count - split, config, targetCostFilter, output
+  baselineCandles: split - warmup, holdoutCandles: count - split, config, targetCostFilter, stopCooldown, output
 }, null, 2));

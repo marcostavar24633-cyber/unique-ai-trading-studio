@@ -83,3 +83,38 @@ test('target filter blocks costly entries and preserves wider targets in both di
  }
  assert.throws(()=>compareLinear(rows,[],undefined,{minTargetCostMultiple:-1}),/Invalid target cost multiple/);
 });
+
+test('stop cooldown blocks eligible reentries through the last paused candle',()=>{
+ const prices=new Map([
+  [139,[100,111,99,110,10]],
+  [140,[100,121,70,120,10]],
+  [145,[100,141,99,140,10]],
+  [146,[100,151,99,150,10]]
+ ]);
+ const history=rows.map((row,index)=>prices.has(index)?[row[0],...prices.get(index)]:row);
+ const run=stopCooldownCandles=>compareLinear(history,[],undefined,{startIndex:140,stopCooldownCandles})
+  .find(row=>row.strategy==='base'&&row.side==='long');
+ assert.equal(run(0).trades,4);
+ const sixCandles=run(6);
+ assert.equal(sixCandles.blockedByStopCooldown,2);
+ assert.equal(sixCandles.trades,2);
+ assert.equal(sixCandles.execution.exits['Стоп'].trades,1);
+ assert.equal(sixCandles.execution.exits['Конец периода'].trades,1);
+ assert.equal(run(7).trades,1);
+ assert.throws(()=>run(1.5),/Invalid stop cooldown/);
+});
+
+test('a gap through the stop starts the same cooldown',()=>{
+ const history=rows.map((row,index)=>{
+  if(index===139)return [row[0],100,111,99,110,10];
+  if(index===141)return [row[0],95,121,95,120,10];
+  return row;
+ });
+ const run=stopCooldownCandles=>compareLinear(history,[],undefined,{startIndex:140,stopCooldownCandles})
+  .find(row=>row.strategy==='base'&&row.side==='long');
+ assert.equal(run(0).trades,2);
+ const paused=run(6);
+ assert.equal(paused.blockedByStopCooldown,1);
+ assert.equal(paused.trades,1);
+ assert.equal(paused.execution.exits['Стоп с гэпом'].trades,1);
+});
