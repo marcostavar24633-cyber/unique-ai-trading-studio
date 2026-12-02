@@ -28,3 +28,9 @@ test('rejects mismatched symbols and spot derivatives',()=>{
  assert.throws(()=>normalize('orderbook',{...book,s:'ETHUSDT'},'spot',symbol));
  assert.throws(()=>normalize('funding',{symbol,list:[]},'spot',symbol));
 });
+
+test('rejects non-decimal strings, malformed timestamps and pagination cursors',()=>{
+ for(const price of ['0x10','1e2',' 100','100 ']) assert.throws(()=>normalize('trades',{list:[{...trade,price}]},'spot',symbol),/Invalid Bybit/);
+ for(const time of ['1e12','100.0','0x10']) assert.throws(()=>normalize('trades',{list:[{...trade,time}]},'spot',symbol),/Invalid Bybit/);
+ assert.throws(()=>normalize('trades',{list:[trade],nextPageCursor:42},'spot',symbol),/Invalid Bybit/);
+});
