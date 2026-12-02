@@ -10,6 +10,7 @@ export function createLiveTrades(symbol,{windowMs=60000,maxAgeMs=120000,maxEntri
     const at=now(), batch=new Map();
     for(const t of data){
       if(!t||t.s!==symbol||typeof t.i!=='string'||!t.i||!['Buy','Sell'].includes(t.S)||!Number.isSafeInteger(t.T)||t.T<=0||t.T>at+5000||typeof t.v!=='string'||typeof t.p!=='string')throw new RangeError('Invalid public trade');
+      if(!/^\d+(\.\d+)?$/.test(t.v)||!/^\d+(\.\d+)?$/.test(t.p))throw new RangeError('Invalid trade decimal');
       const size=Number(t.v),price=Number(t.p);
       if(!Number.isFinite(size)||size<=0||!Number.isFinite(price)||price<=0)throw new RangeError('Invalid trade values');
       if(t.T<at-maxAgeMs)continue;
