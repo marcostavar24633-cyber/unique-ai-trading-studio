@@ -74,7 +74,7 @@ node --check worker/index.js
 5-минутные свечи, стратегия пробоя и виртуальный баланс 50 USDT.
 
 ```sh
-node --use-env-proxy scripts/paper-forward.mjs ../paper-sessions/btc15.json
+node --use-env-proxy scripts/paper-forward.mjs ../paper-sessions/eth50.json
 ```
 
 Контрольную точку храните в отдельном каталоге с постоянным диском. При перезапуске
@@ -85,11 +85,11 @@ node --use-env-proxy scripts/paper-forward.mjs ../paper-sessions/btc15.json
 Проверить состояние счёта можно из второго терминала:
 
 ```sh
-node scripts/paper-status.mjs ../paper-sessions/btc15.json
+node scripts/paper-status.mjs ../paper-sessions/eth50.json
 ```
 
 Поле closedBarsPending показывает число закрытых свечей, ожидающих обработки.
 Для аварийной блокировки новых входов создайте рядом пустой файл
-`btc15.json.halt`. При следующей проверке процесс сохранит блокировку в контрольной
+`eth50.json.halt`. При следующей проверке процесс сохранит блокировку в контрольной
 точке. Защитные выходы продолжат действовать. Для обычной остановки процесса используйте
 SIGTERM. Продолжение наблюдения зависит от доступности процесса, диска и публичных данных.
