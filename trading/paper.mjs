@@ -126,10 +126,12 @@ export function createPaper(config = defaults, checkpoint, {approveEntry = () =>
       else if (position.side === 'short') {
         if (open >= position.stop) exit(time, open, 'Стоп с гэпом');
         else if (open <= position.target) exit(time, position.target, 'Цель');
+        else if (m && m.liquidationPrice > 0 && high >= m.liquidationPrice && m.liquidationPrice <= position.stop) exit(time, m.liquidationPrice, 'Ликвидация');
         else if (high >= position.stop) exit(time, position.stop, 'Стоп');
         else if (low <= position.target) exit(time, position.target, 'Цель');
       } else if (open <= position.stop) exit(time, open, 'Стоп с гэпом');
       else if (open >= position.target) exit(time, position.target, 'Цель');
+      else if (m && m.liquidationPrice > 0 && low <= m.liquidationPrice && m.liquidationPrice >= position.stop) exit(time, m.liquidationPrice, 'Ликвидация');
       else if (low <= position.stop) exit(time, position.stop, 'Стоп');
       else if (high >= position.target) exit(time, position.target, 'Цель');
     }
