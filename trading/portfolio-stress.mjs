@@ -22,7 +22,7 @@ export function stressPortfolio(series,options={},{
   const prepared=scenarios.map(s=>{
     if(!s||typeof s.id!=='string'||!/^[a-z0-9-]{1,40}$/.test(s.id)||s.id==='baseline'||ids.has(s.id))throw new RangeError('Invalid stress scenario identity');
     ids.add(s.id);
-    const {feeMultiplier=1,slippageMultiplier=1,shockFraction=0,shockOffset=0,shockSymbols=symbols}=s;
+    const {feeMultiplier=1,slippageMultiplier=1,shockFraction=0,shockOffset=0,shockSymbols=symbols,shockBars=null}=s;
     if(![feeMultiplier,slippageMultiplier,shockFraction].every(Number.isFinite)||feeMultiplier<1||slippageMultiplier<1||
       shockFraction<0||shockFraction>=0.9||!Number.isSafeInteger(shockOffset)||shockOffset<0||
       config.fee*feeMultiplier>0.05||config.slippage*slippageMultiplier>0.05)throw new RangeError('Invalid stress parameters');
@@ -30,21 +30,25 @@ export function stressPortfolio(series,options={},{
       ![...shockSymbols].every(symbol=>symbols.includes(symbol)))throw new RangeError('Invalid shock markets');
     const shockIndex=options.calibrationBars+shockOffset;
     if(shockFraction>0&&shockIndex>=first.length)throw new RangeError('Shock outside evaluation window');
-    return {id:s.id,feeMultiplier,slippageMultiplier,shockFraction,shockIndex,shockSymbols:shockFraction?[...shockSymbols].sort():[]};
+    if(shockBars!==null&&(!shockFraction||!Number.isSafeInteger(shockBars)||shockBars<1||shockIndex+shockBars>=first.length))
+      throw new RangeError('Invalid shock duration or recovery outside evaluation window');
+    return {id:s.id,feeMultiplier,slippageMultiplier,shockFraction,shockIndex,shockBars,shockSymbols:shockFraction?[...shockSymbols].sort():[]};
   });
   const baseline=comparePortfolioAlgorithms(series,options);
   const baseByStrategy=new Map(baseline.results.map(r=>[r.strategy,r]));
   const results=prepared.map(s=>{
     const shocked=new Set(s.shockSymbols);
+    const recoveryIndex=s.shockBars===null?first.length:s.shockIndex+s.shockBars;
     const stressed=Object.fromEntries(Object.entries(series).map(([symbol,item])=>[symbol,{...item,rows:item.rows.map((row,i)=>{
-      if(i<s.shockIndex||!shocked.has(symbol))return row.slice();
+      if(i<s.shockIndex||i>=recoveryIndex||!shocked.has(symbol))return row.slice();
       return [row[0],...row.slice(1,5).map(price=>price*(1-s.shockFraction)),row[5]];
     })}]));
     const executionConfig={...config,fee:config.fee*s.feeMultiplier,slippage:config.slippage*s.slippageMultiplier};
     const calibrationConfig=costPolicy==='fixed-calibration'?baselineCalibration:{...baselineCalibration,
       fee:baselineCalibration.fee*s.feeMultiplier,slippage:baselineCalibration.slippage*s.slippageMultiplier};
     const comparison=comparePortfolioAlgorithms(stressed,{...options,config:executionConfig,calibrationConfig});
-    return {scenario:s,shockTime:s.shockFraction?first[s.shockIndex][0]:null,evidenceSummary:comparison.evidenceSummary,
+    return {scenario:s,shockTime:s.shockFraction?first[s.shockIndex][0]:null,
+      recoveryTime:s.shockBars===null?null:first[recoveryIndex][0],evidenceSummary:comparison.evidenceSummary,
       results:comparison.results.map(r=>{
         const base=baseByStrategy.get(r.strategy);
         return {strategy:r.strategy,returnFraction:r.returnFraction,maxDrawdown:r.maxDrawdown,equity:r.equity,
@@ -65,7 +69,7 @@ export function stressPortfolio(series,options={},{
     const costs=results.find(({scenario:other})=>other.shockFraction===0&&
       other.feeMultiplier===scenario.feeMultiplier&&other.slippageMultiplier===scenario.slippageMultiplier);
     const gap=results.find(({scenario:other})=>!hasHigherCosts(other)&&
-      other.shockFraction===scenario.shockFraction&&other.shockIndex===scenario.shockIndex&&
+      other.shockFraction===scenario.shockFraction&&other.shockIndex===scenario.shockIndex&&other.shockBars===scenario.shockBars&&
       other.shockSymbols.join(',')===scenario.shockSymbols.join(','));
     if(!costs||!gap)continue;
     combinedEffects.push({combinedId:scenario.id,costsId:costs.scenario.id,gapId:gap.scenario.id,

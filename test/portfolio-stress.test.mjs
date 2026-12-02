@@ -18,6 +18,7 @@ test('default scenarios preserve input and report deltas for all algorithms',()=
   assert.equal(result.scenarios.length,3);
   assert.equal(result.summary.length,9);
   assert.equal(result.scenarios[1].shockTime,start+(calibrationBars+5)*duration);
+  assert.equal(result.scenarios[1].recoveryTime,null);
   assert.deepEqual(result.scenarios[1].evidenceSummary,result.baseline.evidenceSummary);
   const [effects]=result.combinedEffects;
   assert.equal(result.combinedEffects.length,1);
@@ -66,10 +67,11 @@ test('fixed calibration keeps baseline evidence while applying higher costs in t
   assert.notEqual(baseline.returnDelta,0);
   assert.throws(()=>stressPortfolio(make(),options,{costPolicy:'unknown'}),/cost policy/);
 });
-test('a targeted gap affects only its listed markets and matches only the same market scope',()=>{
+test('a temporary targeted gap matches only the same markets and recovery duration',()=>{
   const input=make(),expectedInput=structuredClone(input);
-  const shock={shockFraction:0.1,shockOffset:5};
-  for(const row of expectedInput.ETHUSDT.rows.slice(calibrationBars+shock.shockOffset)){
+  const shock={shockFraction:0.1,shockOffset:5,shockBars:3};
+  const first=calibrationBars+shock.shockOffset;
+  for(const row of expectedInput.ETHUSDT.rows.slice(first,first+shock.shockBars)){
     for(let i=1;i<=4;i++)row[i]*=0.9;
   }
   const expected=comparePortfolioAlgorithms(expectedInput,options);
@@ -77,10 +79,12 @@ test('a targeted gap affects only its listed markets and matches only the same m
     {id:'eth-gap',...shock,shockSymbols:['ETHUSDT']},
     {id:'costs',feeMultiplier:2},
     {id:'btc-combined',...shock,shockSymbols:['BTCUSDT'],feeMultiplier:2},
+    {id:'longer-combined',...shock,shockBars:4,shockSymbols:['ETHUSDT'],feeMultiplier:2},
     {id:'eth-combined',...shock,shockSymbols:['ETHUSDT'],feeMultiplier:2},
   ]});
   assert.deepEqual(input,make());
   assert.deepEqual(result.scenarios[0].scenario.shockSymbols,['ETHUSDT']);
+  assert.equal(result.scenarios[0].recoveryTime,start+(first+shock.shockBars)*duration);
   assert.deepEqual(result.scenarios[0].results.map(row=>[row.strategy,row.equity]),
     expected.results.map(row=>[row.strategy,row.equity]));
   assert.deepEqual(result.combinedEffects.map(row=>[row.gapId,row.combinedId]),[['eth-gap','eth-combined']]);
@@ -91,5 +95,8 @@ test('a targeted gap affects only its listed markets and matches only the same m
 test('invalid scenarios fail before simulation',()=>{
   for(const scenarios of [[],[{id:'baseline'}],[{id:'x'},{id:'x'}],[{id:'x',feeMultiplier:100}],[{id:'x',slippageMultiplier:0.5}],[{id:'x',shockFraction:0.9}],[{id:'x',shockFraction:0.1,shockOffset:30}],[{id:'x',shockOffset:-1}]]){
     assert.throws(()=>stressPortfolio(make(),options,{scenarios}),RangeError);
+  }
+  for(const scenario of [{shockBars:1},{shockFraction:0.1,shockBars:0},{shockFraction:0.1,shockOffset:29,shockBars:1}]){
+    assert.throws(()=>stressPortfolio(make(),options,{scenarios:[{id:'bad-duration',...scenario}]}),/shock duration/);
   }
 });
