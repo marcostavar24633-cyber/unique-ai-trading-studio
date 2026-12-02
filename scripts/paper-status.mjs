@@ -1,11 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import { createPaper } from '../trading/paper.mjs';
-import { nextForwardTime } from '../trading/forward.mjs';
+import { advanceForward, nextForwardTime } from '../trading/forward.mjs';
 import { tradeMetrics } from '../trading/trade-metrics.mjs';
 
 async function main(path) {
   if (!path) throw new Error('Укажите путь к сохранённой виртуальной сессии');
   const state = JSON.parse(await readFile(path, 'utf8'));
+  if (state?.symbol !== 'ETHUSDT' || state.interval !== '5') throw new Error('Файл состояния должен содержать сессию ETHUSDT 5m');
+  advanceForward(state, [], state.startedAt);
   const engine = createPaper(state.config, state.checkpoint);
   const account = engine.snapshot();
   const journal = engine.journal();
@@ -22,7 +24,7 @@ async function main(path) {
     startedAt: iso(state.startedAt), lastBarOpen: state.lastTime === null ? null : iso(state.lastTime),
     nextBarClose: iso(expected + barMs), closedBarsPending: backlog,
     lastProcessedBarAgeMs,
-    processedDataFreshness: state.lastTime === null ? 'waiting_for_first_bar' : backlog === 0 ? 'up_to_date' : 'behind',
+    processedDataFreshness: backlog > 0 ? 'behind' : state.lastTime === null ? 'waiting_for_first_bar' : 'up_to_date',
     equity: account.equity, cash: account.cash, position: account.position,
     trades: account.trades, lastClosedTrade, realizedNetProfit: metrics.netProfit, fees: account.fees,
     maxDrawdown: account.maxDrawdown, dailyHalted: account.dailyHalted,
