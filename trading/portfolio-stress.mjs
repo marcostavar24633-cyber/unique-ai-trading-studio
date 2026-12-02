@@ -17,23 +17,27 @@ export function stressPortfolio(series,options={},{
   const baselineCalibration={...defaults,...(options.calibrationConfig??options.config)};
   const first=Object.values(series??{})[0]?.rows;
   if(!Array.isArray(first)||!Number.isSafeInteger(options.calibrationBars))throw new RangeError('Invalid stress history');
+  const symbols=Object.keys(series).sort();
   const ids=new Set();
   const prepared=scenarios.map(s=>{
     if(!s||typeof s.id!=='string'||!/^[a-z0-9-]{1,40}$/.test(s.id)||s.id==='baseline'||ids.has(s.id))throw new RangeError('Invalid stress scenario identity');
     ids.add(s.id);
-    const {feeMultiplier=1,slippageMultiplier=1,shockFraction=0,shockOffset=0}=s;
+    const {feeMultiplier=1,slippageMultiplier=1,shockFraction=0,shockOffset=0,shockSymbols=symbols}=s;
     if(![feeMultiplier,slippageMultiplier,shockFraction].every(Number.isFinite)||feeMultiplier<1||slippageMultiplier<1||
       shockFraction<0||shockFraction>=0.9||!Number.isSafeInteger(shockOffset)||shockOffset<0||
       config.fee*feeMultiplier>0.05||config.slippage*slippageMultiplier>0.05)throw new RangeError('Invalid stress parameters');
+    if(!Array.isArray(shockSymbols)||!shockSymbols.length||new Set(shockSymbols).size!==shockSymbols.length||
+      ![...shockSymbols].every(symbol=>symbols.includes(symbol)))throw new RangeError('Invalid shock markets');
     const shockIndex=options.calibrationBars+shockOffset;
     if(shockFraction>0&&shockIndex>=first.length)throw new RangeError('Shock outside evaluation window');
-    return {id:s.id,feeMultiplier,slippageMultiplier,shockFraction,shockIndex};
+    return {id:s.id,feeMultiplier,slippageMultiplier,shockFraction,shockIndex,shockSymbols:shockFraction?[...shockSymbols].sort():[]};
   });
   const baseline=comparePortfolioAlgorithms(series,options);
   const baseByStrategy=new Map(baseline.results.map(r=>[r.strategy,r]));
   const results=prepared.map(s=>{
+    const shocked=new Set(s.shockSymbols);
     const stressed=Object.fromEntries(Object.entries(series).map(([symbol,item])=>[symbol,{...item,rows:item.rows.map((row,i)=>{
-      if(i<s.shockIndex||s.shockFraction===0)return row.slice();
+      if(i<s.shockIndex||!shocked.has(symbol))return row.slice();
       return [row[0],...row.slice(1,5).map(price=>price*(1-s.shockFraction)),row[5]];
     })}]));
     const executionConfig={...config,fee:config.fee*s.feeMultiplier,slippage:config.slippage*s.slippageMultiplier};
@@ -61,7 +65,8 @@ export function stressPortfolio(series,options={},{
     const costs=results.find(({scenario:other})=>other.shockFraction===0&&
       other.feeMultiplier===scenario.feeMultiplier&&other.slippageMultiplier===scenario.slippageMultiplier);
     const gap=results.find(({scenario:other})=>!hasHigherCosts(other)&&
-      other.shockFraction===scenario.shockFraction&&other.shockIndex===scenario.shockIndex);
+      other.shockFraction===scenario.shockFraction&&other.shockIndex===scenario.shockIndex&&
+      other.shockSymbols.join(',')===scenario.shockSymbols.join(','));
     if(!costs||!gap)continue;
     combinedEffects.push({combinedId:scenario.id,costsId:costs.scenario.id,gapId:gap.scenario.id,
       results:combined.results.map(row=>{
