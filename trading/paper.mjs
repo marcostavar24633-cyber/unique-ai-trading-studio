@@ -1,3 +1,4 @@
+import { fundingCashflow } from './funding.mjs';
 import { sizeLong, sizeShort, validateConfig } from './risk.mjs';
 
 export const defaults = Object.freeze({
@@ -19,6 +20,8 @@ function validPosition(position, lastTime) {
   return ['entry', 'stop', 'target', 'qty', 'cost'].every(key =>
     Number.isFinite(position?.[key]) && position[key] > 0) &&
     (position.side === 'short' ? position.stop > position.entry && position.target < position.entry : (position.side === undefined || position.side === 'long') && position.stop < position.entry && position.target > position.entry) &&
+    (!('funding' in position) || Number.isFinite(position.funding)) &&
+    (!('lastFundingTime' in position) || (Number.isSafeInteger(position.lastFundingTime) && position.lastFundingTime > position.entryTime && position.lastFundingTime <= lastTime)) &&
     Number.isSafeInteger(position.entryTime) && position.entryTime >= 0 && position.entryTime <= lastTime;
 }
 
@@ -54,7 +57,7 @@ export function createPaper(config = defaults, checkpoint, {approveEntry = () =>
   const net = (price, qty) => price * qty * (1 - slippage) * (1 - fee);
 
   const shortValue = (price, p) => p.cost + p.qty * (p.entry * (1-fee) - price * (1+slippage)*(1+fee));
-  const equityNow = () => cash + (position ? position.side === 'short' ? shortValue(lastPrice, position) : net(lastPrice, position.qty) : 0);
+  const equityNow = () => cash + (position ? (position.side === 'short' ? shortValue(lastPrice, position) : net(lastPrice, position.qty)) + (position.funding ?? 0) : 0);
   // Older saves have no record of equity at prior UTC boundaries. Begin measuring at restore.
   const baseline = equityNow();
   let { dayStart, weekStart, dailyHalted, weeklyHalted, killSwitch } = checkpoint?.limits ??
@@ -74,8 +77,8 @@ export function createPaper(config = defaults, checkpoint, {approveEntry = () =>
   function exit(time, price, reason) {
     const short = position.side === 'short';
     const proceeds = short ? shortValue(price, position) : net(price, position.qty);
-    const pnl = proceeds - position.cost;
-    cash = Math.max(0, cash + proceeds);
+    const pnl = proceeds - position.cost + (position.funding ?? 0);
+    cash = Math.max(0, cash + proceeds + (position.funding ?? 0));
     fees += position.qty * price * (short ? 1 + slippage : 1 - slippage) * fee;
     wins += Number(pnl > 0);
     journal.push({ ...position, exitTime: time, exitPrice: price * (short ? 1 + slippage : 1 - slippage), pnl, reason });
@@ -128,6 +131,18 @@ export function createPaper(config = defaults, checkpoint, {approveEntry = () =>
     mark();
   }
 
+  // Explicit settlement at the current candle boundary; callers must supply actual funding events.
+  function applyFunding({time, markPrice, rate}) {
+    if (!Number.isSafeInteger(time) || time !== lastTime) throw new RangeError('Funding must match current candle time');
+    if (!position || time <= position.entryTime || time <= (position.lastFundingTime ?? -1)) return 0;
+    const flow = fundingCashflow({side: position.side ?? 'long', qty: position.qty, markPrice, rate});
+    // Reserve funding inside position value so negative flows do not disappear when free cash is zero.
+    position.funding = (position.funding ?? 0) + flow;
+    position.lastFundingTime = time;
+    mark();
+    return flow;
+  }
+
   function finish() {
     if (position) exit(lastTime, lastPrice, 'Конец периода');
     mark();
@@ -145,6 +160,6 @@ export function createPaper(config = defaults, checkpoint, {approveEntry = () =>
       limits: { dayStart, weekStart, dailyHalted, weeklyHalted, killSwitch } });
   }
 
-  return { step, finish, snapshot, save, canEnter, setKillSwitch,
+  return { step, finish, snapshot, save, canEnter, setKillSwitch, applyFunding,
     journal: () => journal.map(trade => ({ ...trade })) };
 }
