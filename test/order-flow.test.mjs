@@ -42,3 +42,7 @@ test('future book and stale recent trade tape are rejected', async () => {
   assert.equal(result[0].status,'rejected');
   assert.equal(result[1].status,'rejected');
 });
+
+test('order flow rejects overflowing aggregate depth',()=>{
+ assert.throws(()=>summarizeBook({s:'BTCUSDT',ts:1,b:[['99','1e308']],a:[['101','1e308']]},'BTCUSDT'),/Переполнение/);
+});
