@@ -24,8 +24,8 @@
 <p id="derivativeResult" class="muted" role="status">Данные фьючерсов не загружены. Отдельно от Spot.</p>
 <button id="liquidationToggle">Включить поток ликвидаций Linear</button>
 <p id="liquidationResult" class="muted" role="status">Поток ликвидаций выключен.</p>
-<h2>AI Intelligence</h2><p class="muted">Модуль ИИ пока не подключён. Сигналы не генерируются.</p></section></aside><section class="panel" id="scanner"><h2>Market Scanner PRO</h2><h3>Корреляция и относительная сила · Spot</h3><button id="matrixRefresh">Рассчитать матрицу</button><p id="matrixStatus" role="status">Используется выбранный таймфрейм, 20 закрытых периодов.</p><div id="matrixOutput" class="scan-scroll"></div><div class="toolbar"><button id="scan">Сканировать рынок</button><label>Сортировка <select id="sort"><option value="vol">Волатильность</option><option value="trend">Сила тренда</option></select></label><span id="scanStatus" role="status">Готов к запуску</span></div><p class="muted">Bybit Spot · ATR в % цены · диапазон 20 закрытых свечей.</p><div class="scan-scroll"><table><thead><tr><th>Пара</th><th>Тренд</th><th>ATR %</th><th>Поддержка</th><th>Сопротивление</th></tr></thead><tbody id="scanRows"></tbody></table></div></section><section class="panel" style="grid-column:1/-1"><h2>История Bybit Linear</h2><p>90 дней · 5 минут · BTC, ETH, SOL. Только публичные данные.</p><button id="historyDownload">Загрузить историю Bybit</button> <button id="historyCancel" disabled>Отмена</button><progress id="historyProgress" max="77760" value="0" style="width:100%"></progress><p id="historyStatus" role="status" aria-live="polite">Ожидание загрузки</p></section></main><script type="module">
-import {downloadLinearHistory} from "./trading/history-download.mjs";
+<h2>AI Intelligence</h2><p class="muted">Модуль ИИ пока не подключён. Сигналы не генерируются.</p></section></aside><section class="panel" id="scanner"><h2>Market Scanner PRO</h2><h3>Корреляция и относительная сила · Spot</h3><button id="matrixRefresh">Рассчитать матрицу</button><p id="matrixStatus" role="status">Используется выбранный таймфрейм, 20 закрытых периодов.</p><div id="matrixOutput" class="scan-scroll"></div><div class="toolbar"><button id="scan">Сканировать рынок</button><label>Сортировка <select id="sort"><option value="vol">Волатильность</option><option value="trend">Сила тренда</option></select></label><span id="scanStatus" role="status">Готов к запуску</span></div><p class="muted">Bybit Spot · ATR в % цены · диапазон 20 закрытых свечей.</p><div class="scan-scroll"><table><thead><tr><th>Пара</th><th>Тренд</th><th>ATR %</th><th>Поддержка</th><th>Сопротивление</th></tr></thead><tbody id="scanRows"></tbody></table></div></section><section class="panel" style="grid-column:1/-1"><h2>История Bybit Linear</h2><p>90 дней · BTC, ETH, SOL · торговые свечи и Mark Price за 5 минут, ставки финансирования.</p><button id="historyDownload">Загрузить историю Bybit</button> <button id="historyCancel" disabled>Отмена</button><progress id="historyProgress" max="155520" value="0" style="width:100%"></progress><p id="historyStatus" role="status" aria-live="polite">Ожидание загрузки</p></section></main><script type="module">
+import {downloadLinearResearchHistory} from "./trading/history-download.mjs";
 import { rsi, ema, technical, strength, marketRegime, structure, volumeSummary, divergences } from "./trading/analytics.mjs";
 import { setupTrade, strategies, warmup } from "./trading/strategies.mjs";
 import { evaluate, walkForward, advance } from "./trading/backtest.mjs";
@@ -558,14 +558,25 @@ $('historyDownload').onclick=async()=>{
  try{
   const end=Math.floor(Date.now()/300000)*300000, datasets=[];
   for(const symbol of ['BTCUSDT','ETHUSDT','SOLUSDT']){
-   const offset=datasets.length*25920;
-   datasets.push(await downloadLinearHistory({symbol,end,signal:historyController.signal,onProgress:(n,total)=>{progress.value=offset+n;status.textContent=symbol+' · '+n+' / '+total;}}));
+   const offset=datasets.length*51840;
+   datasets.push(await downloadLinearResearchHistory({
+    symbol,end,signal:historyController.signal,
+    onProgress:(stage,count,total)=>{
+     if(stage==='funding'){
+      status.textContent=symbol+' · ставки финансирования';
+      return;
+     }
+     const isMarkPrice=stage==='markPrices';
+     progress.value=offset+(isMarkPrice?total:0)+count;
+     status.textContent=symbol+' · '+(isMarkPrice?'Mark Price':'свечи')+' · '+count+' / '+total;
+    }
+   }));
   }
   const blob=new Blob([JSON.stringify({source:'Bybit Linear',datasets})],{type:'application/json'});
   const url=URL.createObjectURL(blob),a=document.createElement('a');
   a.href=url;a.download='bybit-linear-90d.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
-  status.textContent='77 760 свечей проверены. JSON сохраните для бэктеста. Funding и Mark Price ещё не включены.';
- }catch(e){status.textContent=historyController.signal.aborted?'Загрузка отменена.':'Ошибка загрузки: '+e.message+' (возможен CORS или сетевой отказ).';}
+  status.textContent='Проверены торговые свечи, Mark Price и ставки финансирования. JSON готов.';
+ }catch(e){status.textContent=historyController.signal.aborted?'Загрузка отменена.':'Ошибка загрузки: '+e.message;}
  finally{button.disabled=false;$('historyCancel').disabled=true;historyController=null;}
 };
 restorePaper();

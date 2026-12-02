@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {downloadLinearHistory} from '../trading/history-download.mjs';
+import {downloadLinearHistory, downloadLinearResearchHistory} from '../trading/history-download.mjs';
 const end=1796000100000;
 function fixture({gap=false}={}){
  let calls=0;
@@ -29,4 +29,61 @@ test('rejects duplicate candles',async()=>{
 });
 test('reports HTTP 403 without fallback',async()=>{
  await assert.rejects(downloadLinearHistory({symbol:'BTCUSDT',days:1,end,fetcher:async()=>({ok:false,status:403})}),/403/);
+});
+
+const day = 86400000;
+const fundingInterval = day / 3;
+const researchEnd = Math.floor(end / day) * day;
+const researchStart = researchEnd - day;
+const symbol = 'BTCUSDT';
+
+function researchFixture({missingFunding=false, invalidMarkPrice=false}={}){
+ const candles=fixture();
+ return async url=>{
+  if(url.pathname.endsWith('/kline'))return candles.fetcher(url);
+  const start=Number(url.searchParams.get('start'));
+  const cursor=Number(url.searchParams.get('endTime'));
+  const list=url.pathname.endsWith('/mark-price-kline')
+   ? Array.from({length:288},(_,index)=>[
+    String(start+index*300000),invalidMarkPrice?'':'110','111','109','110'
+   ]).reverse()
+   : Array.from({length:3},(_,index)=>researchStart+index*fundingInterval)
+    .filter(time=>time<=cursor&&(!missingFunding||time!==researchStart+fundingInterval))
+    .map(time=>({symbol,fundingRateTimestamp:String(time),fundingRate:'0.0001'})).reverse();
+  return {ok:true,json:async()=>({retCode:0,result:{category:'linear',symbol,list}})};
+ };
+}
+
+test('exports funding with aligned Mark Price opens and preserves trade candles',async()=>{
+ const progress=[];
+ const result=await downloadLinearResearchHistory({
+  symbol,days:1,end:researchEnd,fetcher:researchFixture(),
+  onProgress:stage=>progress.push(stage)
+ });
+ assert.equal(result.rows[0][1],100);
+ assert.equal(result.markPriceRows.length,288);
+ assert.deepEqual(result.fundingEvents,Array.from({length:3},(_,i)=>({
+  time:researchStart+i*fundingInterval,rate:0.0001,symbol,markPrice:110
+ })));
+ assert.deepEqual(progress,['candles','markPrices','funding']);
+});
+
+test('rejects gaps in funding and malformed mark prices',async()=>{
+ const options={symbol,days:1,end:researchEnd};
+ await assert.rejects(downloadLinearResearchHistory({
+  ...options,fetcher:researchFixture({missingFunding:true})
+ }),/Incomplete funding history/);
+ await assert.rejects(downloadLinearResearchHistory({
+  ...options,fetcher:researchFixture({invalidMarkPrice:true})
+ }),/Invalid candle/);
+});
+
+test('cancellation after candle progress prevents the next stage',async()=>{
+ const controller=new AbortController();
+ const fetcher=fixture();
+ await assert.rejects(downloadLinearResearchHistory({
+  symbol,days:1,end:researchEnd,signal:controller.signal,fetcher:fetcher.fetcher,
+  onProgress:()=>controller.abort()
+ }),{name:'AbortError'});
+ assert.equal(fetcher.calls(),1);
 });

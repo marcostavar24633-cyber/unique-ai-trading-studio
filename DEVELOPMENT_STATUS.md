@@ -142,3 +142,6 @@ CI 1c95de9 run 46799319329: 217/217, mock reconnect пройден. cb2ce43 и c
 - Browser UI and public Bybit Linear candle downloader added in dd913e0 and b12fb3d. Exports 90-day JSON for BTC/ETH/SOL, progress and cancellation. CI 46818942125 passed; historical comparison 46818942128 failed. ff5a559 adds pagination, duplicate and HTTP 403 tests; new CI pending. Browser CORS and real full download not verified. Funding and mark-price history not included yet.
 
 - CI 46819095899 passed browser downloader regression tests; historical CI 46819095913 failed. ecab1c7 adds public funding pagination; full funding coverage, browser integration, Mark Price and new CI remain pending. No real orders.
+
+- Экспорт Bybit Linear теперь собирает торговые свечи, свечи Mark Price и ставки финансирования за один 90-дневный период. Полный JSON создаётся после проверки всех трёх инструментов. При пропуске, дубле или отклонении от восьмичасового расписания загрузка завершается ошибкой. Для бэктеста используется цена открытия соответствующей 5-минутной свечи Mark Price как приближение цены расчёта.
+- Локально прошли 255 тестов, проверки синтаксиса и сценарий Chromium на мобильном размере экрана с тестовыми ответами. Для исходного HEAD 2583150 Trading checks прошёл, Historical comparison завершился ошибкой. Полное исходное ТЗ в репозитории и подключённых локальных файлах не найдено.
