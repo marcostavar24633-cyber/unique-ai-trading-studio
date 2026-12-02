@@ -1,4 +1,5 @@
-import { execFile } from 'node:child_process';
+import { execFile, fork } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -110,4 +111,79 @@ test('ETH50 CLI rejects a different initial balance without rewriting state', { 
   await symlink(join(dir, 'missing'), lock);
   await assert.rejects(run(), { code: 1 });
   await assert.rejects(stat(path), { code: 'ENOENT' });
+});
+
+test('runner restarts after REST failure and persists a protective exit exactly once', { skip: process.platform !== 'linux' }, async t => {
+  const { advanceForward, createForward } = await import('../trading/forward.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'paper-restart-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'state.json');
+  const preload = join(dir, 'market.mjs');
+  const duration = 300000;
+  const rows = Array.from({ length: 403 }, (_, index) =>
+    [index * duration, 100 + index, 101.5 + index, 99 + index, 101 + index, 10]);
+  const initial = createForward({ startedAt: 400 * duration + 1, config: { balance: 50, fee: 0, slippage: 0 } });
+  const checkpoint = advanceForward(initial, rows, 402 * duration);
+  const gap = checkpoint.checkpoint.position.stop * 0.9;
+  rows[402] = [402 * duration, gap, gap, gap, gap, 10];
+  const saved = JSON.stringify(checkpoint);
+  await writeFile(path, saved);
+
+  const run = async mode => {
+    const list = rows.slice(102).filter(([time]) => mode !== 'incomplete' || time !== 200 * duration)
+      .reverse().map(row => row.map(String));
+    await writeFile(preload, `
+      Date.now = () => ${403 * duration + 1000};
+      globalThis.fetch = async url => {
+        if (${JSON.stringify(mode)} === 'failure') return new Response(null, {status:503});
+        if (${JSON.stringify(mode)} === 'no-request') throw new Error('Unexpected candle request');
+        if (url.searchParams.get('start') !== '${102 * duration}' || url.searchParams.get('end') !== '${402 * duration}') {
+          throw new Error('Unexpected recovery range');
+        }
+        return Response.json({retCode:0,time:Date.now(),result:{symbol:'ETHUSDT',category:'spot',list:${JSON.stringify(list)}}});
+      };
+    `);
+    return exec(process.execPath, ['--import', preload, 'scripts/paper-forward.mjs', '--once', path]);
+  };
+
+  await assert.rejects(run('failure'), error => error.code === 1 && /HTTP 503/.test(error.stderr));
+  assert.equal(await readFile(path, 'utf8'), saved);
+  await assert.rejects(run('incomplete'), error => error.code === 1 && /непрерывная история/.test(error.stderr));
+  assert.equal(await readFile(path, 'utf8'), saved);
+  await run('recovery');
+  const persisted = await readFile(path, 'utf8');
+  const recovered = JSON.parse(persisted);
+  assert.equal(recovered.lastTime, 402 * duration);
+  assert.equal(recovered.checkpoint.position, null);
+  assert.equal(recovered.checkpoint.journal.length, 1);
+  assert.equal(recovered.checkpoint.journal[0].reason, 'Стоп с гэпом');
+  await run('no-request');
+  assert.equal(await readFile(path, 'utf8'), persisted);
+});
+
+test('SIGTERM cancels an in-flight candle request without changing the checkpoint', {
+  skip: process.platform !== 'linux', timeout: 5000,
+}, async t => {
+  const { createForward } = await import('../trading/forward.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'paper-shutdown-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'state.json');
+  const preload = join(dir, 'market.mjs');
+  const saved = JSON.stringify(createForward({ startedAt: Date.now() - 3_600_000 }));
+  await writeFile(path, saved);
+  await writeFile(preload, `
+    globalThis.fetch = (_, { signal }) => new Promise((resolve, reject) => {
+      const request = setInterval(() => {}, 1000);
+      signal.addEventListener('abort', () => { clearInterval(request); reject(signal.reason); }, { once: true });
+      process.send('request-started');
+    });
+  `);
+  const runner = fork('scripts/paper-forward.mjs', ['--once', path], { execArgv: ['--import', preload], silent: true });
+  t.after(() => { if (runner.exitCode === null && runner.signalCode === null) runner.kill('SIGKILL'); });
+  const exited = once(runner, 'exit');
+  const [message] = await once(runner, 'message', { signal: t.signal });
+  assert.equal(message, 'request-started');
+  runner.kill('SIGTERM');
+  assert.deepEqual(await exited, [0, null]);
+  assert.equal(await readFile(path, 'utf8'), saved);
 });
