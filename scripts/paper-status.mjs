@@ -7,6 +7,7 @@ async function main(path) {
   if (!path) throw new Error('Укажите путь к сохранённой виртуальной сессии');
   const state = JSON.parse(await readFile(path, 'utf8'));
   if (state?.symbol !== 'ETHUSDT' || state.interval !== '5') throw new Error('Файл состояния должен содержать сессию ETHUSDT 5m');
+  if (state.config?.balance !== 50) throw new Error('Начальный баланс сессии должен быть 50 USDT');
   advanceForward(state, [], state.startedAt);
   const engine = createPaper(state.config, state.checkpoint);
   const account = engine.snapshot();
