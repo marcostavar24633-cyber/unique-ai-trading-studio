@@ -6,11 +6,23 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 async function fetchPage(url, symbol) {
  for(let attempt=1;attempt<=3;attempt++) {
-  const response=await fetch(url,{signal:AbortSignal.timeout(20000)});
-  if(!response.ok) throw Error(symbol+' Bybit HTTP '+response.status);
-  const page=await response.json();
-  if(page?.retCode!==10016 || attempt===3) return page;
-  await delay(500*attempt);
+  const response=await fetch(url,{signal:AbortSignal.timeout(20000),redirect:'error'});
+  let waitMs=500*attempt;
+  if(response.ok) {
+   const page=await response.json();
+   if(![10006,10016].includes(page?.retCode) || attempt===3) return page;
+  } else {
+   const error=Error(symbol+' Bybit HTTP '+response.status);
+   if(attempt===3 || ![429,500,502,503,504].includes(response.status)) throw error;
+   const retryAfter=response.headers.get('retry-after');
+   if(retryAfter!==null) {
+    const requestedMs=/^\d+$/.test(retryAfter) ? Number(retryAfter)*1000 : Date.parse(retryAfter)-Date.now();
+    if(Number.isNaN(requestedMs) || requestedMs>10_000) throw error;
+    waitMs=Math.max(waitMs,requestedMs);
+   }
+   await response.body?.cancel();
+  }
+  await delay(waitMs);
  }
 }
 
