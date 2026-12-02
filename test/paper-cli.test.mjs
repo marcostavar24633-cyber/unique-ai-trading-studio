@@ -171,6 +171,21 @@ test('runner restarts after REST failure and persists a protective exit exactly 
   const row = ['ETHUSDT', 'long', new Date(trade.entryTime).toISOString(), new Date(trade.exitTime).toISOString(),
     trade.entry, trade.exitPrice, trade.qty, trade.pnl, trade.reason].join(',');
   assert.equal((await csv()).stdout.split('\r\n')[1], row);
+  const status = async () => JSON.parse((await exec(process.execPath, ['scripts/paper-status.mjs', path])).stdout);
+  assert.equal((await status()).observedTradePerformance, null);
+  recovered.continuousObservation = {
+    runId: 'continued-run', gateSince: trade.entryTime, firstOpen: trade.entryTime, lastOpen: trade.exitTime,
+  };
+  await writeFile(path, JSON.stringify(recovered));
+  const observed = await status();
+  assert.equal(observed.observedTradePerformance.closedTrades, 1);
+  assert.equal(observed.observedTradePerformance.netProfit, trade.pnl);
+  recovered.continuousObservation.firstOpen = trade.exitTime;
+  await writeFile(path, JSON.stringify(recovered));
+  const crossing = await status();
+  assert.equal(crossing.observedTradePerformance.closedTrades, 0);
+  assert.equal(crossing.observedTradePerformance.expectancy, null);
+  assert.equal(crossing.realizedTradeMetrics.netProfit, trade.pnl);
   trade.reason = '=TEXT(1,"x")';
   await writeFile(path, JSON.stringify(recovered));
   assert.ok((await csv()).stdout.includes(`,"'=TEXT(1,""x"")"\r\n`));

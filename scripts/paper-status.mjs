@@ -42,21 +42,27 @@ async function main(args) {
     Number.isSafeInteger(observed.gateSince) && observed.gateSince >= state.startedAt &&
     Number.isSafeInteger(observed.firstOpen) && observed.firstOpen % barMs === 0 &&
     observed.firstOpen >= observed.gateSince && observed.firstOpen <= observed.lastOpen && observed.lastOpen === state.lastTime;
-  const observedMs = validObservation ? observed.lastOpen + barMs - observed.firstOpen : 0;
   if (journalCsv) {
     process.stdout.write(paperJournalCsv(state.symbol, journal));
     return;
   }
+  const observationEnd = validObservation ? observed.lastOpen + barMs : null;
+  const observedMs = validObservation ? observationEnd - observed.firstOpen : 0;
+  const observedTrades = validObservation ? journal.filter(trade =>
+    trade.entryTime >= observed.firstOpen && trade.exitTime < observationEnd
+  ) : null;
   console.log(JSON.stringify({
     mode: 'paper', symbol: state.symbol, strategy: state.strategy, interval: state.interval,
     startedAt: iso(state.startedAt), lastBarOpen: state.lastTime === null ? null : iso(state.lastTime),
     nextBarClose: iso(expected + barMs), closedBarsPending: backlog,
     lastProcessedBarAgeMs,
     processedDataFreshness: backlog > 0 ? 'behind' : state.lastTime === null ? 'waiting_for_first_bar' : 'up_to_date',
-    continuousObservation: validObservation ? { from: iso(observed.firstOpen), through: iso(observed.lastOpen + barMs),
+    continuousObservation: validObservation ? { from: iso(observed.firstOpen), through: iso(observationEnd),
       durationMs: observedMs, reached72Hours: observedMs >= 72 * 3_600_000 } : null,
+    observedTradePerformance: observedTrades ? { closedTrades: observedTrades.length, ...tradeMetrics(observedTrades) } : null,
     equity: account.equity, cash: account.cash, position: account.position,
     trades: account.trades, lastClosedTrade, realizedNetProfit: metrics.netProfit, fees: account.fees,
+    realizedTradeMetrics: metrics,
     maxDrawdown: account.maxDrawdown, dailyHalted: account.dailyHalted,
     weeklyHalted: account.weeklyHalted, drawdownHalted: account.halted,
     killSwitch: account.killSwitch,
