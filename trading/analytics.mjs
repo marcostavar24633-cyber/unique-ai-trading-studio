@@ -1,4 +1,4 @@
-export function rsiSeries(prices) {
+export function rsiSeries(prices, period = 14) {
   const values = Array(prices.length).fill(null);
   let gain = 0;
   let loss = 0;
@@ -6,14 +6,14 @@ export function rsiSeries(prices) {
     const change = prices[i] - prices[i - 1];
     const up = Math.max(change, 0);
     const down = Math.max(-change, 0);
-    if (i <= 14) {
-      gain += up / 14;
-      loss += down / 14;
+    if (i <= period) {
+      gain += up / period;
+      loss += down / period;
     } else {
-      gain = (gain * 13 + up) / 14;
-      loss = (loss * 13 + down) / 14;
+      gain = (gain * (period - 1) + up) / period;
+      loss = (loss * (period - 1) + down) / period;
     }
-    if (i >= 14) values[i] = loss ? 100 - 100 / (1 + gain / loss) : gain ? 100 : 50;
+    if (i >= period) values[i] = loss ? 100 - 100 / (1 + gain / loss) : gain ? 100 : 50;
   }
   return values;
 }

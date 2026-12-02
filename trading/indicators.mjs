@@ -1,4 +1,4 @@
-import { ema, rsiSeries } from './analytics.mjs';
+import { ema, rsiSeries, technical } from './analytics.mjs';
 
 function mean(values) {
   return values.reduce((sum, value) => sum + value, 0) / values.length;
@@ -110,15 +110,37 @@ function ichimokuCloud(rows) {
   };
 }
 
+function kdj9(rows) {
+  if (rows.length < 9) return null;
+  let k = 50;
+  let d = 50;
+  for (let i = 8; i < rows.length; i++) {
+    const window = rows.slice(i - 8, i + 1);
+    const low = Math.min(...window.map(row => row[3]));
+    const high = Math.max(...window.map(row => row[2]));
+    const raw = high === low ? 50 : 100 * (rows[i][4] - low) / (high - low);
+    k = (2 * k + raw) / 3;
+    d = (2 * d + k) / 3;
+  }
+  return { k, d, j: 3 * k - 2 * d };
+}
+
 export function extendedIndicators(rows, anchorTime = rows[0]?.[0]) {
   const closes = rows.map(row => row[4]);
   const bollinger20 = bollingerBands(closes);
+  const {m, signal} = technical(rows);
   return {
     ema9: ema(closes, 9).at(-1) ?? null,
     ema100: ema(closes, 100).at(-1) ?? null,
     ema200: ema(closes, 200).at(-1) ?? null,
     sma20: bollinger20?.middle ?? null,
     bollinger20,
+    macd: Number.isFinite(m) ? { line: m, signal: signal ?? null,
+      histogram: Number.isFinite(signal) ? m - signal : null } : null,
+    kdj: kdj9(rows),
+    rsi6: rsiSeries(closes, 6).at(-1) ?? null,
+    rsi12: rsiSeries(closes, 12).at(-1) ?? null,
+    rsi24: rsiSeries(closes, 24).at(-1) ?? null,
     stochRsi14: stochasticRsi(closes),
     ...volumeIndicators(rows, anchorTime),
     supertrend: supertrend10(rows),

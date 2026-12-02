@@ -117,7 +117,7 @@ export function createPaper(config = defaults, checkpoint, {approveEntry = () =>
     if (fundingEvent !== undefined) applyFunding(fundingEvent);
     lastPrice = close;
     if (signal && canEnter()) {
-      const order = signal.side === 'short' ? (allowShort ? sizeShort(cash, open, signal.risk, config) : null) : sizeLong(cash, open, signal.risk, config);
+      const order = signal.side === 'short' ? (allowShort ? sizeShort(cash, open, signal.risk, config, signal.levels) : null) : sizeLong(cash, open, signal.risk, config, signal.levels);
       // Evaluate the proposed order using opening equity, not the future candle close.
       if (order && approveEntry(Object.freeze({...order, time, equity:cash})) === true) {
         position = { ...order, entryTime: time, ...(protectiveStops ? {initialStop:order.stop} : {}) };

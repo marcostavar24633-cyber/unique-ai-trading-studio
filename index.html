@@ -1,6 +1,6 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Unique AI Trading Studio</title><style>
 *{box-sizing:border-box}body{margin:0;background:#101018;color:#eee;font:15px system-ui,sans-serif}header,main{max-width:1400px;margin:auto;padding:20px}header{position:sticky;top:0;z-index:2;background:#101018;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1px solid #302c40}h1{font-size:18px;letter-spacing:2px;margin:0}small,#status{color:#aaa4ba}main{display:grid;grid-template-columns:minmax(0,3fr) minmax(240px,1fr);gap:16px}.panel{background:#191923;border:1px solid #302c40;border-radius:16px;padding:20px;min-width:0}.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}select,button{background:#29243c;color:white;border:1px solid #51466d;border-radius:8px;padding:12px;font:inherit}button{cursor:pointer}button:focus-visible,select:focus-visible{outline:2px solid #bca5ff}h2{font-size:16px}#price{font-size:32px;font-weight:700;margin:16px 0}canvas{width:100%;height:380px;display:block}.metric{font-size:26px;color:#bca5ff}.muted{color:#aaa4ba;line-height:1.6}aside{display:grid;gap:16px;align-content:start}@media(max-width:750px){main{grid-template-columns:1fr;padding:12px}canvas{height:300px}.panel{padding:14px}}
-#scanner{grid-column:1/-1}.scan-scroll{overflow:auto}#scanner table{width:100%;border-collapse:collapse;white-space:nowrap}#scanner td,#scanner th{text-align:left;padding:10px;border-bottom:1px solid #302c40}#osc{height:150px}</style></head><body><header><h1>UNIQUE / AI TRADING</h1><button id="killSwitch" disabled>Остановить новые входы</button><span id="status" role="status">Загрузка рынка…</span></header><main><section class="panel"><div class="toolbar"><label>Актив <select id="symbol"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option></select></label><label>Период <select id="interval"><option>1m</option><option>5m</option><option selected>15m</option><option>1h</option><option>4h</option><option>1d</option></select></label><button id="refresh">Обновить</button></div><div id="price">—</div><canvas id="chart" role="img" aria-label="График японских свечей"></canvas><h2>Smart Money Concepts</h2><p id="smc" class="muted">—</p>
+#scanner{grid-column:1/-1}.scan-scroll{overflow:auto}#scanner table{width:100%;border-collapse:collapse;white-space:nowrap}#scanner td,#scanner th{text-align:left;padding:10px;border-bottom:1px solid #302c40}#osc{height:150px}#replayDialog::backdrop{background:#101018}#replayDialog .toolbar{flex-wrap:wrap}</style></head><body><header><h1>UNIQUE / AI TRADING</h1><button id="killSwitch" disabled>Остановить новые входы</button><span id="status" role="status">Загрузка рынка…</span></header><main><section class="panel"><div class="toolbar"><label>Актив <select id="symbol"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option></select></label><label>Период <select id="interval"><option>1m</option><option>5m</option><option selected>15m</option><option>1h</option><option>4h</option><option>1d</option></select></label><button id="refresh">Обновить</button></div><div id="price">—</div><p class="muted" aria-label="Легенда EMA"><span style="color:#43d6a2">EMA 20</span> · <span style="color:#65c9f3">EMA 50</span> · <span style="color:#b69cf4">EMA 100</span> · <span style="color:#f3d567">EMA 200</span></p><canvas id="chart" role="img" aria-label="График японских свечей"></canvas><h2>Smart Money Concepts</h2><p id="smc" class="muted">—</p>
 <details><summary>Равные экстремумы и заполнение FVG</summary><p class="muted">Уровень требует точного совпадения цен. Экстремум подтверждается двумя закрытыми свечами справа.</p><ul id="structureEvents"></ul></details><h2>Volume Analysis PRO</h2><p id="volumeAnalysis" class="muted">—</p><h2>RSI Divergence PRO</h2><canvas id="osc" role="img" aria-label="RSI и подтверждённые дивергенции"></canvas><p id="divStatus" class="muted"></p><p class="muted" id="source">Загрузка котировок Bybit Spot…</p></section><aside><section class="panel"><h2>Технический анализ PRO</h2><p>Тренд: <strong id="trend">—</strong></p><p>Режим рынка: <strong id="regime">—</strong></p><p>EMA 20: <span id="e20">—</span></p><p>EMA 50: <span id="e50">—</span></p><p>MACD: <span id="m">—</span></p><p>MACD Signal: <span id="signal">—</span></p><p>ATR 14: <span id="atr">—</span></p><p>ADX 14: <span id="adx">—</span></p><p>Force Index 13: <span id="force">—</span></p><p>MFI 14: <span id="mfi">—</span></p><p class="muted">Расчёт по закрытым свечам. Тренд определяется сравнением EMA, не является рекомендацией.</p></section><section class="panel"><details><summary>Дополнительные индикаторы</summary>
 <label>Начало отсчёта VWAP <input id="vwapAnchor" type="datetime-local"></label>
 <p id="vwapAnchorStatus" class="muted" role="status">Если дата не задана, расчёт начинается с первой загруженной свечи.</p>
@@ -10,7 +10,16 @@
 <label>Недельный лимит потерь (%) <input id="weeklyLoss" type="number" min="0.01" max="100" step="0.01" value="3"></label><br>
 <label>Лимит просадки (%) <input id="drawdown" type="number" min="0.01" max="100" step="0.01" value="5"></label>
 <p class="muted">Лимиты применяются и к бэктесту. Гэп может увеличить убыток. Просадка считается по закрытиям свечей с учётом исполнения.</p>
+<label>Вход <select id="paperMode"><option value="auto">По стратегии</option><option value="manual">Ручной</option></select></label>
 <button id="paperStart">Запустить на новых свечах</button> <button id="paperStop" disabled>Закрыть сессию</button>
+<div id="paperManualControls" hidden>
+<label>Стоп, USDT <input id="paperManualStop" type="number" min="0" step="any"></label>
+<label>Цель, USDT <input id="paperManualTarget" type="number" min="0" step="any"></label>
+<button id="paperManualLong" disabled>Запланировать лонг</button>
+<button id="paperManualShort" disabled>Запланировать шорт</button>
+<button id="paperManualCancel" disabled>Отменить вход</button>
+<p class="muted">Виртуальное исполнение по свечам Bybit Spot. Шорт моделируется. Цена входа берётся с открытия следующей новой свечи.</p></div>
+<button id="openReplay">Исторический повтор</button>
 <p id="paperStatus" class="muted" role="status">10 000 USDT · виртуальный счёт с восстановлением в этой вкладке</p>
 <div class="scan-scroll"><table><caption>Последние виртуальные сделки</caption><thead><tr><th>Время выхода</th><th>Причина</th><th>P/L, USDT</th></tr></thead><tbody id="paperJournal"></tbody></table></div></section><section class="panel"><h2>Мультитаймфреймовый анализ</h2><button id="mtf">Проверить 1m / 5m / 15m / 1h / 4h</button><p id="mtfResult" class="muted" role="status">Ожидание проверки</p><h2>Стакан и сделки</h2>
 <button id="flowRefresh">Запросить снимок Bybit Spot</button>
@@ -24,11 +33,36 @@
 <p id="derivativeResult" class="muted" role="status">Данные фьючерсов не загружены. Отдельно от Spot.</p>
 <button id="liquidationToggle">Включить поток ликвидаций Linear</button>
 <p id="liquidationResult" class="muted" role="status">Поток ликвидаций выключен.</p>
-<h2>AI Intelligence</h2><p class="muted">Модуль ИИ пока не подключён. Сигналы не генерируются.</p></section></aside><section class="panel" id="scanner"><h2>Market Scanner PRO</h2><h3>Корреляция и относительная сила · Spot</h3><button id="matrixRefresh">Рассчитать матрицу</button><p id="matrixStatus" role="status">Используется выбранный таймфрейм, 20 закрытых периодов.</p><div id="matrixOutput" class="scan-scroll"></div><div class="toolbar"><button id="scan">Сканировать рынок</button><label>Сортировка <select id="sort"><option value="vol">Волатильность</option><option value="trend">Сила тренда</option></select></label><span id="scanStatus" role="status">Готов к запуску</span></div><p class="muted">Bybit Spot · ATR в % цены · диапазон 20 закрытых свечей.</p><div class="scan-scroll"><table><thead><tr><th>Пара</th><th>Тренд</th><th>ATR %</th><th>Поддержка</th><th>Сопротивление</th></tr></thead><tbody id="scanRows"></tbody></table></div></section><section class="panel" style="grid-column:1/-1"><h2>История Bybit Linear</h2><p>90 дней · BTC, ETH, SOL · торговые свечи и Mark Price за 5 минут, ставки финансирования.</p><button id="historyDownload">Загрузить историю Bybit</button> <button id="historyCancel" disabled>Отмена</button><progress id="historyProgress" max="155520" value="0" style="width:100%"></progress><p id="historyStatus" role="status" aria-live="polite">Ожидание загрузки</p></section></main><script type="module">
+<h2>AI Intelligence</h2><p class="muted">Модуль ИИ пока не подключён. Сигналы не генерируются.</p></section></aside><section class="panel" id="scanner"><h2>Market Scanner PRO</h2><h3>Корреляция и относительная сила · Spot</h3><button id="matrixRefresh">Рассчитать матрицу</button><p id="matrixStatus" role="status">Используется выбранный таймфрейм, 20 закрытых периодов.</p><div id="matrixOutput" class="scan-scroll"></div><div class="toolbar"><button id="scan">Сканировать рынок</button><label>Сортировка <select id="sort"><option value="vol">Волатильность</option><option value="trend">Сила тренда</option></select></label><span id="scanStatus" role="status">Готов к запуску</span></div><p class="muted">Bybit Spot · ATR в % цены · диапазон 20 закрытых свечей.</p><div class="scan-scroll"><table><thead><tr><th>Пара</th><th>Тренд</th><th>ATR %</th><th>Поддержка</th><th>Сопротивление</th></tr></thead><tbody id="scanRows"></tbody></table></div></section><section class="panel" style="grid-column:1/-1"><h2>История Bybit Linear</h2><p>90 дней · BTC, ETH, SOL · торговые свечи и Mark Price за 5 минут, ставки финансирования.</p><button id="historyDownload">Загрузить историю Bybit</button> <button id="historyCancel" disabled>Отмена</button><progress id="historyProgress" max="155520" value="0" style="width:100%"></progress><p id="historyStatus" role="status" aria-live="polite">Ожидание загрузки</p></section></main><dialog id="replayDialog" style="width:min(920px,94vw);max-height:92dvh;background:#171620;color:#eee;border:1px solid #474052;border-radius:12px">
+<div class="toolbar"><h2>Исторический повтор</h2><form method="dialog"><button>Закрыть повтор</button></form></div>
+<p id="replaySource" class="muted"></p>
+<div id="replaySetup">
+<label>Старт показа <input id="replayStartTime" type="datetime-local"></label>
+<button id="replayBegin">Начать повтор</button>
+<button id="replayDemo">Запустить демо</button>
+</div>
+<section id="replayRun" hidden>
+<canvas id="replayChart" width="800" height="250" style="width:100%;height:auto" role="img" aria-label="График открытых исторических свечей"></canvas>
+<div class="toolbar">
+<label>Стоп, USDT <input id="replayStop" type="number" min="0" step="any"></label>
+<label>Цель, USDT <input id="replayTarget" type="number" min="0" step="any"></label>
+<button id="replayLong">Войти в лонг</button><button id="replayShort">Войти в шорт</button>
+</div>
+<div class="toolbar">
+<button id="replayStep">Следующая свеча</button>
+<button id="replayFast">Перемотать до выхода</button>
+</div>
+<p id="replayBalance"></p>
+<p id="replayIndicators" class="muted" aria-label="Индикаторы показанных свечей"></p>
+<div class="scan-scroll"><table><caption>Журнал повтора</caption><thead><tr><th>Время выхода</th><th>Причина</th><th>P/L, USDT</th></tr></thead><tbody id="replayJournal"></tbody></table></div>
+</section>
+<p id="replayStatus" role="status" aria-live="polite"></p>
+</dialog><script type="module">
 import {downloadLinearResearchHistory} from "./trading/history-download.mjs";
 import { rsi, ema, technical, strength, marketRegime, structure, volumeSummary, divergences } from "./trading/analytics.mjs";
 import { setupTrade, strategies, warmup } from "./trading/strategies.mjs";
 import { evaluate, walkForward, advance } from "./trading/backtest.mjs";
+import { createManualReplay } from "./trading/manual-replay.mjs";
 import { createPaper, defaults } from "./trading/paper.mjs";
 import { structureEvents } from "./trading/structure-events.mjs";
 import { getOrderFlow, summarizeBook } from "./trading/order-flow.mjs";
@@ -47,7 +81,18 @@ const intervalCodes={'1m':'1','5m':'5','15m':'15','1h':'60','4h':'240','1d':'D'}
 const intervalMs=value=>value==='D'?86400000:Number(value)*60000;
 const closed=(rows,code,cutoff)=>closedAt(rows,intervalMs(code),cutoff);
 const closedCandles=()=>closedSnapshot;
-function draw(){const c=$('chart'),w=c.clientWidth,h=c.clientHeight,d=devicePixelRatio||1;c.width=w*d;c.height=h*d;const x=c.getContext('2d');x.scale(d,d);if(!candles.length)return;const lo=Math.min(...candles.map(a=>a[3])),hi=Math.max(...candles.map(a=>a[2])),range=hi-lo||1,pad=65,step=(w-pad-8)/candles.length,y=v=>12+(hi-v)/range*(h-40);x.font='11px system-ui';for(let i=0;i<=5;i++){let v=lo+range*i/5,yy=y(v);x.strokeStyle='#302c40';x.beginPath();x.moveTo(0,yy);x.lineTo(w-pad,yy);x.stroke();x.fillStyle='#aaa4ba';x.fillText(v.toFixed(2),w-pad+4,yy+4)}candles.forEach((a,i)=>{const xx=4+(i+.5)*step;x.strokeStyle=x.fillStyle=a[4]>=a[1]?'#43d6a2':'#f07185';x.beginPath();x.moveTo(xx,y(a[2]));x.lineTo(xx,y(a[3]));x.stroke();x.fillRect(xx-step*.32,Math.min(y(a[1]),y(a[4])),Math.max(1,step*.64),Math.max(1,Math.abs(y(a[1])-y(a[4]))))});}
+function draw(){const c=$('chart'),w=c.clientWidth,h=c.clientHeight,d=devicePixelRatio||1;c.width=w*d;c.height=h*d;const x=c.getContext('2d');x.scale(d,d);if(!candles.length)return;const lo=Math.min(...candles.map(a=>a[3])),hi=Math.max(...candles.map(a=>a[2])),range=hi-lo||1,pad=65,step=(w-pad-8)/candles.length,y=v=>12+(hi-v)/range*(h-40);x.font='11px system-ui';for(let i=0;i<=5;i++){let v=lo+range*i/5,yy=y(v);x.strokeStyle='#302c40';x.beginPath();x.moveTo(0,yy);x.lineTo(w-pad,yy);x.stroke();x.fillStyle='#aaa4ba';x.fillText(Number(v.toPrecision(6)).toString(),w-pad+4,yy+4)}candles.forEach((a,i)=>{const xx=4+(i+.5)*step;x.strokeStyle=x.fillStyle=a[4]>=a[1]?'#43d6a2':'#f07185';x.beginPath();x.moveTo(xx,y(a[2]));x.lineTo(xx,y(a[3]));x.stroke();x.fillRect(xx-step*.32,Math.min(y(a[1]),y(a[4])),Math.max(1,step*.64),Math.max(1,Math.abs(y(a[1])-y(a[4]))))});
+  const closes=closedCandles().map(row=>row[4]);
+  for(const [period,color] of [[20,'#43d6a2'],[50,'#65c9f3'],[100,'#b69cf4'],[200,'#f3d567']]){
+    x.strokeStyle=color;
+    x.beginPath();
+    ema(closes,period).forEach((value,i)=>{
+      const px=4+(i+period-.5)*step;
+      if(i===0)x.moveTo(px,y(value));else x.lineTo(px,y(value));
+    });
+    x.stroke();
+  }
+}
 function showTechnical(rows){showExtended(rows);showStructureEvents(rows);$("smc").style.whiteSpace="pre-line";$("smc").textContent=rows.length>=5?structure(rows):"Недостаточно данных";$("volumeAnalysis").textContent=volumeSummary(rows);$("regime").textContent=marketRegime(rows);const extra=strength(rows);for(const k of ["adx","force","mfi"])$(k).textContent=Number.isFinite(extra[k])?extra[k].toLocaleString("ru-RU",{maximumFractionDigits:2}):"—";const t=technical(rows);for(const k of ['e20','e50','m','signal','atr'])$(k).textContent=Number.isFinite(t[k])?t[k].toLocaleString('ru-RU',{maximumFractionDigits:4}):'—';$('trend').textContent=t.trend}
 
 function showStructureEvents(rows) {
@@ -86,7 +131,10 @@ function showExtended(rows) {
     ['EMA 9 / 100 / 200', triplet(data.ema9, data.ema100, data.ema200)],
     ['SMA 20', number(data.sma20)],
     ['Bollinger 20 · нижняя / средняя / верхняя', triplet(bands?.lower, bands?.middle, bands?.upper)],
-    ['Stochastic RSI 14 · %K / %D', triplet(data.stochRsi14?.k, data.stochRsi14?.d)],
+    ['MACD 12/26/9 · DIF / DEA / гистограмма', triplet(data.macd?.line, data.macd?.signal, data.macd?.histogram)],
+    ['KDJ 9/3/3 · K / D / J', triplet(data.kdj?.k, data.kdj?.d, data.kdj?.j)],
+    ['RSI · 6 / 12 / 24', triplet(data.rsi6, data.rsi12, data.rsi24)],
+    ['Stoch RSI 14/14/3/3 · %K / %D', triplet(data.stochRsi14?.k, data.stochRsi14?.d)],
     ['Anchored VWAP', number(data.anchoredVwap)],
     ['OBV с начала загруженной истории', number(data.obv)],
     ['Supertrend', data.supertrend ? number(data.supertrend.value) + ' · ' +
@@ -188,6 +236,122 @@ $('backtest').onclick = () => {
   }
 };
 
+let replay;
+let replayHistory;
+function renderReplay(note=''){
+  const {rows,state,journal,ended,canEnter,pending}=replay.view();
+  const canvas=$('replayChart'),ctx=canvas.getContext('2d');
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  const low=Math.min(...rows.map(row=>row[3])), high=Math.max(...rows.map(row=>row[2]));
+  const y=price=>12+(high-price)/(high-low||1)*(canvas.height-24);
+  const step=(canvas.width-72)/rows.length;
+  rows.forEach(([,open,max,min,close],index)=>{
+    const x=(index+.5)*step;
+    ctx.fillStyle=ctx.strokeStyle=close>=open?'#43d6a2':'#f07185';
+    ctx.beginPath();ctx.moveTo(x,y(max));ctx.lineTo(x,y(min));ctx.stroke();
+    ctx.fillRect(x-step*.3,Math.min(y(open),y(close)),Math.max(1,step*.6),Math.max(1,Math.abs(y(open)-y(close))));
+  });
+  const closes=rows.map(row=>row[4]);
+  for(const [length,color] of [[20,'#43d6a2'],[50,'#65c9f3'],[100,'#b69cf4'],[200,'#f3d567']]){
+    ctx.strokeStyle=color;
+    ctx.beginPath();
+    ema(closes,length).forEach((value,i)=>{
+      const x=(i+length-.5)*step;
+      if(i===0)ctx.moveTo(x,y(value));else ctx.lineTo(x,y(value));
+    });
+    ctx.stroke();
+  }
+  const indicators=extendedIndicators(rows);
+  const number=value=>Number.isFinite(value)?Number(value.toPrecision(6)):'—';
+  const values=(...data)=>data.map(number).join(' / ');
+  $('replayIndicators').textContent=[
+    'MACD '+values(indicators.macd?.line,indicators.macd?.signal,indicators.macd?.histogram),
+    'KDJ '+values(indicators.kdj?.k,indicators.kdj?.d,indicators.kdj?.j),
+    'Stoch RSI '+values(indicators.stochRsi14?.k,indicators.stochRsi14?.d),
+    'RSI 6/12/24 '+values(indicators.rsi6,indicators.rsi12,indicators.rsi24)
+  ].join(' · ');
+  const price=rows.at(-1)[4];
+  ctx.fillStyle='#eee';ctx.font='13px system-ui';ctx.fillText(String(Number(price.toPrecision(7))),canvas.width-68,y(price));
+  $('replayLong').disabled=$('replayShort').disabled=!canEnter;
+  $('replayStep').disabled=ended;
+  $('replayFast').disabled=ended||(!pending&&!state.position);
+  $('replayBalance').textContent=`${new Date(rows.at(-1)[0]).toLocaleString('ru-RU')} · закрытие ${price} · средства ${money(state.equity)} USDT · `+
+    (state.position?`${(state.position.side??'long').toUpperCase()} от ${Number(state.position.entry.toPrecision(7))}`:
+      pending?'Вход запланирован':'Позиции нет');
+  $('replayStatus').textContent=note;
+  $('replayJournal').replaceChildren();
+  for(const item of journal.slice(-10).reverse()){
+    const row=$('replayJournal').insertRow();
+    for(const value of [new Date(item.exitTime).toLocaleString('ru-RU'),item.reason,money(item.pnl)]){
+      row.insertCell().textContent=value;
+    }
+  }
+}
+
+function startReplay(rows,duration,time,note){
+  replay=createManualReplay(rows,duration,time,config());
+  $('replaySetup').hidden=true;
+  $('replayRun').hidden=false;
+  renderReplay(note);
+}
+
+$('openReplay').onclick=()=>{
+  replay=null;
+  replayHistory=historyCache?.key===historyKey()?historyCache.rows:null;
+  $('replaySetup').hidden=false;
+  $('replayRun').hidden=true;
+  $('replayBegin').disabled=!replayHistory;
+  $('replayStop').value=$('replayTarget').value='';
+  $('replaySource').textContent=replayHistory
+    ? `${$('symbol').value} · ${$('interval').value} · ${new Date(replayHistory[0][0]).toLocaleString('ru-RU')} — ${new Date(replayHistory.at(-1)[0]).toLocaleString('ru-RU')}`
+    : 'Для своего периода загрузите историю в разделе бэктеста. Демо доступно сразу.';
+  $('replayStatus').textContent='';
+  $('replayDialog').showModal();
+};
+
+$('replayBegin').onclick=()=>{
+  try{
+    const duration=intervalMs(intervalCodes[$('interval').value]);
+    const start=new Date($('replayStartTime').value).getTime();
+    const first=replayHistory.find(([time])=>time+duration>start)?.[0];
+    const visible=replayHistory.findIndex(([time])=>time===first)-1;
+    if(!Number.isFinite(start)||visible<0)throw Error('Выберите дату внутри загруженной истории.');
+    startReplay(replayHistory,duration,replayHistory[visible][0],'Будущие свечи скрыты.');
+  }catch(error){$('replayStatus').textContent=error.message;}
+};
+
+$('replayDemo').onclick=()=>{
+  try{
+    const duration=60000,start=Date.UTC(2026,0,1);
+    const rows=Array.from({length:64},(_,i)=>[start+i*duration,100,101,99,100,100]);
+    rows[61]=[start+61*duration,100,103,99,102,100];
+    $('replaySource').textContent='Демо · вымышленные свечи · 1 минута';
+    $('replayStop').value='98';
+    $('replayTarget').value='102';
+    startReplay(rows,duration,rows[59][0],'Нажмите «Войти в лонг», затем «Перемотать до выхода». Для шорта поменяйте стоп и цель местами.');
+  }catch(error){$('replayStatus').textContent=error.message;}
+};
+
+for(const [id,side] of [['replayLong','long'],['replayShort','short']]){
+  $(id).onclick=()=>{
+    try{
+      replay.queue(side,Number($('replayStop').value),Number($('replayTarget').value));
+      renderReplay('Вход запланирован на открытии следующей свечи.');
+    }catch(error){$('replayStatus').textContent=error.message;}
+  };
+}
+for(const [id,action] of [['replayStep','step'],['replayFast','runToExit']]){
+  $(id).onclick=()=>{
+    const result=replay[action]();
+    renderReplay({
+      exit:'Позиция закрыта. Перемотка остановлена на свече выхода.',
+      rejected:'Вход отменён: цена открытия или лимиты не позволяют исполнить сценарий.',
+      end:'История закончилась. Открытая позиция показана по последней цене.',
+      step:'Открыта следующая закрытая свеча.'
+    }[result]);
+  };
+}
+
 let paper = null;
 const paperStorageKey = 'trading.paper.v1';
 
@@ -206,15 +370,21 @@ function restorePaper() {
     const raw = sessionStorage.getItem(paperStorageKey);
     if (!raw) return;
     const { checkpoint, ...session } = JSON.parse(raw);
-    const { symbol, period, strategy, last, firstEntry, active, settings } = session;
+    const { symbol, period, strategy, last, firstEntry, active, settings, mode = 'auto', pending } = session;
     if (!pairs.includes(symbol) || !Object.hasOwn(intervalCodes, period) ||
-      !Object.hasOwn(strategies, strategy) || typeof active !== 'boolean' ||
+      !Object.hasOwn(strategies, strategy) || !['auto','manual'].includes(mode) ||
+      (pending != null && (!active || mode !== 'manual' ||
+        !['long','short'].includes(pending.side) || !Number.isSafeInteger(pending.time) ||
+        pending.time <= last || pending.time < firstEntry ||
+        ![pending.stop,pending.target].every(value=>Number.isFinite(value)&&value>0) ||
+        (pending.side==='long' ? pending.stop>=pending.target : pending.stop<=pending.target))) || typeof active !== 'boolean' ||
       !Number.isSafeInteger(last) || !Number.isSafeInteger(firstEntry) ||
       !checkpoint || checkpoint.lastTime > last || (!active && checkpoint.position) || !settings) {
       throw Error('Повреждено сохранение');
     }
-    const engine = createPaper(settings, checkpoint);
-    paper = { ...session, engine };
+    const engine = createPaper(settings, checkpoint, {allowShort:mode==='manual',futuresMargin:mode==='manual'});
+    paper = { ...session, mode, engine };
+    $('paperMode').value = mode;
     if (active) {
       $('symbol').value = symbol;
       $('interval').value = period;
@@ -231,10 +401,17 @@ function renderPaper(note = '') {
   const { engine, symbol, period, strategy } = paper;
   const state = engine.snapshot();
   $('killSwitch').disabled = !paper.active || state.killSwitch;
+  const manual = paper.mode === 'manual';
+  $('paperMode').disabled = paper.active;
+  $('paperManualControls').hidden = !manual;
+  $('paperManualLong').disabled = $('paperManualShort').disabled =
+    !paper.active || !manual || !!paper.pending || !engine.canEnter();
+  $('paperManualCancel').disabled = !paper.active || !paper.pending;
   const status = [
-    `${symbol} · ${period} · ${strategies[strategy]}`,
+    `${symbol} · ${period} · ${manual?'Ручной вход':strategies[strategy]}`,
+    paper.pending ? `Ожидает ${paper.pending.side.toUpperCase()} · стоп ${paper.pending.stop} · цель ${paper.pending.target}` : '',
     `Средства ${money(state.equity)} USDT · свободно ${money(state.cash)} USDT · просадка ${rate(state.maxDrawdown)}`,
-    state.position ? `Открыта LONG · вход ${state.position.entry.toPrecision(7)} · стоп ${state.position.stop.toPrecision(7)} · цель ${state.position.target.toPrecision(7)}` : 'Открытой позиции нет',
+    state.position ? `Открыта ${(state.position.side??'long').toUpperCase()} · вход ${state.position.entry.toPrecision(7)} · стоп ${state.position.stop.toPrecision(7)} · цель ${state.position.target.toPrecision(7)}` : 'Открытой позиции нет',
     state.killSwitch ? 'Аварийная остановка. Новые входы отключены до конца сессии.' : '',
     state.dailyHalted ? 'Достигнут дневной лимит потерь UTC.' : '',
     state.weeklyHalted ? 'Достигнут недельный лимит потерь UTC.' : '',
@@ -263,6 +440,11 @@ function updatePaper(symbol, period) {
     validateHistory(rows);
     const index = rows.findIndex(row => row[0] > paper.last);
     const duration = intervalMs(intervalCodes[period]);
+    let manualNote='';
+    if(paper.pending&&Date.now()>=paper.pending.time+2*duration){
+      paper.pending=null;
+      manualNote=savePaper()||'Запланированный вход истёк: свеча не получена вовремя.';
+    }
     if (index >= 0) {
       let previous = paper.last;
       for (let i = index; i < rows.length; i++) {
@@ -273,11 +455,27 @@ function updatePaper(symbol, period) {
         previous = rows[i][0];
       }
       for (let i = index; i < rows.length; i++) {
-        if (rows[i][0] >= paper.firstEntry) advance(paper.engine, rows, i, paper.strategy, {allowEntry: liveEntryAllowed(rows[i][0])});
-        paper.last = rows[i][0];
+        const row=rows[i];
+        if(row[0]>=paper.firstEntry){
+          if(paper.mode==='manual'){
+            const order=paper.pending?.time===row[0]?paper.pending:null;
+            const trades=order?paper.engine.snapshot().trades:0;
+            paper.engine.step(row,order?{side:order.side,risk:Math.abs(row[1]-order.stop),levels:order}:null);
+            if(order){
+              paper.pending=null;
+              const result=paper.engine.snapshot();
+              manualNote=result.position||result.trades>trades
+                ?'Ручной вход исполнен по модели.'
+                :'Вход отменён: цена открытия или лимиты не позволяют исполнить сценарий.';
+            }
+          }else{
+            advance(paper.engine, rows, i, paper.strategy, {allowEntry: liveEntryAllowed(row[0])});
+          }
+        }
+        paper.last = row[0];
       }
     }
-    renderPaper((index >= 0 && savePaper()) || (liveEntryAllowed(Date.now()) ? 'Ожидаем следующую закрытую свечу.' : 'NO TRADE · Новые входы заблокированы; защитные выходы по проверенным свечам действуют.'));
+    renderPaper((index >= 0 && savePaper()) || manualNote || (paper.mode==='manual'||liveEntryAllowed(Date.now()) ? 'Ожидаем следующую закрытую свечу.' : 'NO TRADE · Новые входы заблокированы; защитные выходы по проверенным свечам действуют.'));
   } catch (error) {
     renderPaper(error.message);
   }
@@ -294,8 +492,10 @@ $('paperStart').onclick = () => {
       throw Error('Нужны свежие закрытые свечи для запуска.');
     }
     const settings = config();
-    const engine = createPaper(settings);
-    paper = { engine, settings, symbol, period, strategy: $('strategyType').value, last,
+    const mode=$('paperMode').value;
+    if(mode==='manual'&&duration>900000)throw Error('Для ручной сессии выберите 1, 5 или 15 минут.');
+    const engine = createPaper(settings,undefined,{allowShort:mode==='manual',futuresMargin:mode==='manual'});
+    paper = { engine, settings, symbol, period, mode, strategy: $('strategyType').value, last,
       firstEntry: Math.ceil(Date.now() / duration) * duration, active: true };
     $('paperStart').disabled = true;
     $('paperStop').disabled = false;
@@ -305,8 +505,36 @@ $('paperStart').onclick = () => {
   }
 };
 
+$('paperMode').onchange=()=>{
+  $('paperManualControls').hidden=$('paperMode').value!=='manual';
+};
+function queueManual(side){
+  if(!paper?.active||paper.mode!=='manual'||paper.pending||!paper.engine.canEnter())return;
+  try{
+    if(paper.symbol!==$('symbol').value||paper.period!==$('interval').value)throw Error('Выберите пару и период этой сессии.');
+    const duration=intervalMs(intervalCodes[paper.period]),now=Date.now();
+    const rows=validateSnapshot(closedCandles(),duration,now);
+    const stop=Number($('paperManualStop').value),target=Number($('paperManualTarget').value);
+    const reference=rows.at(-1)[4];
+    if(![stop,target].every(level=>Number.isFinite(level)&&level>0)||
+       !(side==='long'?stop<reference&&reference<target:target<reference&&reference<stop)){
+      throw Error('Стоп и цель должны быть по разные стороны последней закрытой цены.');
+    }
+    paper.pending={side,stop,target,time:Math.floor(now/duration)*duration+duration};
+    renderPaper(savePaper()||'Вход запланирован. Оставьте вкладку открытой.');
+  }catch(error){renderPaper(error.message);}
+}
+$('paperManualLong').onclick=()=>queueManual('long');
+$('paperManualShort').onclick=()=>queueManual('short');
+$('paperManualCancel').onclick=()=>{
+  if(!paper?.pending)return;
+  paper.pending=null;
+  renderPaper(savePaper()||'Вход отменён.');
+};
+
 $('killSwitch').onclick = () => {
   if (!paper?.active) return;
+  paper.pending=null;
   paper.engine.setKillSwitch(true);
   renderPaper(savePaper() || 'Защитные выходы открытой позиции действуют.');
 };
@@ -314,6 +542,7 @@ $('killSwitch').onclick = () => {
 $('paperStop').onclick = () => {
   paper.engine.finish();
   paper.active = false;
+  paper.pending=null;
   $('paperStart').disabled = false;
   $('paperStop').disabled = true;
   renderPaper(savePaper() || 'Сессия закрыта по последней обработанной цене.');
