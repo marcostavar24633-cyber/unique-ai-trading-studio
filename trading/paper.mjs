@@ -1,3 +1,4 @@
+import { protectiveStop } from './protective-stop.mjs';
 import { isolatedMargin } from './margin.mjs';
 import { fundingCashflow } from './funding.mjs';
 import { sizeLong, sizeShort, validateConfig } from './risk.mjs';
@@ -20,7 +21,7 @@ function validLimits(limits) {
 function validPosition(position, lastTime) {
   return ['entry', 'stop', 'target', 'qty', 'cost'].every(key =>
     Number.isFinite(position?.[key]) && position[key] > 0) &&
-    (position.side === 'short' ? position.stop > position.entry && position.target < position.entry : (position.side === undefined || position.side === 'long') && position.stop < position.entry && position.target > position.entry) &&
+    (position.side === 'short' ? (position.initialStop ?? position.stop) > position.entry && position.target < position.entry && position.stop <= (position.initialStop ?? position.stop) && position.stop > position.target : (position.side === undefined || position.side === 'long') && (position.initialStop ?? position.stop) < position.entry && position.target > position.entry && position.stop >= (position.initialStop ?? position.stop) && position.stop < position.target) &&
     (!('funding' in position) || Number.isFinite(position.funding)) &&
     (!('lastFundingTime' in position) || (Number.isSafeInteger(position.lastFundingTime) && position.lastFundingTime > position.entryTime && position.lastFundingTime <= lastTime)) &&
     Number.isSafeInteger(position.entryTime) && position.entryTime >= 0 && position.entryTime <= lastTime;
@@ -41,7 +42,8 @@ function validateCheckpoint(state) {
   }
 }
 
-export function createPaper(config = defaults, checkpoint, {approveEntry = () => true, allowShort = false, futuresMargin = false, maintenanceRate = .005} = {}) {
+export function createPaper(config = defaults, checkpoint, {approveEntry = () => true, allowShort = false, futuresMargin = false, maintenanceRate = .005, protectiveStops = false} = {}) {
+  if (typeof protectiveStops !== 'boolean') throw new TypeError('Invalid protective stop policy');
   if (typeof approveEntry !== 'function') throw new TypeError('Invalid entry approval policy');
   config = { dailyLoss: defaults.dailyLoss, weeklyLoss: defaults.weeklyLoss, ...config };
   validateConfig(config);
@@ -115,7 +117,7 @@ export function createPaper(config = defaults, checkpoint, {approveEntry = () =>
       const order = signal.side === 'short' ? (allowShort ? sizeShort(cash, open, signal.risk, config) : null) : sizeLong(cash, open, signal.risk, config);
       // Evaluate the proposed order using opening equity, not the future candle close.
       if (order && approveEntry(Object.freeze({...order, time, equity:cash})) === true) {
-        position = { ...order, entryTime: time };
+        position = { ...order, entryTime: time, ...(protectiveStops ? {initialStop:order.stop} : {}) };
         cash = Math.max(0, cash - order.cost);
         fees += order.qty * order.entry * fee;
       }
@@ -134,6 +136,10 @@ export function createPaper(config = defaults, checkpoint, {approveEntry = () =>
       else if (m && m.liquidationPrice > 0 && low <= m.liquidationPrice && m.liquidationPrice >= position.stop) exit(time, m.liquidationPrice, 'Ликвидация');
       else if (low <= position.stop) exit(time, position.stop, 'Стоп');
       else if (high >= position.target) exit(time, position.target, 'Цель');
+    }
+    if (position && protectiveStops) {
+      position.initialStop ??= position.stop;
+      position.stop = protectiveStop(position, close, {fee, slippage});
     }
     mark();
   }
