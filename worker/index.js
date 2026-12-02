@@ -22,10 +22,10 @@ if(!/^\d+$/.test(rawLimit)||limit<1||limit>1000||(end!==null&&(!/^\d{13}$/.test(
 const upstream=new URL("https://api.bybit.com/v5/market/kline");
 upstream.search=new URLSearchParams({category:"spot",symbol,interval,limit:String(limit)});if(end!==null)upstream.searchParams.set("end",end);
 try{
-const res=await fetch(upstream,{signal:AbortSignal.timeout(10000),cf:{cacheEverything:true,cacheTtl:15}});
+const res=await fetch(upstream,{signal:AbortSignal.timeout(10000),redirect:"error",cf:{cacheEverything:true,cacheTtl:15}});
 if(!res.ok)return json({error:"Bybit unavailable",upstreamStatus:res.status},502);
 const data=await res.json();
-if(data.retCode!==0||!Array.isArray(data.result?.list))return json({error:"Bybit returned invalid data"},502);
+if(data?.retCode!==0||data.result?.symbol!==symbol||data.result?.category!=="spot"||!Array.isArray(data.result.list))return json({error:"Bybit returned invalid data"},502);
 return json(data);
 }catch{return json({error:"Market data unavailable"},502);}
 }};

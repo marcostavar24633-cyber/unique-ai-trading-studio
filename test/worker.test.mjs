@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import worker from '../worker/index.js';
 
 test('kline proxy defaults only an omitted limit and rejects malformed limits locally', async t => {
-  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ retCode: 0, result: { list: [] } }));
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    retCode: 0, result: { symbol: 'ETHUSDT', category: 'spot', list: [] },
+  }));
   const base = 'https://worker.example/api/klines?symbol=ETHUSDT&interval=5';
   for (const limit of ['', '0', 'NaN', '1e2', '1.5', '1001']) {
     const response = await worker.fetch(new Request(base + '&limit=' + limit), {});
@@ -14,6 +16,25 @@ test('kline proxy defaults only an omitted limit and rejects malformed limits lo
     assert.equal((await worker.fetch(new Request(base + suffix), {})).status, 200);
   }
   assert.deepEqual(fetch.mock.calls.map(call => call.arguments[0].searchParams.get('limit')), ['100', '1000']);
+});
+
+test('kline proxy rejects responses for a different market', async t => {
+  const cases = [
+    { symbol: 'BTCUSDT', category: 'spot' },
+    { symbol: 'ETHUSDT', category: 'linear' },
+  ];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url.origin, 'https://api.bybit.com');
+    assert.equal(options.redirect, 'error');
+    return Response.json({ retCode: 0, result: { ...cases.shift(), list: [] } });
+  });
+  const request = new Request('https://worker.example/api/klines?symbol=ETHUSDT&interval=5');
+  for (let i = 0; i < 2; i++) {
+    const response = await worker.fetch(request, {});
+    assert.equal(response.status, 502);
+    assert.deepEqual(await response.json(), { error: 'Bybit returned invalid data' });
+  }
+  assert.equal(cases.length, 0);
 });
 
 test('scheduled scanner rejects duplicated candles and excludes the open bar', async t => {
