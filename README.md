@@ -195,6 +195,23 @@ node --check worker/index.js
 [Статус](DEVELOPMENT_STATUS.md) · [Стратегии](STRATEGIES.md) ·
 [Риск](RISK_MANAGEMENT.md) · [Бэктест](BACKTEST_REPORT.md) · [Изменения](CHANGELOG.md)
 
+## Чтение позиций Bybit Demo
+
+Локальный терминал читает открытые позиции USDT Linear через отдельный
+сервер Bybit Demo. Создайте ключ в аккаунте Demo с правом чтения и задайте
+`BYBIT_DEMO_API_KEY` и `BYBIT_DEMO_API_SECRET` в окружении локального процесса.
+Ключи остаются на сервере. Запустите Node.js 24:
+
+```sh
+node --use-env-proxy scripts/demo-terminal.mjs
+```
+
+Откройте `http://127.0.0.1:3019/` и нажмите «Позиции Bybit Demo».
+Терминал покажет сторону, объём и цену входа выбранной позиции. Если порт
+занят, задайте другой через `TRADING_DEMO_PORT`. Сервер слушает только
+`127.0.0.1` и обращается только к эндпоинту чтения позиций Demo.
+[Документация Bybit Demo](https://bybit-exchange.github.io/docs/v5/demo)
+
 ## Длительная виртуальная сессия
 
 Для запуска на Linux нужны Node.js 24 и утилита flock из util-linux. Процесс
