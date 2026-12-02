@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ema, rsi, technical, divergences } from '../trading/analytics.mjs';
+import { ema, rsi, technical, divergences, volumeSummary } from '../trading/analytics.mjs';
 
 test('EMA seed, RSI bounds and ATR on a rising series', () => {
   assert.deepEqual(ema([1, 2, 3, 4], 3), [2, 3]);
@@ -18,4 +18,13 @@ test('appending candles cannot change previously confirmed divergences', () => {
   });
   assert.deepEqual(divergences(rows.slice(0, 100)).signals,
     divergences(rows).signals.filter(signal => signal.confirmed < 100));
+});
+
+test('rolling VWAP and relative volume become available on their own window boundaries', () => {
+  const rows = Array.from({ length: 20 }, (_, i) => [i, 10, 11, 9, 10, 2]);
+  const latest = [20, 20, 21, 19, 20, 4];
+  assert.equal(volumeSummary(rows.slice(0, 19)), 'Недостаточно данных');
+  assert.equal(volumeSummary(rows), 'Скользящий VWAP 20: 10.00000 · относительный объём: —');
+  assert.equal(volumeSummary([...rows, latest]), 'Скользящий VWAP 20: 10.95238 · относительный объём: 2.00x');
+  assert.equal(volumeSummary(rows.map(row => [...row.slice(0, 5), 0])), 'Скользящий VWAP 20: — · относительный объём: —');
 });
