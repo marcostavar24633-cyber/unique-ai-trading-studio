@@ -115,3 +115,18 @@ test('mutating evaluator inputs cannot contaminate later candidates or source hi
   assert.ok(seen.every(x=>x.first>=0));
   assert.equal(seen.length,8);
 });
+
+test('warm-up rows precede each scored window and remain isolated between evaluations',()=>{
+  const calls=[];
+  const result=optimizeWalkForward(rows,{candidates:[{period:5}],baselineParameters:{period:2},trainBars:60,
+    validationBars:20,stepBars:100,holdoutBars:20,warmupBars:10,
+    evaluate(sample,p,{phase,warmup}){
+      calls.push([phase,p.period,warmup[0].value,warmup.at(-1).time,sample[0].time,sample.at(-1).time]);
+      warmup[0].value=-1;
+      return {returnFraction:0.1,maxDrawdown:0,closedTrades:5};
+    }});
+  assert.deepEqual(calls,[['train',5,0,9,10,69],['validation',5,60,69,70,89],
+    ['holdout',5,150,159,160,179],['holdout',2,150,159,160,179]]);
+  assert.equal(result.settings.warmupBars,10);
+  assert.equal(rows[150].value,150);
+});

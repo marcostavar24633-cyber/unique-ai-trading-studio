@@ -1,11 +1,12 @@
-// The evaluator sees only the slice for the current phase.
-export function optimizeWalkForward(rows,{candidates,evaluate,trainBars=100,validationBars=30,stepBars=30,maxWindows=10,minTrades=5,drawdownPenalty=1,holdoutBars=0,baselineParameters}={}){
+// The evaluator receives the scored slice and, when requested, earlier rows for indicator warm-up.
+export function optimizeWalkForward(rows,{candidates,evaluate,trainBars=100,validationBars=30,stepBars=30,maxWindows=10,minTrades=5,drawdownPenalty=1,holdoutBars=0,warmupBars=0,baselineParameters}={}){
   if(!Array.isArray(rows)||rows.length>10000||!Array.isArray(candidates)||!candidates.length||candidates.length>100||
     typeof evaluate!=='function'||!Number.isSafeInteger(trainBars)||trainBars<20||
     !Number.isSafeInteger(validationBars)||validationBars<10||
     !Number.isSafeInteger(stepBars)||stepBars<1||
     !Number.isSafeInteger(maxWindows)||maxWindows<1||maxWindows>30||
     !Number.isSafeInteger(holdoutBars)||holdoutBars<0||(holdoutBars>0&&holdoutBars<10)||
+    !Number.isSafeInteger(warmupBars)||warmupBars<0||warmupBars>rows.length||
     (baselineParameters!==undefined&&(!holdoutBars||!baselineParameters||typeof baselineParameters!=='object'||Array.isArray(baselineParameters)))||
     !Number.isSafeInteger(minTrades)||minTrades<1||
     !Number.isFinite(drawdownPenalty)||drawdownPenalty<0||drawdownPenalty>10)
@@ -20,19 +21,23 @@ export function optimizeWalkForward(rows,{candidates,evaluate,trainBars=100,vali
   }
   const windows=[];
   const developmentEnd=rows.length-holdoutBars;
-  for(let split=trainBars;split+validationBars<=developmentEnd;split+=stepBars){
-    windows.push({train:rows.slice(split-trainBars,split),validation:rows.slice(split,split+validationBars),splitIndex:split});
+  for(let split=warmupBars+trainBars;split+validationBars<=developmentEnd;split+=stepBars){
+    windows.push({splitIndex:split,trainStart:split-trainBars,trainEnd:split,validationEnd:split+validationBars});
     if(windows.length>maxWindows)throw new RangeError('Optimization exceeds window budget');
   }
   if(!windows.length)throw new RangeError('Insufficient optimization history');
+  function evaluateSlice(start,end,parameters,context){
+    if(warmupBars)context.warmup=structuredClone(rows.slice(start-warmupBars,start));
+    return evaluate(structuredClone(rows.slice(start,end)),structuredClone(parameters),context);
+  }
   const validMetrics=value=>value&&Number.isFinite(value.returnFraction)&&value.returnFraction>=-1&&value.returnFraction<=100&&
     Number.isFinite(value.maxDrawdown)&&value.maxDrawdown>=0&&value.maxDrawdown<=1&&Number.isSafeInteger(value.closedTrades)&&value.closedTrades>=0;
   const results=candidates.map((parameters,index)=>{
     const observations=windows.map((window,i)=>{
       let train,validation;
       try{
-        train=evaluate(structuredClone(window.train),structuredClone(parameters),{phase:'train',window:i});
-        validation=evaluate(structuredClone(window.validation),structuredClone(parameters),{phase:'validation',window:i});
+        train=evaluateSlice(window.trainStart,window.trainEnd,parameters,{phase:'train',window:i});
+        validation=evaluateSlice(window.trainEnd,window.validationEnd,parameters,{phase:'validation',window:i});
       }catch{return {window:i,valid:false,reason:'EVALUATION_ERROR'};}
       if(!validMetrics(train)||!validMetrics(validation))return {window:i,valid:false,reason:'INVALID_METRICS'};
       return {window:i,valid:true,trainReturn:train.returnFraction,validationReturn:validation.returnFraction,
@@ -52,10 +57,9 @@ export function optimizeWalkForward(rows,{candidates,evaluate,trainBars=100,vali
   const winner=results.find(r=>r.eligible);
   let holdout=null;
   if(holdoutBars>0){
-    const sample=rows.slice(developmentEnd);
     const evaluateHoldout=parameters=>{
       try{
-        const metrics=evaluate(structuredClone(sample),structuredClone(parameters),{phase:'holdout'});
+        const metrics=evaluateSlice(developmentEnd,rows.length,parameters,{phase:'holdout'});
         if(!validMetrics(metrics))return {valid:false,reason:'INVALID_METRICS'};
         const {returnFraction,maxDrawdown,closedTrades}=metrics;
         return {valid:true,returnFraction,maxDrawdown,closedTrades};
@@ -82,7 +86,7 @@ export function optimizeWalkForward(rows,{candidates,evaluate,trainBars=100,vali
       holdout.assessment={meetsCriteria:reasons.length===0,minTrades,reasons};
     }
   }
-  return {mode:'walk-forward-parameter-research',windows:windows.map(w=>({splitIndex:w.splitIndex,trainStart:w.splitIndex-trainBars,trainEnd:w.splitIndex,validationEnd:w.splitIndex+validationBars})),
-    settings:{trainBars,validationBars,stepBars,minTrades,drawdownPenalty,maxWindows},winner:winner?.parameters??null,results,
+  return {mode:'walk-forward-parameter-research',windows,
+    settings:{trainBars,validationBars,stepBars,minTrades,drawdownPenalty,maxWindows,...(warmupBars?{warmupBars}:{})},winner:winner?.parameters??null,results,
     ...(holdout?{holdout}:{})};
 }
