@@ -36,6 +36,8 @@ test('Linux runner persists an emergency stop and reports an untouched 50 USDT i
   assert.equal(Object.hasOwn(status, 'journal'), false);
   const result = await exec(process.execPath, ['scripts/paper-status.mjs', '--journal', path]);
   assert.deepEqual(JSON.parse(result.stdout), { ...status, journal: [] });
+  const csv = await exec(process.execPath, ['scripts/paper-status.mjs', '--journal-csv', path]);
+  assert.equal(csv.stdout, 'symbol,side,entry_time_utc,exit_time_utc,entry_price,exit_price,quantity,pnl_usdt,reason\r\n');
 });
 
 test('status rejects incompatible checkpoints and reports overdue first candle', async t => {
@@ -159,6 +161,14 @@ test('runner restarts after REST failure and persists a protective exit exactly 
   assert.equal(recovered.checkpoint.journal[0].reason, 'Стоп с гэпом');
   await run('no-request');
   assert.equal(await readFile(path, 'utf8'), persisted);
+  const csv = () => exec(process.execPath, ['scripts/paper-status.mjs', '--journal-csv', path]);
+  const trade = recovered.checkpoint.journal[0];
+  const row = ['ETHUSDT', 'long', new Date(trade.entryTime).toISOString(), new Date(trade.exitTime).toISOString(),
+    trade.entry, trade.exitPrice, trade.qty, trade.pnl, trade.reason].join(',');
+  assert.equal((await csv()).stdout.split('\r\n')[1], row);
+  trade.reason = '=TEXT(1,"x")';
+  await writeFile(path, JSON.stringify(recovered));
+  assert.ok((await csv()).stdout.includes(`,"'=TEXT(1,""x"")"\r\n`));
 });
 
 test('SIGTERM cancels an in-flight candle request without changing the checkpoint', {

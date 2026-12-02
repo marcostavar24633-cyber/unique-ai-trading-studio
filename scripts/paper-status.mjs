@@ -4,11 +4,18 @@ import { createPaper } from '../trading/paper.mjs';
 import { advanceForward, nextForwardTime } from '../trading/forward.mjs';
 import { tradeMetrics } from '../trading/trade-metrics.mjs';
 
+function csvCell(value) {
+  if (typeof value !== 'string') return String(value);
+  const text = /^[\t\r\n]|^\s*[=+\-@]/.test(value) ? "'" + value : value;
+  return /[",\r\n]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text;
+}
+
 async function main(args) {
   const includeJournal = args[0] === '--journal';
-  const [path, ...extra] = includeJournal ? args.slice(1) : args;
+  const journalCsv = args[0] === '--journal-csv';
+  const [path, ...extra] = includeJournal || journalCsv ? args.slice(1) : args;
   if (!path || path.startsWith('-') || extra.length) {
-    throw new Error('Укажите путь: node scripts/paper-status.mjs [--journal] /path/to/state.json');
+    throw new Error('Укажите путь: node scripts/paper-status.mjs [--journal|--journal-csv] /path/to/state.json');
   }
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   let state;
@@ -35,6 +42,13 @@ async function main(args) {
   const backlog = Math.max(0, Math.floor((now - expected) / barMs));
   const lastProcessedBarAgeMs = state.lastTime === null ? null : Math.max(0, now - (state.lastTime + barMs));
   const iso = time => new Date(time).toISOString();
+  if (journalCsv) {
+    const header = 'symbol,side,entry_time_utc,exit_time_utc,entry_price,exit_price,quantity,pnl_usdt,reason';
+    const rows = journal.map(trade => [state.symbol, trade.side ?? 'long', iso(trade.entryTime), iso(trade.exitTime),
+      trade.entry, trade.exitPrice, trade.qty, trade.pnl, trade.reason].map(csvCell).join(','));
+    process.stdout.write([header, ...rows, ''].join('\r\n'));
+    return;
+  }
   console.log(JSON.stringify({
     mode: 'paper', symbol: state.symbol, strategy: state.strategy, interval: state.interval,
     startedAt: iso(state.startedAt), lastBarOpen: state.lastTime === null ? null : iso(state.lastTime),

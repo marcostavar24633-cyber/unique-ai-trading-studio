@@ -216,6 +216,12 @@ node --use-env-proxy scripts/paper-forward.mjs ../paper-sessions/eth50.json
 node scripts/paper-status.mjs ../paper-sessions/eth50.json
 ```
 
+Чтобы открыть журнал закрытых сделок в таблице, выгрузите CSV с отметками времени UTC:
+
+```sh
+node scripts/paper-status.mjs --journal-csv ../paper-sessions/eth50.json > eth50-trades.csv
+```
+
 Поля closedBarsPending, processedDataFreshness и lastProcessedBarAgeMs показывают отставание последней обработанной закрытой свечи; это не является подтверждением свежести WebSocket. Поле lastClosedTrade содержит последнюю закрытую виртуальную сделку или null. История ошибок опроса и фактическая доступность WS пока не публикуются этим CLI-статусом.
 Для аварийной блокировки новых входов создайте рядом пустой файл
 `eth50.json.halt`. При следующей проверке процесс сохранит блокировку в контрольной
