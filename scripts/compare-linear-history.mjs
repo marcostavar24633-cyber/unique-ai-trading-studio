@@ -29,8 +29,8 @@ function validateDataset(dataset, end) {
 }
 
 const [path, mode, ...extra] = process.argv.slice(2);
-if (!path || (mode !== undefined && !['--tune-target-cost', '--compare-stop-cooldown', '--compare-execution-costs'].includes(mode)) || extra.length) {
-  throw new Error('Usage: node scripts/compare-linear-history.mjs <bybit-linear-90d.json> [--tune-target-cost | --compare-stop-cooldown | --compare-execution-costs]');
+if (!path || (mode !== undefined && !['--tune-target-cost', '--compare-stop-cooldown', '--compare-execution-costs', '--compare-signal-intervals'].includes(mode)) || extra.length) {
+  throw new Error('Usage: node scripts/compare-linear-history.mjs <bybit-linear-90d.json> [--tune-target-cost | --compare-stop-cooldown | --compare-execution-costs | --compare-signal-intervals]');
 }
 
 const input = await readFile(path);
@@ -89,8 +89,25 @@ const executionCosts = mode === '--compare-execution-costs' ? {
   ]
 } : undefined;
 
+const signalIntervals = mode === '--compare-signal-intervals' ? {
+  executionMinutes: 5, signalMinutes: [5, 15], minTargetCostMultiple: 2,
+  config: {...config, fee: 0.00055, slippage: 0.0002}
+} : undefined;
+
 const output = histories.map((history, index) => {
   const {symbol, rows, funding} = history;
+  if (signalIntervals) {
+    return {
+      symbol,
+      signalIntervalHoldout: signalIntervals.signalMinutes.map(signalIntervalMinutes => ({
+        signalIntervalMinutes,
+        results: compareLinear(rows, funding, signalIntervals.config, {
+          startIndex: split, minTargetCostMultiple: signalIntervals.minTargetCostMultiple,
+          signalIntervalMinutes
+        })
+      }))
+    };
+  }
   if (executionCosts) {
     return {
       symbol,
@@ -131,5 +148,5 @@ const output = histories.map((history, index) => {
 console.log(JSON.stringify({
   source, interval: '5m', inputSha256: createHash('sha256').update(input).digest('hex'),
   start: end - count * interval, end, splitTime, warmup,
-  baselineCandles: split - warmup, holdoutCandles: count - split, config, targetCostFilter, stopCooldown, executionCosts, output
+  baselineCandles: split - warmup, holdoutCandles: count - split, config, targetCostFilter, stopCooldown, executionCosts, signalIntervals, output
 }, null, 2));

@@ -130,3 +130,23 @@ test('changing execution costs can change which entries clear the target filter'
  assert.equal(costly.trades,0);
  assert.equal(costly.blockedByTargetCost,1);
 });
+
+test('15-minute signals wait for the full candle and execute once on the next 5-minute candle',()=>{
+ const history=spike=>Array.from({length:180},(_,index)=>{
+  const time=index*300000;
+  if(index===spike)return [time,100,111,99,110,10];
+  if(index===153)return [time,100,101,80,100,10];
+  return [time,100,101,99,100,10];
+ });
+ const run=(spike,signalIntervalMinutes)=>compareLinear(history(spike),[],undefined,{
+  startIndex:150,signalIntervalMinutes
+ }).find(row=>row.strategy==='base'&&row.side==='long');
+ assert.equal(run(151,5).trades,1);
+ assert.equal(run(151,15).trades,0);
+ const closed=run(152,15);
+ assert.equal(closed.trades,1);
+ assert.equal(closed.execution.exits['Стоп'].trades,1);
+ assert.throws(()=>compareLinear(history(152).filter((_,index)=>index!==149),[],undefined,{
+  startIndex:150,signalIntervalMinutes:15
+ }),/require contiguous 5-minute candles/);
+});

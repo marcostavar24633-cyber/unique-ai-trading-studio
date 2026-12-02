@@ -27,13 +27,38 @@ function executionBreakdown(journal, {fee, slippage}) {
  return totals;
 }
 
+const fiveMinutes = 300000;
+const fifteenMinutes = 3 * fiveMinutes;
+
+function fifteenMinuteSignals(rows) {
+ const candles = [];
+ const closeIndices = new Map();
+ for(let i=0;i<rows.length;i++){
+  const [time,open,high,low,close,volume]=rows[i];
+  if(time%fiveMinutes!==0||(i>0&&time-rows[i-1][0]!==fiveMinutes)){
+   throw new RangeError('15-minute signals require contiguous 5-minute candles');
+  }
+  if(time%fifteenMinutes!==0||i+2>=rows.length)continue;
+  const middle=rows[i+1], last=rows[i+2];
+  candles.push([
+   time,open,Math.max(high,middle[2],last[2]),Math.min(low,middle[3],last[3]),
+   last[4],volume+middle[5]+last[5]
+  ]);
+  closeIndices.set(time+fifteenMinutes,candles.length);
+ }
+ validateHistory(candles);
+ return {candles,closeIndices};
+}
+
 // Funding events must be independently sourced from Bybit Linear and aligned
 // to candle timestamps. Settlement is at the candle opening boundary.
-export function compareLinear(rows, events, config={...defaults,balance:50},{startIndex=warmup,minTargetCostMultiple=0,stopCooldownCandles=0}={}) {
+export function compareLinear(rows, events, config={...defaults,balance:50},{startIndex=warmup,minTargetCostMultiple=0,stopCooldownCandles=0,signalIntervalMinutes=5}={}) {
  if(!Number.isFinite(minTargetCostMultiple)||minTargetCostMultiple<0) throw new RangeError('Invalid target cost multiple');
  if(!Number.isSafeInteger(stopCooldownCandles)||stopCooldownCandles<0) throw new RangeError('Invalid stop cooldown');
+ if(![5,15].includes(signalIntervalMinutes)) throw new RangeError('Invalid signal interval');
  validateHistory(rows);
  if(!Number.isSafeInteger(startIndex)||startIndex<warmup||rows.length<startIndex+20||!Array.isArray(events)) throw new RangeError('Incomplete linear inputs');
+ const signalHistory=signalIntervalMinutes===15?fifteenMinuteSignals(rows):null;
  const candleIndices=new Map(rows.map(([time],index)=>[time,index]));
  const funding=new Map();
  for(const e of events) {
@@ -66,10 +91,15 @@ export function compareLinear(rows, events, config={...defaults,balance:50},{sta
    }
   });
   for(let i=startIndex;i<rows.length;i++){
-   const prior=rows.slice(Math.max(0,i-lookback),i);
-   const long=side!=='short'?setupTrade(prior,strategy):null;
-   const short=side!=='long'?setupShort(prior,strategy):null;
-   const signal=long&&short?null:long??short;
+   const signalEnd=signalHistory?signalHistory.closeIndices.get(rows[i][0]):i;
+   let signal=null;
+   if(signalEnd>=warmup){
+    const candles=signalHistory?.candles??rows;
+    const prior=candles.slice(Math.max(0,signalEnd-lookback),signalEnd);
+    const long=side!=='short'?setupTrade(prior,strategy):null;
+    const short=side!=='long'?setupShort(prior,strategy):null;
+    signal=long&&short?null:long??short;
+   }
    engine.step(rows[i],signal,funding.get(rows[i][0]));
   }
   engine.finish();
