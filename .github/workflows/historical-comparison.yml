@@ -1,5 +1,7 @@
 name: Historical comparison
 on:
+  pull_request:
+    paths: ['scripts/compare-strategies.mjs', '.github/workflows/historical-comparison.yml']
   push:
     branches: [codex/paper-trading-pipeline]
     paths: ['scripts/compare-strategies.mjs', '.github/workflows/historical-comparison.yml']
