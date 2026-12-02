@@ -33,3 +33,22 @@ test('Linux runner persists an emergency stop and reports an untouched 50 USDT i
   assert.equal(status.lastProcessedBarAgeMs, null);
   assert.equal(status.lastClosedTrade, null);
 });
+
+test('status rejects incompatible checkpoints and reports overdue first candle', async t => {
+  const { createForward } = await import('../trading/forward.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'paper-status-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'paper.json');
+  const state = createForward({ startedAt: Date.now() - 3600000 });
+  const status = () => exec(process.execPath, ['scripts/paper-status.mjs', path]);
+  await writeFile(path, JSON.stringify(state));
+  const report = JSON.parse((await status()).stdout);
+  assert.equal(report.processedDataFreshness, 'behind');
+  assert.ok(report.closedBarsPending > 0);
+  assert.equal(report.lastProcessedBarAgeMs, null);
+  for (const invalid of [{ ...state, symbol: 'BTCUSDT' }, { ...state, interval: '15' },
+    { ...state, lastTime: state.startedAt }]) {
+    await writeFile(path, JSON.stringify(invalid));
+    await assert.rejects(status(), { code: 1 });
+  }
+});
