@@ -3,7 +3,7 @@ import {createOrderbook} from './bybit-book.mjs';
 function validKline(c,interval){
   if(!c||c.interval!==interval||typeof c.confirm!=='boolean'||!Number.isSafeInteger(c.start)||!Number.isSafeInteger(c.end)||c.start<0||c.end<=c.start)return false;
   const keys=['open','high','low','close','volume','turnover'];
-  if(keys.some(key=>typeof c[key]!=='string'||!c[key].trim()||!Number.isFinite(Number(c[key]))))return false;
+  if(keys.some(key=>typeof c[key]!=='string'||!/^\d+(\.\d+)?$/.test(c[key])||!Number.isFinite(Number(c[key]))))return false;
   const [open,high,low,close,volume,turnover]=keys.map(key=>Number(c[key]));
   return low>0&&open>=low&&close>=low&&high>=open&&high>=close&&volume>=0&&turnover>=0;
 }

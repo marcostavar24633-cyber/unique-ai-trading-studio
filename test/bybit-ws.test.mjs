@@ -108,6 +108,25 @@ test('malformed kline cannot reach the consumer',()=>{
   }finally{stream.close();}
 });
 
+test('kline rejects non-decimal OHLCV strings before reaching the consumer',()=>{
+  for(const [field,value] of [['open','0x64'],['volume','1e0'],['turnover',' 100 ']]){
+    const statuses=[],events=[];
+    const stream=connectBybitMarket({symbol:'BTCUSDT',WebSocketImpl:Socket,onData:x=>events.push(x),onStatus:x=>statuses.push(x)});
+    try{
+      const socket=Socket.instances.at(-1);
+      socket.onopen();
+      socket.receive({op:'subscribe',success:true});
+      const now=Date.now();
+      const start=Math.floor(now/60000)*60000;
+      const candle={interval:'1',confirm:false,start,end:start+59999,open:'100',high:'101',low:'99',close:'100',volume:'1',turnover:'100'};
+      candle[field]=value;
+      socket.receive({topic:'kline.1.BTCUSDT',ts:now,data:[candle]});
+      assert.equal(events.length,0);
+      assert.equal(statuses.at(-1).reason,'invalid kline payload');
+    }finally{stream.close();}
+  }
+});
+
 test('readiness requires both book and candle payloads and is invalidated on disconnect',()=>{
   const statuses=[],events=[];
   const stream=connectBybitMarket({symbol:'BTCUSDT',WebSocketImpl:Socket,onData:x=>events.push(x),onStatus:x=>statuses.push(x)});
