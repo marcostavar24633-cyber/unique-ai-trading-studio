@@ -47,3 +47,12 @@ test('volume breakout applies the previous 20 candles’ average without the sig
   rows[59][5] = 50;
   assert.equal(setupTrade(rows, 'volumeBreakout'), null);
 });
+
+test('strategy rejects malformed, duplicate and out-of-order candles', () => {
+  const rows = Array.from({length:60}, (_,i)=>[i,100+i,102+i,99+i,101+i,10]);
+  rows.at(-1)[4]=161;
+  assert.ok(setupTrade(rows));
+  for (const bad of [[59,159,161,158,161,Infinity],[58,159,161,158,161,10],[59,159,160,158,161,10],[59,159,161,158,161,-1]]) {
+    assert.equal(setupTrade([...rows.slice(0,-1),bad]),null);
+  }
+});
