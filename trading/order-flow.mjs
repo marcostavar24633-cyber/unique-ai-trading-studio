@@ -18,7 +18,8 @@ export function summarizeBook(book, symbol) {
   }
   const depth = levels => levels.reduce((total, [, size]) => total + size, 0);
   const bidDepth = depth(bids), askDepth = depth(asks);
-  return { bid, ask, spreadBps: 10000 * (ask - bid) / ((ask + bid) / 2),
+  if(!Number.isFinite(bidDepth+askDepth)) throw new RangeError('Переполнение объёма стакана');
+  return { bid, ask, spreadBps: 10000 * ((ask - bid) / (ask / 2 + bid / 2)),
     bidDepth, askDepth, imbalance: (bidDepth - askDepth) / (bidDepth + askDepth),
     bidLevels: bids.length, askLevels: asks.length, time: book.ts };
 }
@@ -38,6 +39,7 @@ export function summarizeTrades(trades, symbol) {
     from = Math.min(from, time);
     to = Math.max(to, time);
   }
+  if(!Number.isFinite(buy+sell)) throw new RangeError('Переполнение объёма сделок');
   return { buy, sell, delta: buy - sell, count: trades.length, from, to };
 }
 
