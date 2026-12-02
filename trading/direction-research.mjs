@@ -2,9 +2,10 @@ import { validateSnapshot } from './candles.mjs';
 
 // Each decision uses candles through the previous close. One-bar long trades
 // open and close on the next candle, so simulated positions never overlap.
-export function evaluateDirectionModel(rows, { duration, cutoff, trainBars, fee = 0.001, slippage = 0.0005 } = {}) {
+export function evaluateDirectionModel(rows, { duration, cutoff, trainBars, fee = 0.001, slippage = 0.0005, controlBlockBars } = {}) {
   if (!Array.isArray(rows) || rows.length > 10000 || !Number.isSafeInteger(trainBars) ||
-      trainBars < 50 || ![fee, slippage].every(value => Number.isFinite(value) && value >= 0 && value <= 0.05)) {
+      trainBars < 50 || ![fee, slippage].every(value => Number.isFinite(value) && value >= 0 && value <= 0.05) ||
+      (controlBlockBars !== undefined && (!Number.isSafeInteger(controlBlockBars) || controlBlockBars < 1))) {
     throw new RangeError('Invalid direction research configuration');
   }
   validateSnapshot(rows, duration, cutoff, trainBars + 20);
@@ -48,17 +49,29 @@ export function evaluateDirectionModel(rows, { duration, cutoff, trainBars, fee 
     if (!Number.isFinite(equity)) throw new RangeError('Direction research equity overflow');
     return { closedTrades: orders.length, returnFraction: equity - 1 };
   };
-  const selected = control.filter(row => row.score >= 0.5);
-  const model = summarize(selected);
-  const cash = { closedTrades: 0, returnFraction: 0 };
+  const summarizeControl = observations => {
+    const selected = observations.filter(row => row.score >= 0.5);
+    const model = summarize(selected);
+    return {
+      model, baseline: summarize(observations), cash: { closedTrades: 0, returnFraction: 0 },
+      selection: {
+        frequency: selected.length / observations.length,
+        profitableFraction: selected.length ? selected.filter(row => row.netReturn > 0).length / selected.length : null,
+        returnVsCash: model.returnFraction,
+      },
+    };
+  };
+  const blocks = [];
+  if (controlBlockBars !== undefined) {
+    for (let i = 0; i < control.length; i += controlBlockBars) {
+      const observations = control.slice(i, i + controlBlockBars);
+      blocks.push({ start: observations[0].time, end: observations.at(-1).time + duration,
+        bars: observations.length, ...summarizeControl(observations) });
+    }
+  }
   return {
     version: 'logistic-direction-v1', trainBars, cutoff, fee, slippage, means, scales, weights,
     controlStart: rows[trainBars][0], control,
-    model, baseline: summarize(control), cash,
-    selection: {
-      frequency: selected.length / control.length,
-      profitableFraction: selected.length ? selected.filter(row => row.netReturn > 0).length / selected.length : null,
-      returnVsCash: model.returnFraction - cash.returnFraction,
-    },
+    ...summarizeControl(control), ...(controlBlockBars === undefined ? {} : { controlBlockBars, blocks }),
   };
 }

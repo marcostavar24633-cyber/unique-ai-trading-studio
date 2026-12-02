@@ -38,3 +38,16 @@ test('selection diagnostics count only trades taken by the model', () => {
   assert.equal(result.model.closedTrades, 25);
   assert.deepEqual(result.selection, { frequency: 1, profitableFraction: 1, returnVsCash: result.model.returnFraction });
 });
+
+test('control blocks reuse one fit and cover the final partial block exactly once', () => {
+  const baseline = evaluateDirectionModel(history, options);
+  const result = evaluateDirectionModel(history, { ...options, controlBlockBars: 10 });
+  assert.deepEqual(result.weights, baseline.weights);
+  assert.deepEqual(result.control, baseline.control);
+  assert.deepEqual(result.blocks.map(({ start, end, bars }) => [start / duration, end / duration, bars]),
+    [[75, 85, 10], [85, 95, 10], [95, 100, 5]]);
+  assert.equal(result.blocks.reduce((sum, block) => sum + block.model.closedTrades, 0), result.model.closedTrades);
+  const compounded = result.blocks.reduce((value, block) => value * (1 + block.baseline.returnFraction), 1);
+  assert.ok(Math.abs(compounded - 1 - result.baseline.returnFraction) < 1e-12);
+  assert.throws(() => evaluateDirectionModel(history, { ...options, controlBlockBars: 0 }), RangeError);
+});
