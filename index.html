@@ -92,6 +92,7 @@ const $=id=>document.getElementById(id);let candles=[],closedSnapshot=[],snapsho
 const intervalCodes={'1m':'1','5m':'5','15m':'15','1h':'60','4h':'240','1d':'D'};
 const intervalMs=value=>value==='D'?86400000:Number(value)*60000;
 const closed=(rows,code,cutoff)=>closedAt(rows,intervalMs(code),cutoff);
+const closedCandleEnd=(cutoff,duration)=>String(Math.floor(cutoff/duration)*duration-1);
 const closedCandles=()=>closedSnapshot;
 function draw(){const c=$('chart'),w=c.clientWidth,h=c.clientHeight,d=devicePixelRatio||1;c.width=w*d;c.height=h*d;const x=c.getContext('2d');x.scale(d,d);if(!candles.length)return;const lo=Math.min(...candles.map(a=>a[3])),hi=Math.max(...candles.map(a=>a[2])),range=hi-lo||1,pad=65,step=(w-pad-8)/candles.length,y=v=>12+(hi-v)/range*(h-40);x.font='11px system-ui';for(let i=0;i<=5;i++){let v=lo+range*i/5,yy=y(v);x.strokeStyle='#302c40';x.beginPath();x.moveTo(0,yy);x.lineTo(w-pad,yy);x.stroke();x.fillStyle='#aaa4ba';x.fillText(Number(v.toPrecision(6)).toString(),w-pad+4,yy+4)}candles.forEach((a,i)=>{const xx=4+(i+.5)*step;x.strokeStyle=x.fillStyle=a[4]>=a[1]?'#43d6a2':'#f07185';x.beginPath();x.moveTo(xx,y(a[2]));x.lineTo(xx,y(a[3]));x.stroke();x.fillRect(xx-step*.32,Math.min(y(a[1]),y(a[4])),Math.max(1,step*.64),Math.max(1,Math.abs(y(a[1])-y(a[4]))))});
   const closes=closedCandles().map(row=>row[4]);
@@ -190,7 +191,47 @@ $('scan').onclick=scanMarket;$('sort').onchange=renderScan;
 function drawOsc(){const c=$('osc'),w=c.clientWidth,h=c.clientHeight,d=devicePixelRatio||1;c.width=w*d;c.height=h*d;const ctx=c.getContext('2d');ctx.scale(d,d);const rows=closedCandles(),{values,signals}=divergences(rows),x=i=>8+i*(w-65)/Math.max(1,candles.length-1),y=v=>8+(100-v)*(h-16)/100;for(const v of [30,50,70]){ctx.strokeStyle='#51466d';ctx.beginPath();ctx.moveTo(0,y(v));ctx.lineTo(w-45,y(v));ctx.stroke();ctx.fillStyle='#aaa4ba';ctx.fillText(v,w-35,y(v))}ctx.strokeStyle='#bca5ff';ctx.beginPath();let started=false;values.forEach((v,i)=>{if(v===null)return;if(started)ctx.lineTo(x(i),y(v));else{ctx.moveTo(x(i),y(v));started=true}});ctx.stroke();for(const s of signals){ctx.fillStyle=s.sign===1?'#43d6a2':'#f07185';ctx.beginPath();ctx.arc(x(s.confirmed),y(values[s.confirmed]),4,0,Math.PI*2);ctx.fill()}const last=signals.at(-1);$('divStatus').textContent=!rows.length?'Нет данных':last?'Последняя подтверждённая дивергенция: '+(last.sign===1?'бычья':'медвежья')+' · '+new Date(rows[last.confirmed][0]).toLocaleString('ru-RU')+' · подтверждение через 2 свечи.':'Подтверждённых дивергенций нет.'}
 const originalDraw=draw;draw=function(){originalDraw();drawOsc()};window.addEventListener('resize',drawOsc);
 
-$('mtf').onclick=async()=>{const b=$('mtf'),out=$('mtfResult'),s=$('symbol').value;b.disabled=true;out.textContent='Анализ '+s;try{const results=await Promise.all(['1','5','15','60','240'].map(async t=>{try{const cutoff=Date.now();const {list}=await fetchCandles({symbol:s,interval:t});const rows=closed(normalizeBybitCandles(list),t,cutoff);validateSnapshot(rows,intervalMs(t),cutoff);const m=technical(rows);return {t,trend:m.trend,rsi:rsi(rows.map(a=>a[4])),signals:divergences(rows).signals.filter(x=>x.confirmed===rows.length-1)}}catch{return {t,error:true}}}));const hour=results[3],five=results[1],fifteen=results[2];const aligned=!hour.error&&!five.error&&!fifteen.error&&hour.trend!=='Нейтральный'&&hour.trend===five.trend&&hour.trend===fifteen.trend;out.style.whiteSpace='pre-line';out.textContent=s+'\n'+results.map(a=>a.t+'m: '+(a.error?'нет данных':a.trend+' · RSI '+a.rsi.toFixed(1)+(a.signals.length?' · дивергенция':''))).join('\n')+'\n'+(aligned?'Тренды 5m, 15m и 1h согласованы.':'Нет подтверждения согласованного тренда.')+' Не является приказом на сделку.'}finally{b.disabled=false}};
+const mtfButton = $('mtf');
+const mtfResult = $('mtfResult');
+mtfResult.style.whiteSpace = 'pre-line';
+let mtfGeneration = 0;
+$('symbol').addEventListener('change', () => {
+  ++mtfGeneration;
+  mtfButton.disabled = false;
+  mtfResult.textContent = 'Запустите анализ выбранной пары.';
+});
+mtfButton.onclick = async () => {
+  const generation = ++mtfGeneration;
+  const symbol = $('symbol').value;
+  const cutoff = Date.now();
+  mtfButton.disabled = true;
+  mtfResult.textContent = 'Анализ ' + symbol;
+  try {
+    const results = await Promise.all(['1', '5', '15', '60', '240'].map(async interval => {
+      const duration = intervalMs(interval);
+      try {
+        const { list } = await fetchCandles({ symbol, interval, end: closedCandleEnd(cutoff, duration) });
+        const rows = validateSnapshot(closed(normalizeBybitCandles(list), interval, cutoff), duration, cutoff);
+        const { trend } = technical(rows);
+        const momentum = rsi(rows.map(row => row[4]));
+        const hasDivergence = divergences(rows).signals.some(signal => signal.confirmed === rows.length - 1);
+        return { interval, trend, momentum, hasDivergence };
+      } catch {
+        return { interval, error: true };
+      }
+    }));
+    if (generation !== mtfGeneration) return;
+    const required = results.slice(1, 4);
+    const trend = required[0].trend;
+    const aligned = trend !== 'Нейтральный' && required.every(result => !result.error && result.trend === trend);
+    const lines = results.map(result => result.interval + 'm: ' + (result.error ? 'нет данных'
+      : result.trend + ' · RSI ' + result.momentum.toFixed(1) + (result.hasDivergence ? ' · дивергенция' : '')));
+    lines.push((aligned ? 'Тренды 5m, 15m и 1h согласованы.' : 'Нет подтверждения согласованного тренда.') + ' Не является приказом на сделку.');
+    mtfResult.textContent = [symbol, ...lines].join('\n');
+  } finally {
+    if (generation === mtfGeneration) mtfButton.disabled = false;
+  }
+};
 
 for (const [key,label] of Object.entries(strategies)) $('strategyType').add(new Option(label,key));
 const strategyResult = $('strategyResult');
@@ -850,7 +891,7 @@ $('interval').addEventListener('change',()=>{
 });
 matrixButton.onclick=async()=>{
   const id=++matrixGeneration,period=$('interval').value,interval=intervalCodes[period],duration=intervalMs(interval),cutoff=Date.now();
-  const end=String(Math.floor(cutoff/duration)*duration-1);
+  const end=closedCandleEnd(cutoff,duration);
   const series={};
   matrixButton.disabled=true;matrixOutput.replaceChildren();matrixStatus.textContent='Загрузка синхронных свечей Spot…';
   try{
