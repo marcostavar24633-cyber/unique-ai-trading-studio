@@ -100,8 +100,9 @@ export function createPaper(config = defaults, checkpoint, {approveEntry = () =>
     return equity;
   }
 
-  function step([time, open, high, low, close], signal) {
+  function step([time, open, high, low, close], signal, fundingEvent) {
     if (time <= lastTime) throw new RangeError('Свеча уже обработана');
+    if (fundingEvent !== undefined && (fundingEvent.time !== time || !Number.isFinite(fundingEvent.rate) || !Number.isFinite(fundingEvent.markPrice) || fundingEvent.markPrice <= 0)) throw new RangeError('Invalid opening funding event');
     // Carry prior closing equity into each new period so opening gaps count toward its loss.
     if (lastTime < 0 || dayOf(time) !== dayOf(lastTime)) {
       dayStart = equityNow();
@@ -112,6 +113,8 @@ export function createPaper(config = defaults, checkpoint, {approveEntry = () =>
       weeklyHalted = false;
     }
     lastTime = time;
+    lastPrice = open;
+    if (fundingEvent !== undefined) applyFunding(fundingEvent);
     lastPrice = close;
     if (signal && canEnter()) {
       const order = signal.side === 'short' ? (allowShort ? sizeShort(cash, open, signal.risk, config) : null) : sizeLong(cash, open, signal.risk, config);
