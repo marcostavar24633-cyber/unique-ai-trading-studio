@@ -33,3 +33,35 @@ test('control window reads earlier candles without executing their trades',()=>{
  assert.equal(longBreakout(compareLinear(withBreakout(60),[],undefined,{startIndex:140})).trades,0);
  assert.equal(longBreakout(compareLinear(withBreakout(139),[],undefined,{startIndex:140})).trades,1);
 });
+
+test('execution costs and exit reasons reconcile with realized P/L for long and short trades',()=>{
+ for(const side of ['long','short']){
+  const history=rows.map((row,i)=>i===139
+   ? (side==='long'?[row[0],100,111,99,110,10]:[row[0],100,101,89,90,10])
+   : row);
+  const result=compareLinear(history,[],undefined,{startIndex:140})
+   .find(row=>row.strategy==='base'&&row.side===side);
+  const {grossPnl,fees,slippage,funding,marginAdjustment,exits}=result.execution;
+  assert.equal(result.trades,1);
+  assert.ok(slippage>0);
+  assert.ok(Math.abs(fees-result.fees)<1e-10);
+  assert.ok(Math.abs(grossPnl-fees-slippage+funding+marginAdjustment-result.metrics.netProfit)<1e-10);
+  assert.equal(Object.values(exits)[0].netPnl,result.metrics.netProfit);
+ }
+});
+
+test('execution breakdown includes funding and isolated margin adjustment after a gap',()=>{
+ const history=rows.map((row,i)=>{
+  if(i===139)return [row[0],100,101,89,90,10];
+  if(i===141)return [row[0],500,501,499,500,10];
+  return row;
+ });
+ const events=[{time:history[141][0],rate:0.001,markPrice:100}];
+ const result=compareLinear(history,events,undefined,{startIndex:140})
+  .find(row=>row.strategy==='base'&&row.side==='short');
+ const {grossPnl,fees,slippage,funding,marginAdjustment,exits}=result.execution;
+ assert.ok(funding>0);
+ assert.ok(marginAdjustment>0);
+ assert.equal(exits['Ликвидация с гэпом'].trades,1);
+ assert.ok(Math.abs(grossPnl-fees-slippage+funding+marginAdjustment-result.metrics.netProfit)<1e-10);
+});
