@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
-import {readDemoPositions} from '../scripts/bybit-demo-positions.mjs';
+import {readDemoPositions, readDemoExit} from '../scripts/bybit-demo-positions.mjs';
 
 const key='demo-key', secret='demo-secret', now=()=>1796196000000;
 const long={symbol:'ESPORTSUSDT',side:'Buy',positionIdx:1,size:'1000',avgPrice:'0.010051'};
@@ -32,4 +32,28 @@ test('rejects duplicate positions, invalid sides, repeated cursors and upstream 
  await assert.rejects(readDemoPositions({key,secret,request:async()=>page([],'same')}),/постраничное/);
  await assert.rejects(readDemoPositions({key,secret,request:async()=>Response.json({retCode:10003,retMsg:secret})}),
   {message:'Bybit Demo отклонил запрос (код 10003).'});
+});
+
+test('reconciliation checks the exact Demo order in history if realtime has no match',async()=>{
+ const orderLinkId='demo-'+'7'.repeat(28);
+ const query={symbol:'ESPORTSUSDT',orderLinkId};
+ const row={...query,orderStatus:'PartiallyFilledCanceled',cumExecQty:'450',reduceOnly:true};
+ const paths=[];
+ const order=await readDemoExit({key,secret,request:async(url,options)=>{
+  paths.push(url.pathname);
+  assert.equal(url.origin,'https://api-demo.bybit.com');
+  assert.equal(url.searchParams.get('orderLinkId'),orderLinkId);
+  assert.equal(options.method,'GET');
+  return page(url.pathname.endsWith('/history')?[row]:[{...row,orderLinkId:'someone-else'}]);
+ }},query);
+ assert.deepEqual(paths,['/v5/order/realtime','/v5/order/history']);
+ assert.deepEqual(order,{status:'PartiallyFilledCanceled',filled:'450',source:'history'});
+
+ const realtime=await readDemoExit({key,secret,request:async(url)=>{
+  assert.equal(url.pathname,'/v5/order/realtime');
+  return page([row]);
+ }},query);
+ assert.equal(realtime.source,'realtime');
+ await assert.rejects(readDemoExit({key,secret,request:async()=>page([{...row,reduceOnly:false}])},query),
+  /Некорректное исполнение/);
 });

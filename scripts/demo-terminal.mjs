@@ -62,7 +62,7 @@ if(process.env.TRADING_DEMO_EXECUTION==='1'){
 }
 
 function scenarioView(){
-  return {enabled:!!scenario,state:scenario?.view()??null,warning:scenarioError};
+  return {enabled:!!scenario,state:scenario?.view()??null,lookup:scenario?.readLookup()??null,warning:scenarioError};
 }
 
 async function parseBody(req){
@@ -81,7 +81,7 @@ function reply(res,status,data){
   res.end(JSON.stringify(data));
 }
 
-createServer(async(req,res)=>{
+const server=createServer(async(req,res)=>{
   if(req.headers.host!==address||(req.headers.origin&&req.headers.origin!=='http://'+address)||
       ['same-site','cross-site'].includes(req.headers['sec-fetch-site'])){
     return reply(res,403,{error:'Доступ разрешён из локального терминала.'});
@@ -120,4 +120,8 @@ createServer(async(req,res)=>{
       'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
     res.end(file);
   }catch{return reply(res,404,{error:'Файл недоступен.'});}
-}).listen(port,host,()=>console.log('Локальный терминал Bybit Demo: http://'+address));
+});
+server.once('close',()=>{
+  if(lockFile)void lockFile.close().catch(()=>{});
+});
+server.listen(port,host,()=>console.log('Локальный терминал Bybit Demo: http://'+address));

@@ -86,3 +86,23 @@ test('time limit waits for fresh market state and still submits only once',async
  assert.equal(sent,1);
  assert.equal(scenario.view().reason,'Лимит времени');
 });
+
+test('unresolved or inconsistent reconciliation preserves submission and never resends',async()=>{
+ let order=null;
+ let submissions=0;
+ const scenario=createDemoExitScenario({
+  save:async()=>{},readPositions:async()=>[current],submitExit:async()=>{submissions++;},
+  readExit:async()=>order,now:()=>10000
+ });
+ let current={...original};
+ await scenario.arm(arm);
+ current={...current,markPrice:'0.008'};
+ await scenario.tick();
+ await scenario.tick();
+ assert.equal(scenario.view().status,'submitted');
+ assert.deepEqual(scenario.readLookup(),{status:'not-found'});
+ order={status:'Filled',filled:'10',source:'history'};
+ await assert.rejects(scenario.tick(),/Объём исполнения/);
+ assert.equal(scenario.view().status,'submitted');
+ assert.equal(submissions,1);
+});

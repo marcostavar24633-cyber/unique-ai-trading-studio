@@ -71,8 +71,25 @@ export async function submitDemoExit(options,{symbol,side,positionIdx,size,order
 }
 
 export async function readDemoExit(options,{symbol,orderLinkId}){
-  const data=await demoRequest(options,'/v5/order/realtime',{category:'linear',symbol,orderLinkId});
-  if(data.result?.category!=='linear'||!Array.isArray(data.result.list))throw Error('Некорректный статус заявки Demo.');
-  const row=data.result.list.find(order=>order.orderLinkId===orderLinkId&&order.symbol===symbol);
-  return row?{status:row.orderStatus,filled:row.cumExecQty}:null;
+  if(!/^[A-Z0-9]+USDT$/.test(symbol)||!/^demo-[a-f0-9]{28}$/.test(orderLinkId)){
+    throw Error('Некорректный идентификатор заявки Demo.');
+  }
+  const params={category:'linear',symbol,orderLinkId};
+  for(const [path,source] of [['/v5/order/realtime','realtime'],['/v5/order/history','history']]){
+    const data=await demoRequest(options,path,params);
+    if(data.result?.category!=='linear'||!Array.isArray(data.result.list)){
+      throw Error('Некорректный статус заявки Demo.');
+    }
+    const matches=data.result.list.filter(order=>order?.orderLinkId===orderLinkId&&order.symbol===symbol);
+    if(matches.length>1)throw Error('Bybit Demo вернул повтор заявки.');
+    const [row]=matches;
+    if(!row)continue;
+    if(row.reduceOnly!==true||typeof row.orderStatus!=='string'||!row.orderStatus||
+       typeof row.cumExecQty!=='string'||!/^\d+(?:\.\d+)?$/.test(row.cumExecQty)||
+       !Number.isFinite(Number(row.cumExecQty))){
+      throw Error('Некорректное исполнение заявки Demo.');
+    }
+    return {status:row.orderStatus,filled:row.cumExecQty,source};
+  }
+  return null;
 }

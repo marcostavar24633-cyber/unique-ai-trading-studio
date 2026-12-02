@@ -291,6 +291,10 @@ if(location.hostname==='127.0.0.1'){
       state?`${state.position.symbol} · ${labels[state.status]}`:'Сценарий не запущен.',
       state?.status==='watching'?`стоп ${state.stop} · цель ${state.target} · объём ${state.position.size}`:'',
       state?.reason||'',
+      state?.status==='submitted'?`ID заявки ${state.orderLinkId}`:'',
+      data.lookup?.status==='not-found'?'Заявка пока не найдена в оперативных данных и истории Bybit. Повторный выход заблокирован.':
+        data.lookup?`${data.lookup.status} · исполнено ${data.lookup.filled}`:'',
+      state?.order?.source==='history'?'Исполнение подтверждено по истории Bybit.':'',
       state?.order?`${state.order.status} · исполнено ${state.order.filled} · осталось ${state.remaining}`:'',
       data.warning
     ].filter(Boolean).join(' · ');

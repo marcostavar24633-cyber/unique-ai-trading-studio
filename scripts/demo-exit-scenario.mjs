@@ -14,14 +14,16 @@ function validPosition(position){
 export function createDemoExitScenario({load,save,readPositions,submitExit,readExit,now=Date.now}){
   if(load!=null&&(!validPosition(load.position)||!validPrice(load.stop)||!validPrice(load.target)||
       (load.deadline!==null&&!Number.isSafeInteger(load.deadline))||
-      (load.status==='submitted'&&!/^demo-[a-f0-9]{28}$/.test(load.orderLinkId)))){
+      (load.status==='submitted'&&(!/^demo-[a-f0-9]{28}$/.test(load.orderLinkId)||!validPrice(Number(load.submittedQty)))))){
     throw Error('Состояние сценария повреждено.');
   }
   let state=load;
   let busy=false;
+  let lookup=null;
   async function record(next){
     await save(next);
     state=next;
+    lookup=null;
   }
   async function exclusive(action){
     if(busy)throw Error('Идёт сверка с Bybit Demo. Повторите после её окончания.');
@@ -64,10 +66,17 @@ export function createDemoExitScenario({load,save,readPositions,submitExit,readE
     return exclusive(async()=>{
       if(state?.status==='submitted'){
         const order=await readExit({symbol:state.position.symbol,orderLinkId:state.orderLinkId});
+        lookup=order?{status:order.status,filled:order.filled,source:order.source}:{status:'not-found'};
         if(order&&terminalStatuses.has(order.status)){
+          const filled=Number(order.filled);
+          const submitted=Number(state.submittedQty);
+          if(!Number.isFinite(filled)||filled<0||filled>submitted||(order.status==='Filled'&&filled!==submitted)){
+            throw Error('Объём исполнения не совпадает с заявкой Demo.');
+          }
           const positions=await readPositions();
           const remaining=positions.find(item=>item.id===state.position.id&&
             item.side===state.position.side&&item.createdTime===state.position.createdTime);
+          if(remaining&&!isFresh(remaining))return;
           await record({...state,status:'settled',order,remaining:remaining?.size??'0'});
         }
         return;
@@ -94,5 +103,5 @@ export function createDemoExitScenario({load,save,readPositions,submitExit,readE
       await submitExit({...current,orderLinkId});
     });
   }
-  return {arm,cancel,tick,view:()=>state};
+  return {arm,cancel,tick,view:()=>state,readLookup:()=>lookup};
 }
