@@ -51,14 +51,15 @@ export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=
         if(subscribed)return;
         subscribed=true;subscribedAt=Date.now();onStatus({state:'subscribed',category,symbol,generation:g});return;
       }
-      if(!subscribed||!topics.includes(msg.topic))return;
+      if(!topics.includes(msg.topic)||(!subscribed&&msg.topic!==topics[0]))return;
       if(!Number.isSafeInteger(msg.ts)||msg.ts<=0||!msg.data||typeof msg.data!=='object'){lost('invalid payload');return;}
       const age=Date.now()-msg.ts;
       if(age>maxMessageAgeMs || age < -maxFutureSkewMs){lost('market timestamp outside freshness window');return;}
       if(msg.topic===topics[0]){
         try{
           const full=book.apply(msg.type,msg.data);
-          if(!full)return;
+          // Bybit can send its initial snapshot and deltas before acknowledging the subscription.
+          if(!full||!subscribed)return;
           msg.data=full;msg.type='snapshot';bookLast=Date.now();
           if(candleLast!==null)attempt=0;
         }catch{lost('invalid orderbook sequence or levels');return;}

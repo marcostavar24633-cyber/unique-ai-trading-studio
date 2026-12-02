@@ -47,6 +47,25 @@ test('book delta updates full snapshot and rejects regressive sequence',()=>{
   }finally{stream.close();}
 });
 
+test('book updates before subscription acknowledgement are retained without reaching consumers',()=>{
+  const events=[],statuses=[];
+  const stream=connectBybitMarket({symbol:'BTCUSDT',WebSocketImpl:Socket,onData:x=>events.push(x),onStatus:x=>statuses.push(x)});
+  try{
+    const socket=Socket.instances.at(-1);
+    socket.onopen();
+    const send=(type,u,b,a)=>socket.receive({topic:'orderbook.50.BTCUSDT',ts:Date.now(),type,data:{s:'BTCUSDT',u,seq:u,b,a}});
+    send('snapshot',10,[['99','1']],[['101','1']]);
+    send('delta',11,[['99','2']],[]);
+    assert.equal(events.length,0);
+    assert.equal(statuses.at(-1).state,'connecting');
+    socket.receive({op:'subscribe',success:true});
+    send('delta',12,[],[['101','3']]);
+    assert.equal(events.length,1);
+    assert.deepEqual(events[0].data.b,[['99','2']]);
+    assert.deepEqual(events[0].data.a,[['101','3']]);
+  }finally{stream.close();}
+});
+
 test('delta without a fresh snapshot is rejected',()=>{
   const events=[],statuses=[];
   const stream=connectBybitMarket({symbol:'BTCUSDT',WebSocketImpl:Socket,onData:x=>events.push(x),onStatus:x=>statuses.push(x)});
