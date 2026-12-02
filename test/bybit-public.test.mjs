@@ -14,11 +14,11 @@ test('open interest history follows cursor, isolates linear market and sorts rec
     assert.equal(url.searchParams.get('symbol'),symbol);
     assert.equal(url.pathname,'/v5/market/open-interest');
     assert.equal(options.credentials,'omit');
-    return calls.length===1?page([row(3000),row(2000)],'next'):page([row(1000)]);
+    return calls.length===1?page([row(900000),row(600000)],'next'):page([row(300000)]);
   });
   const result=await api.openInterestHistory(symbol);
   assert.deepEqual(calls,[null,'next']);
-  assert.deepEqual(result.rows.map(r=>r.timestamp),[1000,2000,3000]);
+  assert.deepEqual(result.rows.map(r=>r.timestamp),[300000,600000,900000]);
   assert.equal(result.complete,true);
   assert.equal(result.nextPageCursor,'');
 });
@@ -55,6 +55,16 @@ test('malformed market and HTTP limits reject partial histories',async()=>{
   }
   const wrong=createBybitPublic(async()=>Response.json({retCode:0,result:{symbol:'ETHUSDT',list:[row(1000)]}}));
   await assert.rejects(wrong.openInterestHistory(symbol),/Invalid Bybit/);
+});
+
+test('open interest pagination rejects missing intervals, wrong row symbols and empty continuation pages',async()=>{
+  let calls=0;
+  const gap=createBybitPublic(async()=>++calls===1?page([row(900000)],'next'):page([row(300000)]));
+  await assert.rejects(gap.openInterestHistory(symbol),/Gap/);
+  const wrongRow=createBybitPublic(async()=>page([{...row(300000),symbol:'ETHUSDT'}]));
+  await assert.rejects(wrongRow.openInterestHistory(symbol),/Invalid or duplicate/);
+  const empty=createBybitPublic(async()=>page([],'next'));
+  await assert.rejects(empty.openInterestHistory(symbol),/cursor/);
 });
 
 test('malformed REST envelopes and non-decimal records are rejected',async()=>{
