@@ -20,9 +20,9 @@
 <button id="paperManualCancel" disabled>Отменить вход</button>
 <p class="muted">Виртуальное исполнение по свечам Bybit Spot. Шорт моделируется. Цена входа берётся с открытия следующей новой свечи.</p></div>
 <button id="openReplay">Исторический повтор</button>
-<button id="paperJournalCsv" disabled>Скачать журнал CSV</button>
 <p id="paperStatus" class="muted" role="status">10 000 USDT · виртуальный счёт с восстановлением в этой вкладке</p>
-<div class="scan-scroll"><table><caption>Последние виртуальные сделки</caption><thead><tr><th>Время выхода</th><th>Причина</th><th>P/L, USDT</th></tr></thead><tbody id="paperJournal"></tbody></table></div></section><section class="panel"><h2>Мультитаймфреймовый анализ</h2><button id="mtf">Проверить 1m / 5m / 15m / 1h / 4h</button><p id="mtfResult" class="muted" role="status">Ожидание проверки</p><h2>Стакан и сделки</h2>
+<div class="toolbar"><button id="paperJournalCsv" disabled>Скачать журнал CSV</button><button id="paperReportJson" disabled>Скачать отчёт JSON</button></div>
+<div class="scan-scroll"><table><caption id="paperJournalCaption">Последние виртуальные сделки</caption><thead><tr><th>Время выхода</th><th>Причина</th><th>P/L, USDT</th></tr></thead><tbody id="paperJournal"></tbody></table></div></section><section class="panel"><h2>Мультитаймфреймовый анализ</h2><button id="mtf">Проверить 1m / 5m / 15m / 1h / 4h</button><p id="mtfResult" class="muted" role="status">Ожидание проверки</p><h2>Стакан и сделки</h2>
 <button id="flowRefresh">Запросить снимок Bybit Spot</button>
 <button id="liveFlowToggle">Включить живой поток Bybit</button>
 <p id="liveFlowStatus" class="muted" role="status">NO TRADE · Живой поток выключен.</p>
@@ -78,6 +78,7 @@ import { evaluate, walkForward, advance } from "./trading/backtest.mjs";
 import { createManualReplay } from "./trading/manual-replay.mjs";
 import { createPaper, defaults } from "./trading/paper.mjs";
 import { paperJournalCsv } from "./trading/paper-journal.mjs";
+import { tradeMetrics } from "./trading/trade-metrics.mjs";
 import { structureEvents } from "./trading/structure-events.mjs";
 import { getOrderFlow, summarizeBook } from "./trading/order-flow.mjs";
 import { marketMatrix } from "./trading/market-matrix.mjs";
@@ -597,7 +598,10 @@ function restorePaper() {
 function renderPaper(note = '') {
   const { engine, symbol, period, strategy } = paper;
   const state = engine.snapshot();
-  $('paperJournalCsv').disabled = state.trades === 0;
+  const journal = engine.journal();
+  const { netProfit, winRate } = tradeMetrics(journal);
+  $('paperJournalCsv').disabled = journal.length === 0;
+  $('paperReportJson').disabled = false;
   $('killSwitch').disabled = !paper.active || state.killSwitch;
   const manual = paper.mode === 'manual';
   $('paperMode').disabled = paper.active;
@@ -609,7 +613,8 @@ function renderPaper(note = '') {
     `${symbol} · ${period} · ${manual?'Ручной вход':strategies[strategy]}`,
     paper.pending ? `Ожидает ${paper.pending.side.toUpperCase()} · стоп ${paper.pending.stop} · цель ${paper.pending.target}` : '',
     `Средства ${money(state.equity)} USDT · свободно ${money(state.cash)} USDT · просадка ${rate(state.maxDrawdown)}`,
-    state.position ? `Открыта ${(state.position.side??'long').toUpperCase()} · вход ${state.position.entry.toPrecision(7)} · стоп ${state.position.stop.toPrecision(7)} · цель ${state.position.target.toPrecision(7)}` : 'Открытой позиции нет',
+    journal.length ? `Закрыто сделок: ${journal.length} · чистый результат ${money(netProfit)} USDT · прибыльных ${rate(winRate)}` : 'Закрытых сделок пока нет',
+    state.position ? `Открыта ${(state.position.side??'long').toUpperCase()} · объём ${state.position.qty.toPrecision(7)} ${symbol.slice(0,-4)} · вход ${state.position.entry.toPrecision(7)} · стоп ${state.position.stop.toPrecision(7)} · цель ${state.position.target.toPrecision(7)}` : 'Открытой позиции нет',
     state.killSwitch ? 'Аварийная остановка. Новые входы отключены до конца сессии.' : '',
     state.dailyHalted ? 'Достигнут дневной лимит потерь UTC.' : '',
     state.weeklyHalted ? 'Достигнут недельный лимит потерь UTC.' : '',
@@ -619,7 +624,10 @@ function renderPaper(note = '') {
   $('paperStatus').textContent = status.filter(Boolean).join('\n');
   const body = $('paperJournal');
   body.replaceChildren();
-  for (const trade of engine.journal().slice(-10).reverse()) {
+  const recent = journal.slice(-10).reverse();
+  $('paperJournalCaption').textContent = journal.length > recent.length
+    ? `Последние ${recent.length} из ${journal.length} закрытых сделок` : 'Последние виртуальные сделки';
+  for (const trade of recent) {
     const row = body.insertRow();
     for (const value of [new Date(trade.exitTime).toLocaleString('ru-RU'), trade.reason, money(trade.pnl)]) {
       row.insertCell().textContent = value;
@@ -627,16 +635,28 @@ function renderPaper(note = '') {
   }
 }
 
-$('paperJournalCsv').onclick = () => {
-  const journal = paper?.engine.journal();
-  if (!journal?.length) return;
-  const blob = new Blob([paperJournalCsv(paper.symbol, journal)], { type: 'text/csv;charset=utf-8' });
+function downloadPaperReport(blob, suffix) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `${paper.symbol}-${paper.period}-paper-journal.csv`;
+  link.download = `${paper.symbol}-${paper.period}-paper-${suffix}`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+$('paperJournalCsv').onclick = () => {
+  const journal = paper?.engine.journal();
+  if (!journal?.length) return;
+  downloadPaperReport(new Blob([paperJournalCsv(paper.symbol, journal)], { type: 'text/csv;charset=utf-8' }), 'journal.csv');
+};
+
+$('paperReportJson').onclick = () => {
+  if (!paper) return;
+  const { engine, symbol, period, strategy, mode, active, settings, last, pending } = paper;
+  const journal = engine.journal();
+  const report = { version: 1, mode: 'paper', symbol, period, strategy, sessionMode: mode, active,
+    lastBarOpen: last, settings, account: engine.snapshot(), pending: pending ?? null, metrics: tradeMetrics(journal), journal };
+  downloadPaperReport(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }), 'report.json');
 };
 
 function updatePaper(symbol, period) {
