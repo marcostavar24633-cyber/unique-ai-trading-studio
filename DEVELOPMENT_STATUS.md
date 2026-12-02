@@ -130,3 +130,5 @@ CI 1c95de9 run 46799319329: 217/217, mock reconnect пройден. cb2ce43 и c
 - f5840d3 adds research runner for eight strategies in long, short and both modes with opt-in isolated margin and protective stops. Funding events supplied explicitly; settlement after candle processing is approximate and can miss exits during settlement candle. Funding coverage, actual 90-day Linear history, chronological holdout and new CI remain unverified. No real orders.
 
 - CI 46817771209 passed before new linear regression tests; historical CI 46817771222 failed. Commit 82a3aa5 adds two regression tests covering 24 combinations and invalid funding events. New test execution pending; no acceptance of actual funding coverage or 90-day history.
+
+- CI 46818019785 passed linear regression tests; historical CI 46818020039 failed. d0b0a8f and f7f11df settle aligned funding before candle entries/exits. Added regression tests for same-candle exit and new entry exclusion. New CI pending; exact exchange timing and actual history still unverified.
