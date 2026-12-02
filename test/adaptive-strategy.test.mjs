@@ -36,7 +36,8 @@ test('high volatility blocks entries before selection',()=>{
 test('missing, future, inconsistent or insufficient evidence blocks selection',()=>{
   const future=evidence();future.windows[2].controlEnd=cutoff+duration;
   const invalid=evidence();invalid.windows[0].control.strategy='adx';
-  const cases=[[undefined,'STABILITY_UNAVAILABLE'],[future,'FUTURE_OR_INVALID_EVIDENCE'],[invalid,'STABILITY_UNAVAILABLE'],[evidence('meanReversion'),'NO_STABLE_STRATEGY']];
+  const offGrid=evidence();offGrid.windows[0].controlStart++;
+  const cases=[[undefined,'STABILITY_UNAVAILABLE'],[future,'FUTURE_OR_INVALID_EVIDENCE'],[offGrid,'FUTURE_OR_INVALID_EVIDENCE'],[invalid,'STABILITY_UNAVAILABLE'],[evidence('meanReversion'),'NO_STABLE_STRATEGY']];
   for(const [e,reason] of cases){
     const result=adaptiveStrategy(rows(),{...opts,evidence:e});
     assert.equal(result.decision,'NO_TRADE');

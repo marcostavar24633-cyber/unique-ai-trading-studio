@@ -31,6 +31,9 @@ export function portfolioBacktest(series,{duration,cutoff,strategy='base',benchm
   const audit={accepted:0,rejected:0,reasons:{}};
   for(let i=start;i<reference.length;i++){
     const time=reference[i][0],bars={},signals={},past={};
+    // Future windows remain invisible. An undated window cannot be assigned to the future.
+    const evidence=isAdaptive?{...adaptive.evidence,windows:adaptive.evidence.windows.filter(window=>
+      !Number.isSafeInteger(window?.controlEnd)||window.controlEnd<=time)}:null;
     for(const symbol of symbols){
       const rows=series[symbol].rows;
       bars[symbol]=rows[i];
@@ -38,7 +41,6 @@ export function portfolioBacktest(series,{duration,cutoff,strategy='base',benchm
       past[symbol]={category:'spot',symbol,rows:history};
       let signal;
       if(isAdaptive){
-        const evidence={...adaptive.evidence,windows:adaptive.evidence.windows.filter(w=>Number.isSafeInteger(w?.controlEnd)&&w.controlEnd<=time)};
         const result=adaptiveStrategy(history.slice(-lookback),{duration,cutoff:time,evidence,minimumScore:adaptive.minimumScore,regimeOptions:adaptive.regimeOptions,stabilityOptions:adaptive.stabilityOptions});
         if(result.decision==='PAPER_CANDIDATE'){
           signal=result.signal;
