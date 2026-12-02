@@ -1,4 +1,4 @@
-import { sizeLong, validateConfig } from './risk.mjs';
+import { sizeLong, sizeShort, validateConfig } from './risk.mjs';
 
 export const defaults = Object.freeze({
   balance: 10000, fee: .001, slippage: .0005, risk: .005, exposure: 1, drawdown: .05, dailyLoss: .01, weeklyLoss: .03,
@@ -18,7 +18,7 @@ function validLimits(limits) {
 function validPosition(position, lastTime) {
   return ['entry', 'stop', 'target', 'qty', 'cost'].every(key =>
     Number.isFinite(position?.[key]) && position[key] > 0) &&
-    position.stop < position.entry && position.target > position.entry &&
+    (position.side === 'short' ? position.stop > position.entry && position.target < position.entry : (position.side === undefined || position.side === 'long') && position.stop < position.entry && position.target > position.entry) &&
     Number.isSafeInteger(position.entryTime) && position.entryTime >= 0 && position.entryTime <= lastTime;
 }
 
@@ -37,7 +37,7 @@ function validateCheckpoint(state) {
   }
 }
 
-export function createPaper(config = defaults, checkpoint, {approveEntry = () => true} = {}) {
+export function createPaper(config = defaults, checkpoint, {approveEntry = () => true, allowShort = false} = {}) {
   if (typeof approveEntry !== 'function') throw new TypeError('Invalid entry approval policy');
   config = { dailyLoss: defaults.dailyLoss, weeklyLoss: defaults.weeklyLoss, ...config };
   validateConfig(config);
@@ -53,7 +53,8 @@ export function createPaper(config = defaults, checkpoint, {approveEntry = () =>
 
   const net = (price, qty) => price * qty * (1 - slippage) * (1 - fee);
 
-  const equityNow = () => cash + (position ? net(lastPrice, position.qty) : 0);
+  const shortValue = (price, p) => p.cost + p.qty * (p.entry * (1-fee) - price * (1+slippage)*(1+fee));
+  const equityNow = () => cash + (position ? position.side === 'short' ? shortValue(lastPrice, position) : net(lastPrice, position.qty) : 0);
   // Older saves have no record of equity at prior UTC boundaries. Begin measuring at restore.
   const baseline = equityNow();
   let { dayStart, weekStart, dailyHalted, weeklyHalted, killSwitch } = checkpoint?.limits ??
@@ -71,12 +72,13 @@ export function createPaper(config = defaults, checkpoint, {approveEntry = () =>
   }
 
   function exit(time, price, reason) {
-    const proceeds = net(price, position.qty);
+    const short = position.side === 'short';
+    const proceeds = short ? shortValue(price, position) : net(price, position.qty);
     const pnl = proceeds - position.cost;
-    cash += proceeds;
-    fees += position.qty * price * (1 - slippage) * fee;
+    cash = Math.max(0, cash + proceeds);
+    fees += position.qty * price * (short ? 1 + slippage : 1 - slippage) * fee;
     wins += Number(pnl > 0);
-    journal.push({ ...position, exitTime: time, exitPrice: price * (1 - slippage), pnl, reason });
+    journal.push({ ...position, exitTime: time, exitPrice: price * (short ? 1 + slippage : 1 - slippage), pnl, reason });
     position = null;
   }
 
@@ -104,7 +106,7 @@ export function createPaper(config = defaults, checkpoint, {approveEntry = () =>
     lastTime = time;
     lastPrice = close;
     if (signal && canEnter()) {
-      const order = sizeLong(cash, open, signal.risk, config);
+      const order = signal.side === 'short' ? (allowShort ? sizeShort(cash, open, signal.risk, config) : null) : sizeLong(cash, open, signal.risk, config);
       // Evaluate the proposed order using opening equity, not the future candle close.
       if (order && approveEntry(Object.freeze({...order, time, equity:cash})) === true) {
         position = { ...order, entryTime: time };
@@ -113,7 +115,12 @@ export function createPaper(config = defaults, checkpoint, {approveEntry = () =>
       }
     }
     if (position) {
-      if (open <= position.stop) exit(time, open, 'Стоп с гэпом');
+      if (position.side === 'short') {
+        if (open >= position.stop) exit(time, open, 'Стоп с гэпом');
+        else if (open <= position.target) exit(time, position.target, 'Цель');
+        else if (high >= position.stop) exit(time, position.stop, 'Стоп');
+        else if (low <= position.target) exit(time, position.target, 'Цель');
+      } else if (open <= position.stop) exit(time, open, 'Стоп с гэпом');
       else if (open >= position.target) exit(time, position.target, 'Цель');
       else if (low <= position.stop) exit(time, position.stop, 'Стоп');
       else if (high >= position.target) exit(time, position.target, 'Цель');
