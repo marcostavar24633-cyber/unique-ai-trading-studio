@@ -1,4 +1,4 @@
-import { ema, rsiSeries, technical } from './analytics.mjs';
+import { ema, macd, rsiSeries } from './analytics.mjs';
 
 function mean(values) {
   return values.reduce((sum, value) => sum + value, 0) / values.length;
@@ -128,15 +128,14 @@ function kdj9(rows) {
 export function extendedIndicators(rows, anchorTime = rows[0]?.[0]) {
   const closes = rows.map(row => row[4]);
   const bollinger20 = bollingerBands(closes);
-  const {m, signal} = technical(rows);
+  const momentum = macd(closes);
   return {
     ema9: ema(closes, 9).at(-1) ?? null,
     ema100: ema(closes, 100).at(-1) ?? null,
     ema200: ema(closes, 200).at(-1) ?? null,
     sma20: bollinger20?.middle ?? null,
     bollinger20,
-    macd: Number.isFinite(m) ? { line: m, signal: signal ?? null,
-      histogram: Number.isFinite(signal) ? m - signal : null } : null,
+    macd: Number.isFinite(momentum?.line) ? momentum : null,
     kdj: kdj9(rows),
     rsi6: rsiSeries(closes, 6).at(-1) ?? null,
     rsi12: rsiSeries(closes, 12).at(-1) ?? null,
