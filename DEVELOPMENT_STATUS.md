@@ -123,3 +123,8 @@ CI 1c95de9 run 46799319329: 217/217, mock reconnect пройден. cb2ce43 и c
 - CI 46817094786 passed, including mocked full WS reconnect, funding and protective stop recovery tests. Live reconnect remains unverified.
 - Historical CI 46817094768 produced Binance Spot artifact; excluded from Bybit acceptance.
 - bfd58db and c0ab671 remove Binance from comparison script and CI, add Bybit Spot pagination and reject other sources. New CI pending; regional HTTP failures must remain explicit. Linear 90-day comparison with funding and protective stops remains outstanding. No real orders or main merge.
+
+
+### Linear research runner
+- Trading checks 46817663522 passed; historical comparison 46817663591 failed with BTCUSDT Bybit HTTP 403. No alternative exchange used.
+- f5840d3 adds research runner for eight strategies in long, short and both modes with opt-in isolated margin and protective stops. Funding events supplied explicitly; settlement after candle processing is approximate and can miss exits during settlement candle. Funding coverage, actual 90-day Linear history, chronological holdout and new CI remain unverified. No real orders.
