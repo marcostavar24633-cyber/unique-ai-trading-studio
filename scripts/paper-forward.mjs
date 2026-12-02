@@ -22,7 +22,7 @@ function log(message, error = false) {
 }
 
 async function acquireLock(statePath) {
-  const file = await open(`${statePath}.lock`, constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW, 0o600);
+  const file = await open(`${statePath}.lock`, constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
   try {
     if (!(await file.stat()).isFile()) throw new Error('Путь блокировки должен вести к обычному файлу');
     // Descriptor 3 is a duplicate of the parent's open file description, which retains the kernel lock.
