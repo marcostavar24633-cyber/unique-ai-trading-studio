@@ -51,3 +51,18 @@ export function walkForward(rows, config) {
     return { trainStart, start, end, winner, control };
   });
 }
+
+ // Fixed strategies evaluated on identical unseen windows, without selecting on control results.
+export function compareFixedStrategies(rows, config) {
+  validateHistory(rows);
+  const available = rows.length - warmup;
+  if (available < 100) throw new RangeError('Для сравнения нужно минимум 150 закрытых свечей');
+  const boundary = block => warmup + Math.floor(available * block / 5);
+  return Object.keys(strategies).map(strategy => ({
+    strategy,
+    windows: [2,3,4].map(block => ({
+      start: boundary(block), end: boundary(block+1),
+      ...run(rows, config, strategy, boundary(block), boundary(block+1))
+    }))
+  }));
+}
