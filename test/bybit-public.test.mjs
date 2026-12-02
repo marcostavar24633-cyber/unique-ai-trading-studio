@@ -56,3 +56,14 @@ test('malformed market and HTTP limits reject partial histories',async()=>{
   const wrong=createBybitPublic(async()=>Response.json({retCode:0,result:{symbol:'ETHUSDT',list:[row(1000)]}}));
   await assert.rejects(wrong.openInterestHistory(symbol),/Invalid Bybit/);
 });
+
+test('malformed REST envelopes and non-decimal records are rejected',async()=>{
+  for(const body of [null, [], {retCode:0,result:[]}]){
+    const api=createBybitPublic(async()=>Response.json(body));
+    await assert.rejects(api.trades('linear',symbol),/Invalid Bybit response/);
+  }
+  for(const record of [row('1e3'),row('0x10'),row(1000,'0x10'),row(1000,'1e3'),{timestamp:true,openInterest:'12'}]){
+    const api=createBybitPublic(async()=>page([record]));
+    await assert.rejects(api.openInterestHistory(symbol),/Invalid or duplicate/);
+  }
+});
