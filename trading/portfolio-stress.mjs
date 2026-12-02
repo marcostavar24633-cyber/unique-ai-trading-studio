@@ -18,11 +18,15 @@ export function stressPortfolio(series,options={},{
   const first=Object.values(series??{})[0]?.rows;
   if(!Array.isArray(first)||!Number.isSafeInteger(options.calibrationBars))throw new RangeError('Invalid stress history');
   const symbols=Object.keys(series).sort();
+  const {volumeParticipation:baselineParticipation,calibrationVolumeParticipation=baselineParticipation??null}=options;
   const ids=new Set();
   const prepared=scenarios.map(s=>{
     if(!s||typeof s.id!=='string'||!/^[a-z0-9-]{1,40}$/.test(s.id)||s.id==='baseline'||ids.has(s.id))throw new RangeError('Invalid stress scenario identity');
     ids.add(s.id);
     const {feeMultiplier=1,slippageMultiplier=1,shockFraction=0,shockOffset=0,shockSymbols=symbols,shockBars=null}=s;
+    const volumeParticipation=s.volumeParticipation===undefined?baselineParticipation:s.volumeParticipation;
+    if(volumeParticipation!==undefined&&(!Number.isFinite(volumeParticipation)||volumeParticipation<0||volumeParticipation>(baselineParticipation??1)))
+      throw new RangeError('Invalid stress volume participation');
     if(![feeMultiplier,slippageMultiplier,shockFraction].every(Number.isFinite)||feeMultiplier<1||slippageMultiplier<1||
       shockFraction<0||shockFraction>=0.9||!Number.isSafeInteger(shockOffset)||shockOffset<0||
       config.fee*feeMultiplier>0.05||config.slippage*slippageMultiplier>0.05)throw new RangeError('Invalid stress parameters');
@@ -32,7 +36,8 @@ export function stressPortfolio(series,options={},{
     if(shockFraction>0&&shockIndex>=first.length)throw new RangeError('Shock outside evaluation window');
     if(shockBars!==null&&(!shockFraction||!Number.isSafeInteger(shockBars)||shockBars<1||shockIndex+shockBars>=first.length))
       throw new RangeError('Invalid shock duration or recovery outside evaluation window');
-    return {id:s.id,feeMultiplier,slippageMultiplier,shockFraction,shockIndex,shockBars,shockSymbols:shockFraction?[...shockSymbols].sort():[]};
+    return {id:s.id,feeMultiplier,slippageMultiplier,shockFraction,shockIndex,shockBars,shockSymbols:shockFraction?[...shockSymbols].sort():[],
+      ...(volumeParticipation===undefined?{}:{volumeParticipation})};
   });
   const baseline=comparePortfolioAlgorithms(series,options);
   const baseByStrategy=new Map(baseline.results.map(r=>[r.strategy,r]));
@@ -46,13 +51,14 @@ export function stressPortfolio(series,options={},{
     const executionConfig={...config,fee:config.fee*s.feeMultiplier,slippage:config.slippage*s.slippageMultiplier};
     const calibrationConfig=costPolicy==='fixed-calibration'?baselineCalibration:{...baselineCalibration,
       fee:baselineCalibration.fee*s.feeMultiplier,slippage:baselineCalibration.slippage*s.slippageMultiplier};
-    const comparison=comparePortfolioAlgorithms(stressed,{...options,config:executionConfig,calibrationConfig});
+    const comparison=comparePortfolioAlgorithms(stressed,{...options,config:executionConfig,calibrationConfig,
+      volumeParticipation:s.volumeParticipation,calibrationVolumeParticipation});
     return {scenario:s,shockTime:s.shockFraction?first[s.shockIndex][0]:null,
       recoveryTime:s.shockBars===null?null:first[recoveryIndex][0],evidenceSummary:comparison.evidenceSummary,
       results:comparison.results.map(r=>{
         const base=baseByStrategy.get(r.strategy);
         return {strategy:r.strategy,returnFraction:r.returnFraction,maxDrawdown:r.maxDrawdown,equity:r.equity,
-          closedTrades:r.closedTrades,openPositions:r.openPositions,
+          closedTrades:r.closedTrades,openPositions:r.openPositions,...(r.execution?{execution:r.execution}:{}),
           returnDelta:r.returnFraction-base.returnFraction,drawdownDelta:r.maxDrawdown-base.maxDrawdown};
       })};
   });
@@ -65,10 +71,12 @@ export function stressPortfolio(series,options={},{
   const combinedEffects=[];
   for(const combined of results){
     const {scenario}=combined;
-    if(!scenario.shockFraction||!hasHigherCosts(scenario))continue;
+    if(!scenario.shockFraction||!hasHigherCosts(scenario)||scenario.volumeParticipation!==baselineParticipation)continue;
     const costs=results.find(({scenario:other})=>other.shockFraction===0&&
+      other.volumeParticipation===baselineParticipation&&
       other.feeMultiplier===scenario.feeMultiplier&&other.slippageMultiplier===scenario.slippageMultiplier);
     const gap=results.find(({scenario:other})=>!hasHigherCosts(other)&&
+      other.volumeParticipation===baselineParticipation&&
       other.shockFraction===scenario.shockFraction&&other.shockIndex===scenario.shockIndex&&other.shockBars===scenario.shockBars&&
       other.shockSymbols.join(',')===scenario.shockSymbols.join(','));
     if(!costs||!gap)continue;

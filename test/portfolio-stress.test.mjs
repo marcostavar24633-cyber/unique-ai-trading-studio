@@ -100,3 +100,15 @@ test('invalid scenarios fail before simulation',()=>{
     assert.throws(()=>stressPortfolio(make(),options,{scenarios:[{id:'bad-duration',...scenario}]}),/shock duration/);
   }
 });
+
+test('liquidity stress changes holdout fills while preserving calibration',()=>{
+  const result=stressPortfolio(make(),options,{scenarios:[{id:'dry-market',volumeParticipation:0}]});
+  const [scenario]=result.scenarios;
+  assert.deepEqual(scenario.evidenceSummary,result.baseline.evidenceSummary);
+  for(const row of scenario.results){
+    assert.equal(row.equity,options.config.balance);
+    assert.equal(row.execution.fullFills+row.execution.partialFills,0);
+  }
+  assert.ok(scenario.results.find(row=>row.strategy==='base').execution.noLiquidity>0);
+  assert.throws(()=>stressPortfolio(make(),{...options,volumeParticipation:0.1},{scenarios:[{id:'increase',volumeParticipation:0.2}]}),/volume participation/);
+});
