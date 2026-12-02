@@ -27,6 +27,7 @@
 <p id="liveFlowStatus" class="muted" role="status">NO TRADE · Живой поток выключен.</p>
 <p id="liveFlowBook" class="muted"></p>
 <p id="liveFlowTrades" class="muted"></p>
+<p id="liveFootprint" class="muted" style="white-space:pre-line"></p>
 <p id="flowResult" class="muted" role="status">Выберите пару и запросите снимок.</p>
 <h3>Деривативы · Bybit Linear</h3>
 <button id="derivativeRefresh">Обновить Open Interest и Funding Rate</button>
@@ -650,8 +651,10 @@ $('flowRefresh').onclick = async () => {
 let liveStream=null, liveEnabled=false, liveToken=0, liveBook=null, liveReady=false, liveTape=null, liveSubscribedAt=null, liveCandleAt=null;
 const liveGate=createLiveEntryGate();
 const liveStatus=$('liveFlowStatus'), liveBookNode=$('liveFlowBook'), liveTradeNode=$('liveFlowTrades');
+const liveFootprint=$('liveFootprint');
+function clearLiveValues(){liveBookNode.textContent='';liveTradeNode.textContent='';liveFootprint.textContent='';}
 function clearLive(message){
-  liveReady=false;liveBook=null;liveSubscribedAt=null;liveCandleAt=null;liveGate.reset();liveTape?.reset();liveBookNode.textContent='';liveTradeNode.textContent='';
+  liveReady=false;liveBook=null;liveSubscribedAt=null;liveCandleAt=null;liveGate.reset();liveTape?.reset();clearLiveValues();
   liveStatus.textContent='NO TRADE · '+message;
 }
 function stopLive(){
@@ -702,16 +705,18 @@ setInterval(()=>{
   if(!liveEnabled||!liveReady||!liveBook)return;
   const age=Date.now()-liveBook.time;
   if(age>15000||age< -5000){
-    liveBookNode.textContent='';liveTradeNode.textContent='';liveStatus.textContent='NO TRADE · Стакан устарел.';return;
+    clearLiveValues();liveStatus.textContent='NO TRADE · Стакан устарел.';return;
   }
   const candleAge=Date.now()-liveCandleAt;
   if(liveCandleAt===null||candleAge>90000||candleAge< -5000){
-    liveBookNode.textContent='';liveTradeNode.textContent='';liveStatus.textContent='NO TRADE · Поток свечей устарел.';return;
+    clearLiveValues();liveStatus.textContent='NO TRADE · Поток свечей устарел.';return;
   }
   const remaining=liveSubscribedAt===null?60:Math.max(0,Math.ceil((60000-(Date.now()-liveSubscribedAt))/1000));
-  const tape=remaining===0?liveTape?.summary():null;
+  const tape=remaining===0?liveTape?.summary({includeFootprint:true}):null;
   liveStatus.textContent=tape?'Bybit Spot · Стакан, свечи и сделки доступны. Не является торговым сигналом.':remaining>0?'NO TRADE · Накопление окна сделок: '+remaining+' с.':'NO TRADE · Нет актуальной ленты сделок для Order Flow.';
   liveTradeNode.textContent=tape?'Сделки за последние 60 с (наблюдаемый поток): '+tape.count+' · Buy '+tape.buy.toPrecision(6)+' / Sell '+tape.sell.toPrecision(6)+' · Δ '+tape.delta.toPrecision(6):'Лента сделок недоступна.';
+  liveFootprint.textContent=tape?'Footprint · до 5 цен с наибольшим объёмом за 60 с\n'+tape.footprint.map(level=>
+    level.price+' USDT · Buy '+level.buy.toPrecision(6)+' / Sell '+level.sell.toPrecision(6)+' · Δ '+level.delta.toPrecision(6)).join('\n'):'';
   liveBookNode.textContent='Bid '+liveBook.bid+' / Ask '+liveBook.ask+' USDT · спред '+liveBook.spreadBps.toFixed(2)+' б.п. · дисбаланс '+(100*liveBook.imbalance).toFixed(1)+'% · '+new Date(liveBook.time).toLocaleTimeString('ru-RU');
 },500);
 window.addEventListener('pagehide',()=>{liveEnabled=false;stopLive();$('liveFlowToggle').textContent='Включить живой поток Bybit';});

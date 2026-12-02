@@ -22,6 +22,25 @@ test('capacity loss blocks incomplete delta',()=>{
   const tape=createLiveTrades('BTCUSDT',{now:()=>100000,maxEntries:1});
   tape.ingest([trade('a',99000),trade('b',99500)]);
   assert.equal(tape.summary(),null);
+  assert.equal(tape.summary({includeFootprint:true}),null);
+});
+
+test('footprint groups exact prices, deduplicates executions and keeps the five busiest levels',()=>{
+  let time=100000;
+  const tape=createLiveTrades('BTCUSDT',{now:()=>time});
+  const buy=trade('a',time,'Buy','2');
+  tape.ingest([buy,{...buy,p:'0100.00'},{...trade('b',time,'Sell','1'),p:'100.0'},
+    {...trade('c',time,'Buy','4'),p:'100.000000000000001'},
+    ...[101,102,103,104].map(price=>({...trade(String(price),time,'Buy','1'),p:String(price)}))]);
+  const result=tape.summary({includeFootprint:true});
+  assert.equal(result.count,7);
+  assert.equal(result.footprint.length,5);
+  assert.deepEqual(result.footprint.slice(0,2),[
+    {price:'100.000000000000001',buy:4,sell:0,delta:4},
+    {price:'100',buy:2,sell:1,delta:1}
+  ]);
+  time+=60001;
+  assert.equal(tape.summary({includeFootprint:true}),null);
 });
 
 test('public trades reject hexadecimal and exponent strings',()=>{
