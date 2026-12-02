@@ -1,4 +1,4 @@
-import {sizeLong,validateConfig} from './risk.mjs';
+import {longEntryPrices,sizeLong,validateConfig} from './risk.mjs';
 import {defaults} from './paper.mjs';
 import {assessPortfolio} from './portfolio-risk.mjs';
 import {validateHistory} from './candles.mjs';
@@ -78,9 +78,12 @@ export function createPortfolioPaper(options={},checkpoint){
       }
       const distance=signal.risk;
       if(!Number.isFinite(distance)||distance<=0){decisions.push({symbol,allowed:false,reasons:['INVALID_SIGNAL']});continue;}
-      const order=sizeLong(cash,bars[symbol][1],distance,config);
+      const open=bars[symbol][1];
+      const order=sizeLong(cash,open,distance,config);
       if(!order||!Object.values(order).every(Number.isFinite)||order.cost>cash+1e-8){
-        decisions.push({symbol,allowed:false,reasons:['INSUFFICIENT_CAPITAL']});continue;
+        const {stop}=longEntryPrices(open,distance,slippage);
+        const reason=Number.isFinite(stop)&&stop>=open?'STOP_REACHED_AT_OPEN':'INSUFFICIENT_CAPITAL';
+        decisions.push({symbol,allowed:false,reasons:[reason]});continue;
       }
       // A position already beyond its stop at the open blocks new risk until resolved.
       const existing=[...positions.values()].map(p=>({category:'spot',symbol:p.symbol,qty:p.qty,price:p.mark,stop:p.stop}));

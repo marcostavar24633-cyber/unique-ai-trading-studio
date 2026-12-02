@@ -8,10 +8,14 @@ export function validateConfig({ balance, fee, slippage, risk, exposure, drawdow
   }
 }
 
+export function longEntryPrices(open, distance, slippage, levels) {
+  const entry = open * (1 + slippage);
+  return { entry, stop: levels?.stop ?? entry - distance };
+}
+
 export function sizeLong(cash, open, distance, config, levels) {
   if (![cash, open, distance, config.slippage, config.fee, config.exposure, config.risk].every(Number.isFinite) || cash <= 0 || open <= 0 || distance <= 0 || config.slippage < 0 || config.slippage > .05 || config.fee < 0 || config.fee > .05 || config.exposure <= 0 || config.exposure > 1 || config.risk <= 0 || config.risk > .05) return null;
-  const entry = open * (1 + config.slippage);
-  const stop = levels?.stop ?? entry - distance;
+  const { entry, stop } = longEntryPrices(open, distance, config.slippage, levels);
   // The candle's opening price is the first market price used for stop checks.
   if (!(stop > 0 && stop < open)) return null;
   const unitCost = entry * (1 + config.fee);

@@ -67,6 +67,7 @@ test('slipped entries cannot open with a stop already reached at the market open
   const engine=createPortfolioPaper({...config,slippage:0.01});
   const decisions=engine.step({time,bars:bars(time),signals:{BTCUSDT:{risk:0.5},ETHUSDT:{risk:3}},allowEntry:true});
   assert.equal(decisions[0].allowed,false);
+  assert.deepEqual(decisions[0].reasons,['STOP_REACHED_AT_OPEN']);
   assert.equal(decisions[1].allowed,true);
   const state=engine.snapshot();
   assert.deepEqual(state.journal,[]);
