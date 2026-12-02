@@ -1,6 +1,18 @@
 import { compareFixedStrategies } from '../trading/backtest.mjs';
 import { defaults } from '../trading/paper.mjs';
 import { readFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
+
+async function fetchPage(url, symbol) {
+ for(let attempt=1;attempt<=3;attempt++) {
+  const response=await fetch(url,{signal:AbortSignal.timeout(20000)});
+  if(!response.ok) throw Error(symbol+' Bybit HTTP '+response.status);
+  const page=await response.json();
+  if(page?.retCode!==10016 || attempt===3) return page;
+  await delay(500*attempt);
+ }
+}
+
 const dataset = process.argv[3] ? JSON.parse(await readFile(process.argv[3],'utf8')) : null;
 if (dataset && (dataset.source !== 'Bybit Spot' || dataset.interval !== '5m')) throw Error('Invalid dataset metadata');
 const end = Number(process.argv[2] ?? 1796083199999);
@@ -21,15 +33,13 @@ for (const symbol of ['BTCUSDT','ETHUSDT','SOLUSDT']) {
  for(let cursor=end;combined.length<count;) {
  url.searchParams.set('end',String(cursor));
  url.searchParams.set('limit',String(Math.min(1000,count-combined.length)));
- const response=await fetch(url,{signal:AbortSignal.timeout(20000)});
- if (!response.ok) throw Error(symbol+' Bybit HTTP '+response.status);
- const page=await response.json();
- if(page?.retCode!==0 || page.result?.symbol!==symbol || page.result?.category!=='spot' || !Array.isArray(page.result.list) || !page.result.list.length) throw Error('Invalid Bybit page');
+ const page=await fetchPage(url,symbol);
+ if(page?.retCode!==0 || page.result?.symbol!==symbol || page.result?.category!=='spot' || !Array.isArray(page.result.list) || !page.result.list.length) throw Error(`${symbol} invalid Bybit page at ${cursor} (retCode ${page?.retCode ?? 'missing'})`);
  const times=page.result.list.map(row=>Number(row[0]));
  if(times.some(t=>!Number.isSafeInteger(t)||t>cursor)) throw Error('Invalid Bybit timestamps');
  combined.push(...page.result.list);
  cursor=Math.min(...times)-1;
- await new Promise(resolve=>setTimeout(resolve,150));
+ await delay(150);
  }
  body={retCode:0,result:{symbol,category:'spot',list:combined}};
  }
