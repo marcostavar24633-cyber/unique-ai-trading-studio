@@ -37,9 +37,19 @@
 <div class="toolbar"><h2>Исторический повтор</h2><form method="dialog"><button>Закрыть повтор</button></form></div>
 <p id="replaySource" class="muted"></p>
 <div id="replaySetup">
+<div class="toolbar">
+<label>ESPORTSUSDT Linear <select id="replayLinearInterval"><option value="1">1 мин</option><option value="5" selected>5 мин</option><option value="15">15 мин</option></select></label>
+<button id="replayLoadLinear">Загрузить 14 дней ESPORTSUSDT</button>
+<label>Или импортировать JSON <input id="replayImportLinear" type="file" accept=".json,application/json"></label>
+</div>
 <label>Старт показа <input id="replayStartTime" type="datetime-local"></label>
 <button id="replayBegin">Начать повтор</button>
 <button id="replayDemo">Запустить демо</button>
+<div class="toolbar">
+<label><input id="replayBreakEven" type="checkbox"> Безубыток после закрытия свечи на +1R</label>
+<label>Лимит позиции, мин <input id="replayTimeLimit" type="number" min="0" max="1440" step="1" value="0"></label>
+</div>
+<p class="muted">0 минут — без лимита. Стоп и цель проверяются до закрытия по времени.</p>
 </div>
 <section id="replayRun" hidden>
 <canvas id="replayChart" width="800" height="250" style="width:100%;height:auto" role="img" aria-label="График открытых исторических свечей"></canvas>
@@ -54,11 +64,11 @@
 </div>
 <p id="replayBalance"></p>
 <p id="replayIndicators" class="muted" aria-label="Индикаторы показанных свечей"></p>
-<div class="scan-scroll"><table><caption>Журнал повтора</caption><thead><tr><th>Время выхода</th><th>Причина</th><th>P/L, USDT</th></tr></thead><tbody id="replayJournal"></tbody></table></div>
+<div class="scan-scroll"><table><caption>Журнал повтора</caption><thead><tr><th>Время выхода</th><th>Причина</th><th>P/L, USDT</th><th>P/L, R</th><th>В пользу, R</th></tr></thead><tbody id="replayJournal"></tbody></table></div>
 </section>
 <p id="replayStatus" role="status" aria-live="polite"></p>
 </dialog><script type="module">
-import {downloadLinearResearchHistory} from "./trading/history-download.mjs";
+import {downloadLinearResearchHistory, validateEsportsReplay} from "./trading/history-download.mjs";
 import { rsi, ema, technical, strength, marketRegime, structure, volumeSummary, divergences } from "./trading/analytics.mjs";
 import { setupTrade, strategies, warmup } from "./trading/strategies.mjs";
 import { evaluate, walkForward, advance } from "./trading/backtest.mjs";
@@ -238,6 +248,7 @@ $('backtest').onclick = () => {
 
 let replay;
 let replayHistory;
+let replayDownload;
 function renderReplay(note=''){
   const {rows,state,journal,ended,canEnter,pending}=replay.view();
   const canvas=$('replayChart'),ctx=canvas.getContext('2d');
@@ -276,20 +287,25 @@ function renderReplay(note=''){
   $('replayStep').disabled=ended;
   $('replayFast').disabled=ended||(!pending&&!state.position);
   $('replayBalance').textContent=`${new Date(rows.at(-1)[0]).toLocaleString('ru-RU')} · закрытие ${price} · средства ${money(state.equity)} USDT · `+
-    (state.position?`${(state.position.side??'long').toUpperCase()} от ${Number(state.position.entry.toPrecision(7))}`:
+    (state.position?`${(state.position.side??'long').toUpperCase()} от ${Number(state.position.entry.toPrecision(7))} · стоп ${number(state.position.stop)} · цель ${number(state.position.target)}`:
       pending?'Вход запланирован':'Позиции нет');
   $('replayStatus').textContent=note;
   $('replayJournal').replaceChildren();
   for(const item of journal.slice(-10).reverse()){
     const row=$('replayJournal').insertRow();
-    for(const value of [new Date(item.exitTime).toLocaleString('ru-RU'),item.reason,money(item.pnl)]){
+    for(const value of [new Date(item.exitTime).toLocaleString('ru-RU'),item.reason,money(item.pnl),item.netR.toFixed(2),item.favorableR.toFixed(2)]){
       row.insertCell().textContent=value;
     }
   }
 }
 
-function startReplay(rows,duration,time,note){
-  replay=createManualReplay(rows,duration,time,config());
+function startReplay(rows,duration,time,note,fundingEvents){
+  if(!$('replayTimeLimit').reportValidity()||$('replayTimeLimit').value==='')return;
+  const breakEven=$('replayBreakEven').checked;
+  const maxHoldMinutes=Number($('replayTimeLimit').value);
+  replay=createManualReplay(rows,duration,time,config(),{fundingEvents,breakEven,maxHoldMinutes});
+  $('replaySource').textContent+=(breakEven?' · Безубыток +1R':' · Фиксированный стоп')+
+    (maxHoldMinutes?` · Лимит ${maxHoldMinutes} мин`:'');
   $('replaySetup').hidden=true;
   $('replayRun').hidden=false;
   renderReplay(note);
@@ -297,26 +313,73 @@ function startReplay(rows,duration,time,note){
 
 $('openReplay').onclick=()=>{
   replay=null;
-  replayHistory=historyCache?.key===historyKey()?historyCache.rows:null;
+  replayHistory=historyCache?.key===historyKey()
+    ?{rows:historyCache.rows,duration:intervalMs(intervalCodes[$('interval').value])}:null;
   $('replaySetup').hidden=false;
   $('replayRun').hidden=true;
   $('replayBegin').disabled=!replayHistory;
-  $('replayStop').value=$('replayTarget').value='';
+  $('replayStop').value=$('replayTarget').value=$('replayImportLinear').value='';
   $('replaySource').textContent=replayHistory
-    ? `${$('symbol').value} · ${$('interval').value} · ${new Date(replayHistory[0][0]).toLocaleString('ru-RU')} — ${new Date(replayHistory.at(-1)[0]).toLocaleString('ru-RU')}`
+    ? `${$('symbol').value} · ${$('interval').value} · ${new Date(replayHistory.rows[0][0]).toLocaleString('ru-RU')} — ${new Date(replayHistory.rows.at(-1)[0]).toLocaleString('ru-RU')}`
     : 'Для своего периода загрузите историю в разделе бэктеста. Демо доступно сразу.';
   $('replayStatus').textContent='';
   $('replayDialog').showModal();
 };
 
+$('replayDialog').addEventListener('close',()=>replayDownload?.abort());
+function showLinearReplayHistory(data){
+  replayHistory=validateEsportsReplay(data);
+  $('replaySource').textContent=`ESPORTSUSDT · Bybit Linear · ${data.interval} · ${new Date(data.start).toLocaleString('ru-RU')} — ${new Date(data.end).toLocaleString('ru-RU')}`;
+  $('replayStatus').textContent='Данные проверены. Выберите дату старта внутри периода.';
+}
+$('replayImportLinear').onchange=async()=>{
+  const input=$('replayImportLinear');
+  const file=input.files[0];
+  if(!file)return;
+  try{
+    if(file.size>16*1024*1024)throw Error('Размер файла превышает 16 МБ.');
+    const data=JSON.parse(await file.text());
+    if(!$('replayDialog').open||input.files[0]!==file)return;
+    showLinearReplayHistory(data);
+    $('replayBegin').disabled=false;
+  }catch(error){$('replayStatus').textContent='Импорт отменён · '+error.message;}
+};
+$('replayLoadLinear').onclick=async()=>{
+  const controller=new AbortController();
+  replayDownload=controller;
+  const intervalMinutes=Number($('replayLinearInterval').value);
+  $('replayLoadLinear').disabled=$('replayImportLinear').disabled=$('replayLinearInterval').disabled=$('replayDemo').disabled=$('replayBegin').disabled=true;
+  $('replayStatus').textContent='Запрашиваем историю ESPORTSUSDT.';
+  try{
+    const data=await downloadLinearResearchHistory({
+      symbol:'ESPORTSUSDT',days:14,intervalMinutes,signal:controller.signal,
+      fetcher:(url,options)=>fetch(url,{...options,signal:AbortSignal.any([controller.signal,AbortSignal.timeout(20000)])}),
+      onProgress:(stage,count,total)=>{
+        $('replayStatus').textContent=stage==='funding'?'Проверяем ставки финансирования.':
+          `${stage==='candles'?'Торговые свечи':'Mark Price'} · ${count} / ${total}`;
+      }
+    });
+    controller.signal.throwIfAborted();
+    showLinearReplayHistory(data);
+  }catch(error){
+    if(!controller.signal.aborted)$('replayStatus').textContent='История недоступна · '+error.message+'. Можно импортировать JSON.';
+  }finally{
+    if(replayDownload===controller){
+      replayDownload=null;
+      $('replayLoadLinear').disabled=$('replayImportLinear').disabled=$('replayLinearInterval').disabled=$('replayDemo').disabled=false;
+      $('replayBegin').disabled=!replayHistory;
+    }
+  }
+};
+
 $('replayBegin').onclick=()=>{
   try{
-    const duration=intervalMs(intervalCodes[$('interval').value]);
+    const {rows,duration,fundingEvents}=replayHistory;
     const start=new Date($('replayStartTime').value).getTime();
-    const first=replayHistory.find(([time])=>time+duration>start)?.[0];
-    const visible=replayHistory.findIndex(([time])=>time===first)-1;
+    const first=rows.find(([time])=>time+duration>start)?.[0];
+    const visible=rows.findIndex(([time])=>time===first)-1;
     if(!Number.isFinite(start)||visible<0)throw Error('Выберите дату внутри загруженной истории.');
-    startReplay(replayHistory,duration,replayHistory[visible][0],'Будущие свечи скрыты.');
+    startReplay(rows,duration,rows[visible][0],'Будущие свечи скрыты.',fundingEvents);
   }catch(error){$('replayStatus').textContent=error.message;}
 };
 

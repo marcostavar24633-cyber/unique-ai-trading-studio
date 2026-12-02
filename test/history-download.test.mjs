@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {downloadLinearHistory, downloadLinearResearchHistory} from '../trading/history-download.mjs';
+import {downloadLinearHistory, downloadLinearResearchHistory, validateEsportsReplay} from '../trading/history-download.mjs';
 const end=1796000100000;
 function fixture({gap=false}={}){
  let calls=0;
@@ -86,4 +86,19 @@ test('cancellation after candle progress prevents the next stage',async()=>{
   onProgress:()=>controller.abort()
  }),{name:'AbortError'});
  assert.equal(fetcher.calls(),1);
+});
+
+test('ESPORTS import requires the four-hour funding schedule and aligned mark price',()=>{
+ const duration=900000;
+ const rows=Array.from({length:14*96},(_,i)=>[i*duration,100,101,99,100,10]);
+ const markPriceRows=rows.map(row=>row.slice(0,5));
+ const fundingEvents=Array.from({length:14*6},(_,i)=>({
+  time:i*4*3600000, rate:0.001, symbol:'ESPORTSUSDT',markPrice:100
+ }));
+ const data={source:'Bybit Linear',symbol:'ESPORTSUSDT',interval:'15m',
+  start:0,end:rows.length*duration,rows,markPriceRows,fundingEvents};
+ assert.equal(validateEsportsReplay(data).fundingEvents.length,84);
+ assert.throws(()=>validateEsportsReplay({...data,fundingEvents:fundingEvents.slice(1)}),/funding history/);
+ fundingEvents[0].markPrice=101;
+ assert.throws(()=>validateEsportsReplay(data),/Mark Price/);
 });

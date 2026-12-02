@@ -1,3 +1,5 @@
+import {validateSnapshot} from './candles.mjs';
+
 export function downloadLinearHistory(options){
  return downloadCandleHistory(options, false);
 }
@@ -14,7 +16,7 @@ async function downloadCandleHistory({symbol,days=90,intervalMinutes=5,end=Math.
  const endpoint=markPrice?'mark-price-kline':'kline';
  const width=markPrice?5:6;
  const duration=intervalMinutes*60000;
- if(![1,5].includes(intervalMinutes)||!['BTCUSDT','ETHUSDT','SOLUSDT'].includes(symbol)||!Number.isInteger(days)||days<1||days>90||!Number.isSafeInteger(end)||end%duration||end>Date.now())throw new RangeError('Invalid history request');
+ if(![1,5,15].includes(intervalMinutes)||!['BTCUSDT','ETHUSDT','SOLUSDT','ESPORTSUSDT'].includes(symbol)||!Number.isInteger(days)||days<1||days>90||!Number.isSafeInteger(end)||end%duration||end>Date.now())throw new RangeError('Invalid history request');
  const count=days*1440/intervalMinutes,start=end-count*duration,rows=[];
  let cursor=end-1;
  while(rows.length<count){
@@ -38,7 +40,7 @@ async function downloadCandleHistory({symbol,days=90,intervalMinutes=5,end=Math.
 }
 
 export async function downloadFundingHistory({symbol,start,end,fetcher=fetch,signal}){
- if(!['BTCUSDT','ETHUSDT','SOLUSDT'].includes(symbol)||!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start>=end)throw new RangeError('Invalid funding range');
+ if(!['BTCUSDT','ETHUSDT','SOLUSDT','ESPORTSUSDT'].includes(symbol)||!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start>=end)throw new RangeError('Invalid funding range');
  const events=[];
  let cursor=end-1;
  while(cursor>=start){
@@ -61,9 +63,7 @@ export async function downloadFundingHistory({symbol,start,end,fetcher=fetch,sig
  return events;
 }
 
-// The research export requires the standard eight-hour schedule for these
-// contracts. Reject gaps and schedule changes rather than assuming zero funding.
-const FUNDING_INTERVAL_MS=8*60*60*1000;
+// Reject gaps and schedule changes rather than assuming zero funding.
 
 export async function downloadLinearResearchHistory({onProgress=()=>{},...options}={}){
  const candles=await downloadLinearHistory({
@@ -81,14 +81,34 @@ export async function downloadLinearResearchHistory({onProgress=()=>{},...option
 }
 
 export function alignResearchFunding({symbol,start,end,interval},markPriceRows,events){
- const firstFunding=Math.ceil(start/FUNDING_INTERVAL_MS)*FUNDING_INTERVAL_MS;
- const expectedCount=Math.ceil((end-firstFunding)/FUNDING_INTERVAL_MS);
+ const fundingInterval=(symbol==='ESPORTSUSDT'?4:8)*3600000;
+ const firstFunding=Math.ceil(start/fundingInterval)*fundingInterval;
+ const expectedCount=Math.ceil((end-firstFunding)/fundingInterval);
  if(!Array.isArray(events)||events.length!==expectedCount||events.some((event,index)=>
-  event?.time!==firstFunding+index*FUNDING_INTERVAL_MS||event.symbol!==symbol||!Number.isFinite(event.rate)
+  event?.time!==firstFunding+index*fundingInterval||event.symbol!==symbol||!Number.isFinite(event.rate)
  )){
   throw Error('Incomplete or invalid funding history');
  }
  return events.map(({time,rate})=>({
-  time,rate,symbol,markPrice:markPriceRows[(time-start)/(interval==='1m'?60000:300000)][1]
+  time,rate,symbol,markPrice:markPriceRows[(time-start)/(Number.parseInt(interval??'5m',10)*60000)][1]
  }));
+}
+
+export function validateEsportsReplay(data){
+ const duration=({'1m':60000,'5m':300000,'15m':900000})[data?.interval];
+ const count=14*86400000/duration;
+ if(data?.source!=='Bybit Linear'||data.symbol!=='ESPORTSUSDT'||!duration||
+    !Number.isSafeInteger(data.end)||data.end%duration!==0||data.end>Date.now()||
+    data.start!==data.end-count*duration||!Array.isArray(data.rows)||data.rows.length!==count||
+    !Array.isArray(data.markPriceRows)||data.markPriceRows.length!==count||
+    data.markPriceRows.some(row=>!Array.isArray(row)||row.length!==5)){
+  throw new RangeError('Требуется полная 14-дневная история Bybit Linear для ESPORTSUSDT.');
+ }
+ validateSnapshot(data.rows,duration,data.end,count);
+ validateSnapshot(data.markPriceRows.map(row=>[...row,0]),duration,data.end,count);
+ const fundingEvents=alignResearchFunding(data,data.markPriceRows,data.fundingEvents);
+ if(fundingEvents.some((event,index)=>event.markPrice!==data.fundingEvents[index].markPrice)){
+  throw new RangeError('Цена финансирования не совпадает с Mark Price.');
+ }
+ return {rows:data.rows,duration,fundingEvents};
 }

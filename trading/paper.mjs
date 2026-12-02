@@ -43,7 +43,7 @@ function validateCheckpoint(state) {
 }
 
 export function createPaper(config = defaults, checkpoint, {approveEntry = () => true, allowShort = false, futuresMargin = false, maintenanceRate = .005, protectiveStops = false} = {}) {
-  if (typeof protectiveStops !== 'boolean') throw new TypeError('Invalid protective stop policy');
+  if (typeof protectiveStops !== 'boolean' && protectiveStops !== 'breakEven') throw new TypeError('Invalid protective stop policy');
   if (typeof approveEntry !== 'function') throw new TypeError('Invalid entry approval policy');
   config = { dailyLoss: defaults.dailyLoss, weeklyLoss: defaults.weeklyLoss, ...config };
   validateConfig(config);
@@ -142,7 +142,7 @@ export function createPaper(config = defaults, checkpoint, {approveEntry = () =>
     }
     if (position && protectiveStops) {
       position.initialStop ??= position.stop;
-      position.stop = protectiveStop(position, close, {fee, slippage});
+      position.stop = protectiveStop(position, close, {fee, slippage, trailR: protectiveStops==='breakEven'?Number.MAX_VALUE:2});
     }
     mark();
   }
@@ -160,8 +160,8 @@ export function createPaper(config = defaults, checkpoint, {approveEntry = () =>
     return flow;
   }
 
-  function finish() {
-    if (position) exit(lastTime, lastPrice, 'Конец периода');
+  function finish(reason = 'Конец периода') {
+    if (position) exit(lastTime, lastPrice, reason);
     mark();
   }
 
