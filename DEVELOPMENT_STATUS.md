@@ -132,3 +132,8 @@ CI 1c95de9 run 46799319329: 217/217, mock reconnect пройден. cb2ce43 и c
 - CI 46817771209 passed before new linear regression tests; historical CI 46817771222 failed. Commit 82a3aa5 adds two regression tests covering 24 combinations and invalid funding events. New test execution pending; no acceptance of actual funding coverage or 90-day history.
 
 - CI 46818019785 passed linear regression tests; historical CI 46818020039 failed. d0b0a8f and f7f11df settle aligned funding before candle entries/exits. Added regression tests for same-candle exit and new entry exclusion. New CI pending; exact exchange timing and actual history still unverified.
+
+
+## 02.12.2026 — безопасное чтение статуса ETH50
+
+Исходный HEAD f7b86e3: PR #1 mergeable, Trading checks 46818168271 success. Historical comparison 46818168192 failed; журнал подтверждает BTCUSDT Bybit HTTP 403. Без обхода ограничений. CLI статуса теперь открывает только обычный файл без следования символьным ссылкам и без блокирующего открытия FIFO (d503a13); Linux-регрессия a5d3a32 проверяет ссылки, FIFO, каталог и сохранность исходного состояния. CI теста на момент записи: []. Отдельный облачный процесс, постоянный диск, живой поток, восстановление и 72 часа не подтверждены. Без merge и реальных ордеров.
