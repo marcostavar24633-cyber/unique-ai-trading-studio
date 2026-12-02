@@ -76,7 +76,10 @@ export function createPortfolioPaper(options={},checkpoint){
       const signal=Object.hasOwn(signals,symbol)?signals[symbol]:null;
       if(!signal||positions.has(symbol))continue;
       if(allowEntry!==true||halted||killSwitch||dailyHalted||weeklyHalted){
-        decisions.push({symbol,allowed:false,reasons:['ENTRY_BLOCKED']});continue;
+        const reasons=['ENTRY_BLOCKED'];
+        if(dailyHalted)reasons.push('DAILY_LOSS_LIMIT');
+        if(weeklyHalted)reasons.push('WEEKLY_LOSS_LIMIT');
+        decisions.push({symbol,allowed:false,reasons});continue;
       }
       if(pendingProtectiveExit){decisions.push({symbol,allowed:false,reasons:['PENDING_PROTECTIVE_EXIT']});continue;}
       const distance=signal.risk;
