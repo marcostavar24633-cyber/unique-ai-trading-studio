@@ -32,6 +32,16 @@ test('opening liquidity uses previous candle volume and reports partial fills',(
   const result=portfolioBacktest(series,options);
   assert.ok(result.execution.partialFills>0);
   assert.ok(result.execution.fillFraction>0&&result.execution.fillFraction<1);
+  assert.deepEqual(Object.keys(result.execution.byMarket),['BTCUSDT','ETHUSDT']);
+  const markets=Object.values(result.execution.byMarket);
+  for(const field of ['requestedNotional','filledNotional','fullFills','partialFills','noLiquidity']){
+    assert.equal(markets.reduce((sum,market)=>sum+market[field],0),result.execution[field]);
+  }
+  for(const [symbol,market] of Object.entries(result.execution.byMarket)){
+    const filled=[...result.portfolio.positions,...result.portfolio.journal]
+      .filter(entry=>entry.symbol===symbol).reduce((sum,entry)=>sum+entry.qty*entry.entry,0);
+    assert.ok(Math.abs(market.filledNotional-filled)<1e-8);
+  }
   const entries=[...result.portfolio.positions,...result.portfolio.journal];
   const filled=entries.reduce((sum,entry)=>sum+entry.qty*entry.entry,0);
   assert.ok(Math.abs(result.execution.filledNotional-filled)<1e-8);

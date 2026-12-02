@@ -31,11 +31,12 @@ export function portfolioBacktest(series,{duration,cutoff,strategy='base',benchm
   }
   const session=createPortfolioSession(config,{maxPoints});
   const audit={accepted:0,rejected:0,reasons:{}};
-  const execution=volumeParticipation===undefined?null:{volumeParticipation,fullFills:0,partialFills:0,noLiquidity:0,
-    requestedNotional:0,filledNotional:0};
+  const emptyExecution=()=>({fullFills:0,partialFills:0,noLiquidity:0,requestedNotional:0,filledNotional:0});
+  const executionByMarket=volumeParticipation===undefined?null:
+    Object.fromEntries(symbols.map(symbol=>[symbol,emptyExecution()]));
   for(let i=start;i<reference.length;i++){
     const time=reference[i][0],bars={},signals={},past={};
-    const openingLiquidity=execution?{}:undefined;
+    const openingLiquidity=executionByMarket?{}:undefined;
     // Future windows remain invisible. An undated window cannot be assigned to the future.
     const evidence=isAdaptive?{...adaptive.evidence,windows:adaptive.evidence.windows.filter(window=>
       !Number.isSafeInteger(window?.controlEnd)||window.controlEnd<=time)}:null;
@@ -62,30 +63,39 @@ export function portfolioBacktest(series,{duration,cutoff,strategy='base',benchm
     // Both signal and correlation inputs end before the simulated execution candle.
     const correlations=Object.keys(signals).length?marketMatrix(past,{duration,cutoff:time,benchmark,periods}):null;
     for(const decision of session.step({time,bars,signals,correlations,allowEntry:true,openingLiquidity})){
-      if(execution&&decision.execution){
+      const marketExecution=executionByMarket?.[decision.symbol];
+      if(marketExecution&&decision.execution){
         // Use the same opening price for both volumes and a common quote currency across markets.
         const open=bars[decision.symbol][1];
-        execution.requestedNotional+=decision.execution.requestedQty*open;
-        execution.filledNotional+=decision.execution.filledQty*open;
+        marketExecution.requestedNotional+=decision.execution.requestedQty*open;
+        marketExecution.filledNotional+=decision.execution.filledQty*open;
       }
       if(decision.allowed){
         audit.accepted++;
-        if(execution){
-          if(decision.execution.cancelledQty>0)execution.partialFills++;
-          else execution.fullFills++;
+        if(marketExecution){
+          if(decision.execution.cancelledQty>0)marketExecution.partialFills++;
+          else marketExecution.fullFills++;
         }
       }
       else{
         audit.rejected++;
-        if(execution&&decision.reasons.includes('NO_OPENING_LIQUIDITY'))execution.noLiquidity++;
+        if(marketExecution&&decision.reasons.includes('NO_OPENING_LIQUIDITY'))marketExecution.noLiquidity++;
         for(const reason of decision.reasons)audit.reasons[reason]=(audit.reasons[reason]??0)+1;
       }
     }
   }
-  if(execution){
-    if(!Number.isFinite(execution.requestedNotional)||!Number.isFinite(execution.filledNotional))
+  let execution;
+  if(executionByMarket){
+    const totals=emptyExecution();
+    const fields=Object.keys(totals);
+    for(const market of Object.values(executionByMarket)){
+      for(const field of fields)totals[field]+=market[field];
+      market.fillFraction=market.requestedNotional>0?market.filledNotional/market.requestedNotional:null;
+    }
+    if(!Number.isFinite(totals.requestedNotional)||!Number.isFinite(totals.filledNotional))
       throw new RangeError('Portfolio execution notional overflow');
-    execution.fillFraction=execution.requestedNotional>0?execution.filledNotional/execution.requestedNotional:null;
+    execution={volumeParticipation,...totals,fillFraction:totals.requestedNotional>0?totals.filledNotional/totals.requestedNotional:null,
+      byMarket:executionByMarket};
   }
   return {strategy,symbols,duration,periods,startTime:reference[start][0],endTime:reference.at(-1)[0]+duration,
     barsProcessed:reference.length-start,audit,...(isAdaptive?{routing}:{}),...(execution?{execution}:{}),...session.snapshot()};
