@@ -70,12 +70,15 @@ export function createPortfolioPaper(options={},checkpoint){
       weeklyHalted||=weekStart>0&&(weekStart-value)/weekStart>=config.weeklyLoss;
     }
     markRisk();
+    // Keep entries blocked for this batch until positions through their stops are settled.
+    const pendingProtectiveExit=[...positions.values()].some(position=>position.mark<=position.stop);
     for(const symbol of symbols){
       const signal=Object.hasOwn(signals,symbol)?signals[symbol]:null;
       if(!signal||positions.has(symbol))continue;
       if(allowEntry!==true||halted||killSwitch||dailyHalted||weeklyHalted){
         decisions.push({symbol,allowed:false,reasons:['ENTRY_BLOCKED']});continue;
       }
+      if(pendingProtectiveExit){decisions.push({symbol,allowed:false,reasons:['PENDING_PROTECTIVE_EXIT']});continue;}
       const distance=signal.risk;
       if(!Number.isFinite(distance)||distance<=0){decisions.push({symbol,allowed:false,reasons:['INVALID_SIGNAL']});continue;}
       const open=bars[symbol][1];
@@ -85,9 +88,7 @@ export function createPortfolioPaper(options={},checkpoint){
         const reason=Number.isFinite(stop)&&stop>=open?'STOP_REACHED_AT_OPEN':'INSUFFICIENT_CAPITAL';
         decisions.push({symbol,allowed:false,reasons:[reason]});continue;
       }
-      // A position already beyond its stop at the open blocks new risk until resolved.
       const existing=[...positions.values()].map(p=>({category:'spot',symbol:p.symbol,qty:p.qty,price:p.mark,stop:p.stop}));
-      if(existing.some(p=>p.price<=p.stop)){decisions.push({symbol,allowed:false,reasons:['PENDING_PROTECTIVE_EXIT']});continue;}
       const candidate={category:'spot',symbol,qty:order.qty,price:order.cost/order.qty,stop:net(order.stop,1)};
       let risk;
       try{

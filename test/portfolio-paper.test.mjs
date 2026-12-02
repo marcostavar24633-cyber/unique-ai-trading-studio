@@ -74,6 +74,24 @@ test('slipped entries cannot open with a stop already reached at the market open
   assert.equal(state.positions[0].symbol,'ETHUSDT');
 });
 
+test('a gapped stop blocks new orders before sizing and releases the gate on the next bar',()=>{
+  const slippage=0.01;
+  const engine=createPortfolioPaper({...config,slippage});
+  engine.step({time,bars:bars(time),signals:{BTCUSDT:{risk:5}},allowEntry:true});
+  const next=time+60000;
+  const gapOpen=95.5;
+  const decisions=engine.step({time:next,bars:{...bars(next),BTCUSDT:[next,gapOpen,96,95,gapOpen,10]},
+    signals:{ETHUSDT:{risk:0.5}},allowEntry:true});
+  assert.deepEqual(decisions,[{symbol:'ETHUSDT',allowed:false,reasons:['PENDING_PROTECTIVE_EXIT']}]);
+  const state=engine.snapshot();
+  assert.deepEqual(state.positions,[]);
+  assert.equal(state.journal[0].reason,'STOP_GAP');
+  assert.equal(state.journal[0].exitPrice,gapOpen*(1-slippage));
+  const later=next+60000;
+  const retry=engine.step({time:later,bars:bars(later),signals:{ETHUSDT:{risk:3}},allowEntry:true});
+  assert.deepEqual(retry,[{symbol:'ETHUSDT',allowed:true,reasons:[]}]);
+});
+
 
 test('JSON checkpoint restores positions, risk limits and deterministic continuation',()=>{
   const engine=createPortfolioPaper(config);
