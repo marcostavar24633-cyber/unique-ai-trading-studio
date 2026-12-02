@@ -186,8 +186,60 @@ $('symbol').onchange=$('interval').onchange=()=>{candles=[];closedSnapshot=[];sh
 const pairs=['BTCUSDT','ETHUSDT','SOLUSDT','XRPUSDT','DOGEUSDT','ADAUSDT','AVAXUSDT','LINKUSDT','DOTUSDT','LTCUSDT'];let scanData=[];
 for(const s of pairs.slice(3))$('symbol').add(new Option(s,s));
 function renderScan(){const body=$('scanRows');body.replaceChildren();const key=$('sort').value;for(const a of [...scanData].sort((a,b)=>(b[key]??-1)-(a[key]??-1))){const tr=body.insertRow(),b=document.createElement('button');b.textContent=a.s;b.onclick=()=>{$('symbol').value=a.s;$('symbol').dispatchEvent(new Event('change'))};tr.insertCell().append(b);for(const v of [a.label,a.vol==null?'—':a.vol.toFixed(2),a.low,a.high])tr.insertCell().textContent=typeof v==='number'?v.toLocaleString('ru-RU',{maximumSignificantDigits:7}):v??'—'}}
-async function scanMarket(){const btn=$('scan');btn.disabled=true;scanData=[];renderScan();const t=$('interval').value,interval=({'1m':'1','5m':'5','15m':'15','1h':'60','4h':'240','1d':'D'}[t]);let done=0,errors=0;try{for(let i=0;i<pairs.length;i+=2){await Promise.all(pairs.slice(i,i+2).map(async s=>{try{const cutoff=Date.now();const {list}=await fetchCandles({symbol:s,interval});const rows=closed(normalizeBybitCandles(list),interval,cutoff);validateSnapshot(rows,intervalMs(interval),cutoff);const m=technical(rows),price=rows.at(-1)[4],recent=rows.slice(-20);if(price<=0||!Number.isFinite(m.atr))throw Error('Data');scanData.push({s,label:m.trend,vol:m.atr/price*100,trend:Math.abs(m.e20-m.e50)/price*100,low:Math.min(...recent.map(a=>a[3])),high:Math.max(...recent.map(a=>a[2]))})}catch{errors++;scanData.push({s,label:'Нет данных'})}finally{done++;$('scanStatus').textContent=t+' · '+done+'/'+pairs.length;renderScan()}}))}}finally{btn.disabled=false;$('scanStatus').textContent=t+' · Получено '+(done-errors)+'/'+pairs.length+' · ошибок: '+errors}}
-$('scan').onclick=scanMarket;$('sort').onchange=renderScan;
+const scanButton = $('scan');
+const scanStatus = $('scanStatus');
+let scanGeneration = 0;
+$('interval').addEventListener('change', () => {
+  ++scanGeneration;
+  scanData = [];
+  renderScan();
+  scanButton.disabled = false;
+  scanStatus.textContent = 'Таймфрейм изменён. Запустите сканирование.';
+});
+async function scanMarket() {
+  const generation = ++scanGeneration;
+  const period = $('interval').value;
+  const interval = intervalCodes[period];
+  const duration = intervalMs(interval);
+  const cutoff = Date.now();
+  const end = closedCandleEnd(cutoff, duration);
+  const snapshot = period + ' · закрытие ' + new Date(Number(end) + 1).toLocaleString('ru-RU');
+  scanButton.disabled = true;
+  scanData = [];
+  renderScan();
+  scanStatus.textContent = snapshot + ' · 0/' + pairs.length;
+  let errors = 0;
+  try {
+    for (let i = 0; i < pairs.length; i += 2) {
+      const batch = await Promise.all(pairs.slice(i, i + 2).map(async symbol => {
+        try {
+          const { list } = await fetchCandles({ symbol, interval, end });
+          const rows = validateSnapshot(closed(normalizeBybitCandles(list), interval, cutoff), duration, cutoff);
+          const { trend, e20, e50, atr } = technical(rows);
+          const price = rows.at(-1)[4];
+          const recent = rows.slice(-20);
+          if (!Number.isFinite(atr)) throw new Error('ATR недоступен');
+          return { s: symbol, label: trend, vol: atr / price * 100, trend: Math.abs(e20 - e50) / price * 100,
+            low: Math.min(...recent.map(row => row[3])), high: Math.max(...recent.map(row => row[2])) };
+        } catch {
+          return { s: symbol, label: 'Нет данных' };
+        }
+      }));
+      if (generation !== scanGeneration) return;
+      errors += batch.filter(row => row.vol === undefined).length;
+      scanData.push(...batch);
+      renderScan();
+      scanStatus.textContent = snapshot + ' · ' + scanData.length + '/' + pairs.length;
+    }
+  } finally {
+    if (generation === scanGeneration) {
+      scanButton.disabled = false;
+      scanStatus.textContent = snapshot + ' · Получено ' + (scanData.length - errors) + '/' + pairs.length + ' · ошибок: ' + errors;
+    }
+  }
+}
+scanButton.onclick = scanMarket;
+$('sort').onchange = renderScan;
 function drawOsc(){const c=$('osc'),w=c.clientWidth,h=c.clientHeight,d=devicePixelRatio||1;c.width=w*d;c.height=h*d;const ctx=c.getContext('2d');ctx.scale(d,d);const rows=closedCandles(),{values,signals}=divergences(rows),x=i=>8+i*(w-65)/Math.max(1,candles.length-1),y=v=>8+(100-v)*(h-16)/100;for(const v of [30,50,70]){ctx.strokeStyle='#51466d';ctx.beginPath();ctx.moveTo(0,y(v));ctx.lineTo(w-45,y(v));ctx.stroke();ctx.fillStyle='#aaa4ba';ctx.fillText(v,w-35,y(v))}ctx.strokeStyle='#bca5ff';ctx.beginPath();let started=false;values.forEach((v,i)=>{if(v===null)return;if(started)ctx.lineTo(x(i),y(v));else{ctx.moveTo(x(i),y(v));started=true}});ctx.stroke();for(const s of signals){ctx.fillStyle=s.sign===1?'#43d6a2':'#f07185';ctx.beginPath();ctx.arc(x(s.confirmed),y(values[s.confirmed]),4,0,Math.PI*2);ctx.fill()}const last=signals.at(-1);$('divStatus').textContent=!rows.length?'Нет данных':last?'Последняя подтверждённая дивергенция: '+(last.sign===1?'бычья':'медвежья')+' · '+new Date(rows[last.confirmed][0]).toLocaleString('ru-RU')+' · подтверждение через 2 свечи.':'Подтверждённых дивергенций нет.'}
 const originalDraw=draw;draw=function(){originalDraw();drawOsc()};window.addEventListener('resize',drawOsc);
 
