@@ -7,11 +7,21 @@ const end = Number(process.argv[2] ?? 1796083199999);
 if (!Number.isSafeInteger(end) || end <= 0 || end >= Date.now()) throw new RangeError('Invalid historical end');
 const config = {...defaults,balance:50};
 const output=[];
+const source = process.env.HISTORY_SOURCE === 'binance' ? 'Binance Spot' : 'Bybit Spot';
+if(dataset && source !== 'Bybit Spot') throw Error('Dataset source mismatch');
 for (const symbol of ['BTCUSDT','ETHUSDT','SOLUSDT']) {
  const url=new URL('https://api.bybit.com/v5/market/kline');
  url.search=new URLSearchParams({category:'spot',symbol,interval:'5',limit:'1000',end:String(end)});
  let body;
- if (dataset) { body = dataset.responses?.[symbol]; } else {
+ if (source === 'Binance Spot') {
+ const archive = new URL('https://data-api.binance.vision/api/v3/klines');
+ archive.search = new URLSearchParams({symbol,interval:'5m',limit:'1000',endTime:String(end)});
+ const response = await fetch(archive,{signal:AbortSignal.timeout(20000)});
+ if (!response.ok) throw Error(symbol+' Binance HTTP '+response.status);
+ const list = await response.json();
+ if (!Array.isArray(list)) throw Error('Invalid Binance response');
+ body = {retCode:0,result:{symbol,category:'spot',list}};
+ } else if (dataset) { body = dataset.responses?.[symbol]; } else {
  const response=await fetch(url,{signal:AbortSignal.timeout(20000)});
  if (!response.ok) throw Error(symbol+' HTTP '+response.status);
  body=await response.json();
@@ -21,4 +31,4 @@ for (const symbol of ['BTCUSDT','ETHUSDT','SOLUSDT']) {
  if(rows.length!==1000 || rows.at(-1)[0]+300000!==end+1 || rows.some((r,i)=>i>0&&r[0]-rows[i-1][0]!==300000)) throw Error('Incomplete history');
  output.push({symbol,first:rows[0][0],last:rows.at(-1)[0],results:compareFixedStrategies(rows,config)});
 }
-console.log(JSON.stringify({end,source:'Bybit Spot',input:dataset?'file':'public API',config,output},null,2));
+console.log(JSON.stringify({end,source,input:dataset?'file':'public API',config,output},null,2));
