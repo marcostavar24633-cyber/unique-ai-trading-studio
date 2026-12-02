@@ -29,6 +29,13 @@ test('other upstream failures stay visible without additional API requests', asy
   assert.equal(calls, 1);
 });
 
+test('candle client rejects responses attributed to another symbol or category', async () => {
+  for (const identity of [{ symbol: 'ETHUSDT', category: 'spot' }, { symbol: 'BTCUSDT', category: 'linear' }]) {
+    const candles = createMarketClient(async () => Response.json({ retCode: 0, result: { list: [], ...identity } }));
+    await assert.rejects(candles({ symbol: 'BTCUSDT' }), /некорректный ответ/);
+  }
+});
+
 test('Bybit normalization reverses validated candles and rejects malformed or duplicate rows', async () => {
   const { normalizeBybitCandles } = await import('../trading/candles.mjs');
   const candle = ['2', '10', '12', '9', '11', '0', '0'];

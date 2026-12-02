@@ -807,13 +807,14 @@ $('interval').addEventListener('change',()=>{
 });
 matrixButton.onclick=async()=>{
   const id=++matrixGeneration,period=$('interval').value,interval=intervalCodes[period],duration=intervalMs(interval),cutoff=Date.now();
+  const end=String(Math.floor(cutoff/duration)*duration-1);
   const series={};
   matrixButton.disabled=true;matrixOutput.replaceChildren();matrixStatus.textContent='Загрузка синхронных свечей Spot…';
   try{
     for(let i=0;i<pairs.length;i+=2){
       await Promise.all(pairs.slice(i,i+2).map(async symbol=>{
         try{
-          const {list}=await fetchCandles({symbol,interval,limit:'50'});
+          const {list}=await fetchCandles({symbol,interval,limit:'50',end});
           series[symbol]={symbol,category:'spot',rows:normalizeBybitCandles(list)};
         }catch{series[symbol]=null;}
       }));

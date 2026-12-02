@@ -29,9 +29,12 @@ export function createMarketClient(request = fetch, { now = Date.now, recoveryMs
     if (useDirect) result = await get(bybitUrl, { ...params, category: 'spot' }, timeout);
     const { response, data } = result;
     if (!response.ok) throw new Error(`${source}: HTTP ${response.status}`);
-    if (data?.retCode !== 0 || !Array.isArray(data.result?.list)) {
+    const market = data?.result;
+    if (data?.retCode !== 0 || !Array.isArray(market?.list) ||
+        (market.category !== undefined && market.category !== 'spot') ||
+        (params.symbol !== undefined && market.symbol !== undefined && market.symbol !== params.symbol)) {
       throw new Error(`${source}: некорректный ответ`);
     }
-    return { list: data.result.list, source };
+    return { list: market.list, source };
   };
 }
