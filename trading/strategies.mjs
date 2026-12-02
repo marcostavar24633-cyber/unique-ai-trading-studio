@@ -17,7 +17,8 @@ export const lookback = 300;
 
 export function setupTrade(rows, strategy = 'base') {
   if (!Object.hasOwn(strategies, strategy)) throw new RangeError('Неизвестная стратегия');
-  if (rows.length < warmup) return null;
+  if (!Array.isArray(rows) || rows.length < warmup) return null;
+  if (rows.some((r,i) => !Array.isArray(r) || r.length < 6 || !r.slice(0,6).every(Number.isFinite) || r[0] < 0 || (i > 0 && r[0] <= rows[i-1][0]) || r[3] <= 0 || r[2] < Math.max(r[1],r[4]) || r[3] > Math.min(r[1],r[4]) || r[5] < 0)) return null;
   const price = rows.at(-1)[4];
   if (strategy === 'meanReversion') {
     const closes = rows.slice(-21).map(row => row[4]);
@@ -45,6 +46,7 @@ export function setupTrade(rows, strategy = 'base') {
     if ((strategy === 'mfi' || strategy === 'all') && !(mfi >= 50 && mfi <= 80)) return null;
   }
   const risk = 1.5 * atr;
-  if (!(price > risk)) return null;
-  return { price, stop: price - risk, target: price + 2 * risk, risk };
+  const stop = price - risk, target = price + 2 * risk;
+  if (!(risk > 0 && stop > 0 && stop < price && target > price) || ![risk, stop, target].every(Number.isFinite)) return null;
+  return { price, stop, target, risk };
 }
