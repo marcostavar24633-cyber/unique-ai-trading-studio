@@ -1,6 +1,7 @@
 import { compareFixedStrategies } from '../trading/backtest.mjs';
 import { defaults } from '../trading/paper.mjs';
-import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readFile, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 
 async function fetchPage(url, symbol) {
@@ -13,8 +14,12 @@ async function fetchPage(url, symbol) {
  }
 }
 
+const source = 'Bybit Spot';
+const interval = '5m';
 const dataset = process.argv[3] ? JSON.parse(await readFile(process.argv[3],'utf8')) : null;
-if (dataset && (dataset.source !== 'Bybit Spot' || dataset.interval !== '5m')) throw Error('Invalid dataset metadata');
+if (process.argv[3] && (dataset?.source !== source || dataset.interval !== interval)) throw Error('Invalid dataset metadata');
+const snapshotPath = process.env.HISTORY_SNAPSHOT_OUT;
+if (snapshotPath && dataset) throw Error('Snapshot export requires public API input');
 const end = Number(process.argv[2] ?? 1796083199999);
 if (!Number.isSafeInteger(end) || end <= 0 || end >= Date.now()) throw new RangeError('Invalid historical end');
 const config = {...defaults,balance:50};
@@ -22,8 +27,10 @@ const output=[];
 const count=Number(process.env.HISTORY_CANDLES ?? 1000);
 if(!Number.isSafeInteger(count)||count<1000||count>25920) throw Error('Invalid history length');
 if (process.env.HISTORY_SOURCE && process.env.HISTORY_SOURCE !== 'bybit') throw Error('Only Bybit is permitted');
-const source = 'Bybit Spot';
-if(dataset && source !== 'Bybit Spot') throw Error('Dataset source mismatch');
+if (dataset && ((dataset.end !== undefined && dataset.end !== end) ||
+    (dataset.count !== undefined && dataset.count !== count))) throw Error('Dataset range mismatch');
+const responses = {};
+const fingerprints = {};
 for (const symbol of ['BTCUSDT','ETHUSDT','SOLUSDT']) {
  const url=new URL('https://api.bybit.com/v5/market/kline');
  url.search=new URLSearchParams({category:'spot',symbol,interval:'5',limit:'1000',end:String(end)});
@@ -47,5 +54,8 @@ for (const symbol of ['BTCUSDT','ETHUSDT','SOLUSDT']) {
  const rows=body.result.list.map(r=>r.slice(0,6).map(Number)).filter(r=>r[0]+300000<=end+1).sort((a,b)=>a[0]-b[0]);
  if(rows.length!==count || rows.at(-1)[0]+300000!==end+1 || rows.some((r,i)=>i>0&&r[0]-rows[i-1][0]!==300000)) throw Error('Incomplete history');
  output.push({symbol,first:rows[0][0],last:rows.at(-1)[0],results:compareFixedStrategies(rows,config)});
+ fingerprints[symbol] = createHash('sha256').update(JSON.stringify(rows)).digest('hex');
+ if (snapshotPath) responses[symbol] = body;
 }
-console.log(JSON.stringify({end,count,source,input:dataset?'file':'public API',config,output},null,2));
+if (snapshotPath) await writeFile(snapshotPath, JSON.stringify({source,interval,end,count,responses})+'\n', {flag:'wx'});
+console.log(JSON.stringify({end,count,source,input:dataset?'file':'public API',fingerprints,config,output},null,2));

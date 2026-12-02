@@ -231,3 +231,14 @@ node scripts/paper-status.mjs --journal-csv ../paper-sessions/eth50.json > eth50
 `eth50.json.halt`. При следующей проверке процесс сохранит блокировку в контрольной
 точке. Защитные выходы продолжат действовать. Для обычной остановки процесса используйте
 SIGTERM. Продолжение наблюдения зависит от доступности процесса, диска и публичных данных.
+
+### Воспроизведение исторического сравнения
+
+Первый запуск сохраняет проверенный снимок закрытых свечей Bybit Spot для BTCUSDT, ETHUSDT и SOLUSDT. Второй строит отчёт из этого снимка без сети. Значения `fingerprints` в отчётах содержат SHA-256 упорядоченных OHLCV по каждому рынку.
+
+```sh
+HISTORY_CANDLES=25920 HISTORY_SNAPSHOT_OUT=bybit-spot-5m.json node scripts/compare-strategies.mjs 1796083199999 > comparison.json
+HISTORY_CANDLES=25920 node scripts/compare-strategies.mjs 1796083199999 bybit-spot-5m.json > comparison-offline.json
+```
+
+Число свечей и отметка конца периода должны совпадать при обоих запусках. Успешный запуск Historical comparison в GitHub Actions публикует отчёт и снимок одним артефактом.
