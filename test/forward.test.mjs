@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { advanceForward, createForward, nextForwardTime } from '../trading/forward.mjs';
 
-const duration = 900000;
+const duration = 300000;
 const startBar = 400;
 const startedAt = startBar * duration + 1234;
 const config = { fee: 0, slippage: 0 };
