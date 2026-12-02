@@ -19,3 +19,25 @@ export async function downloadLinearHistory({symbol,days=90,end=Math.floor(Date.
  if(rows.length!==count||rows.some((r,i)=>r[0]!==start+i*300000))throw Error('Incomplete history or duplicates');
  return {source:'Bybit Linear',symbol,interval:'5m',start,end,rows};
 }
+
+export async function downloadFundingHistory({symbol,start,end,fetcher=fetch,signal}){
+ if(!['BTCUSDT','ETHUSDT','SOLUSDT'].includes(symbol)||!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start>=end)throw new RangeError('Invalid funding range');
+ const events=[];
+ let cursor=end-1;
+ while(cursor>=start){
+  const url=new URL('https://api.bybit.com/v5/market/funding/history');
+  url.search=new URLSearchParams({category:'linear',symbol,startTime:String(start),endTime:String(cursor),limit:'200'});
+  const response=await fetcher(url,{signal,credentials:'omit'});
+  if(!response.ok)throw Error('Funding HTTP '+response.status);
+  const body=await response.json(),list=body.result?.list;
+  if(body.retCode!==0||!Array.isArray(list))throw Error('Invalid funding response');
+  if(!list.length)break;
+  const page=list.map(r=>({time:Number(r.fundingRateTimestamp),rate:Number(r.fundingRate),symbol:r.symbol}));
+  if(page.some(e=>e.symbol!==symbol||!Number.isSafeInteger(e.time)||e.time<start||e.time>cursor||!Number.isFinite(e.rate)))throw Error('Invalid funding event');
+  events.push(...page);cursor=Math.min(...page.map(e=>e.time))-1;
+  await new Promise(resolve=>setTimeout(resolve,200));
+ }
+ events.sort((a,b)=>a.time-b.time);
+ if(!events.length||events.some((e,i)=>i&&e.time===events[i-1].time))throw Error('Missing or duplicate funding');
+ return events;
+}
