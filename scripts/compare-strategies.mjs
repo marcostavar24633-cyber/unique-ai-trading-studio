@@ -76,4 +76,25 @@ for (const symbol of ['BTCUSDT','ETHUSDT','SOLUSDT']) {
  if (snapshotPath) responses[symbol] = body;
 }
 if (snapshotPath) await writeFile(snapshotPath, JSON.stringify({source,interval,end,count,responses})+'\n', {flag:'wx'});
-console.log(JSON.stringify({end,count,source,input:dataset?'file':'public API',fingerprints,config,output},null,2));
+const summaries = new Map();
+for (const market of output) {
+ for (const {strategy,windows} of market.results) {
+  const summary = summaries.get(strategy) ?? {
+   strategy, windows:0, positiveWindows:0, drawdownHaltedWindows:0,
+   closedTrades:0, equityChangeSum:0, worstDrawdown:0,
+  };
+  for (const window of windows) {
+   summary.windows++;
+   if(window.equity>config.balance) summary.positiveWindows++;
+   if(window.halted) summary.drawdownHaltedWindows++;
+   summary.closedTrades+=window.trades;
+   summary.equityChangeSum+=window.equity-config.balance;
+   summary.worstDrawdown=Math.max(summary.worstDrawdown,window.maxDrawdown);
+  }
+  summaries.set(strategy,summary);
+ }
+}
+const summary = [...summaries.values()].map(({equityChangeSum,...row}) => ({
+ ...row, meanEquityChange:equityChangeSum/row.windows,
+}));
+console.log(JSON.stringify({end,count,source,input:dataset?'file':'public API',fingerprints,config,summary,output},null,2));
