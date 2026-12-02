@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ema, rsi, technical, divergences, volumeSummary } from '../trading/analytics.mjs';
+import { ema, rsi, technical, divergences, structure, volumeSummary } from '../trading/analytics.mjs';
 
 test('EMA seed, RSI bounds and ATR on a rising series', () => {
   assert.deepEqual(ema([1, 2, 3, 4], 3), [2, 3]);
@@ -27,4 +27,12 @@ test('rolling VWAP and relative volume become available on their own window boun
   assert.equal(volumeSummary(rows), 'Скользящий VWAP 20: 10.00000 · относительный объём: —');
   assert.equal(volumeSummary([...rows, latest]), 'Скользящий VWAP 20: 10.95238 · относительный объём: 2.00x');
   assert.equal(volumeSummary(rows.map(row => [...row.slice(0, 5), 0])), 'Скользящий VWAP 20: — · относительный объём: —');
+});
+
+test('a structure break clears the preceding Order Block when no new candidate qualifies', () => {
+  const highs = [10, 11, 12, 11, 10, 14, 15, 15, 16, 17, 18, 17, 16, 16, 17, 17, 20];
+  const rows = highs.map((high, time) => [time, time === 4 ? 10 : high - 1, high, 8, high - 1, 1]);
+  assert.match(structure(rows.slice(0, 6)), /^BOS вверх[\s\S]*Кандидат Order Block: 8 — 10$/);
+  assert.match(structure(rows.slice(0, -1)), /Кандидат Order Block: 8 — 10$/);
+  assert.match(structure(rows), /^BOS вверх[\s\S]*Кандидат Order Block: —$/);
 });
