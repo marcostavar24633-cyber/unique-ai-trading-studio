@@ -12,13 +12,14 @@ export function createLiquidationWindow(symbol,{windowMs=60000,maxEntries=20000,
     const at=now();
     const batch=data.map(t=>{
       if(!t||t.s!==symbol||!['Buy','Sell'].includes(t.S)||!Number.isSafeInteger(t.T)||t.T<=0||t.T>at+5000||typeof t.v!=='string'||typeof t.p!=='string')throw new RangeError('Invalid liquidation event');
+      if(!/^\d+(\.\d+)?$/.test(t.v)||!/^\d+(\.\d+)?$/.test(t.p))throw new RangeError('Invalid liquidation decimal');
       const size=Number(t.v),price=Number(t.p),notional=size*price;
       if(!Number.isFinite(size)||size<=0||!Number.isFinite(price)||price<=0||!Number.isFinite(notional)||notional<=0)throw new RangeError('Invalid liquidation values');
       return {time:t.T,side:t.S,size,notional};
     });
     prune(at);
     // The protocol has no event ID. Do not discard identical legitimate events.
-    rows.push(...batch.filter(row=>row.time>at-windowMs&&row.time>=startedAt));
+    for(const row of batch)if(row.time>at-windowMs&&row.time>=startedAt)rows.push(row);
     if(rows.length>maxEntries){
       rows.sort((a,b)=>a.time-b.time);
       const removed=rows.splice(0,rows.length-maxEntries);
