@@ -71,7 +71,8 @@
 </dialog><script type="module">
 import {downloadLinearResearchHistory, validateEsportsReplay} from "./trading/history-download.mjs";
 import { rsi, ema, technical, strength, marketRegime, structure, volumeSummary, divergences } from "./trading/analytics.mjs";
-import { setupTrade, strategies, warmup } from "./trading/strategies.mjs";
+import { strategies, warmup } from "./trading/strategies.mjs";
+import { scoreSignal } from "./trading/signal-score.mjs";
 import { evaluate, walkForward, advance } from "./trading/backtest.mjs";
 import { createManualReplay } from "./trading/manual-replay.mjs";
 import { createPaper, defaults } from "./trading/paper.mjs";
@@ -87,7 +88,7 @@ import { extendedIndicators } from "./trading/indicators.mjs";
 import { closedAt, normalizeBybitCandles, validateHistory, validateSnapshot } from "./trading/candles.mjs";
 import { createMarketClient } from "./trading/market.mjs";
 const fetchCandles = createMarketClient();
-const $=id=>document.getElementById(id);let candles=[],closedSnapshot=[],seq=0;
+const $=id=>document.getElementById(id);let candles=[],closedSnapshot=[],snapshotMarket='',seq=0;
 const intervalCodes={'1m':'1','5m':'5','15m':'15','1h':'60','4h':'240','1d':'D'};
 const intervalMs=value=>value==='D'?86400000:Number(value)*60000;
 const closed=(rows,code,cutoff)=>closedAt(rows,intervalMs(code),cutoff);
@@ -178,7 +179,7 @@ function showExtended(rows) {
 }
 $('vwapAnchor').onchange = () => showExtended(closedCandles());
 
-async function load(){const id=++seq,s=$('symbol').value,t=$('interval').value, cutoff=Date.now();$('status').textContent='Загрузка '+s;try{const {list,source}=await fetchCandles({symbol:s,interval:intervalCodes[t],limit:'301'});const rows=normalizeBybitCandles(list);if(rows.length<16)throw Error('Недостаточно данных');if(id!==seq)return;candles=rows;closedSnapshot=validateSnapshot(closed(rows,intervalCodes[t],cutoff),intervalMs(intervalCodes[t]),cutoff);$('source').textContent=source+' · обновление каждые 30 секунд.';showTechnical(closedCandles());updatePaper(s,t);$('price').textContent=s+' · '+rows.at(-1)[4].toLocaleString('ru-RU',{maximumFractionDigits:4});$('rsi').textContent=rsi(closedCandles().map(a=>a[4]))?.toFixed(1)??"—";$('status').textContent='Получено '+new Date().toLocaleTimeString('ru-RU');draw()}catch(e){if(id!==seq)return;candles=[];closedSnapshot=[];$('source').textContent='Котировки недоступны';showTechnical([]);draw();if(paper?.active)renderPaper('Котировки недоступны. Ожидаем обновления.');$('price').textContent='—';$('rsi').textContent='—';$('status').textContent='NO TRADE · Данные недоступны: '+e.message}}
+async function load(){const id=++seq,s=$('symbol').value,t=$('interval').value, cutoff=Date.now();$('status').textContent='Загрузка '+s;try{const {list,source}=await fetchCandles({symbol:s,interval:intervalCodes[t],limit:'301'});const rows=normalizeBybitCandles(list);if(rows.length<16)throw Error('Недостаточно данных');if(id!==seq)return;candles=rows;closedSnapshot=validateSnapshot(closed(rows,intervalCodes[t],cutoff),intervalMs(intervalCodes[t]),cutoff);snapshotMarket=s+':'+t;$('source').textContent=source+' · обновление каждые 30 секунд.';showTechnical(closedCandles());updatePaper(s,t);$('price').textContent=s+' · '+rows.at(-1)[4].toLocaleString('ru-RU',{maximumFractionDigits:4});$('rsi').textContent=rsi(closedCandles().map(a=>a[4]))?.toFixed(1)??"—";$('status').textContent='Получено '+new Date().toLocaleTimeString('ru-RU');draw()}catch(e){if(id!==seq)return;candles=[];closedSnapshot=[];$('source').textContent='Котировки недоступны';showTechnical([]);draw();if(paper?.active)renderPaper('Котировки недоступны. Ожидаем обновления.');$('price').textContent='—';$('rsi').textContent='—';$('status').textContent='NO TRADE · Данные недоступны: '+e.message}}
 $('symbol').onchange=$('interval').onchange=()=>{candles=[];closedSnapshot=[];showTechnical([]);draw();$('price').textContent=$('rsi').textContent='—';load()};$('refresh').onclick=load;window.addEventListener('resize',draw);
 
 const pairs=['BTCUSDT','ETHUSDT','SOLUSDT','XRPUSDT','DOGEUSDT','ADAUSDT','AVAXUSDT','LINKUSDT','DOTUSDT','LTCUSDT'];let scanData=[];
@@ -192,7 +193,41 @@ const originalDraw=draw;draw=function(){originalDraw();drawOsc()};window.addEven
 $('mtf').onclick=async()=>{const b=$('mtf'),out=$('mtfResult'),s=$('symbol').value;b.disabled=true;out.textContent='Анализ '+s;try{const results=await Promise.all(['1','5','15','60','240'].map(async t=>{try{const cutoff=Date.now();const {list}=await fetchCandles({symbol:s,interval:t});const rows=closed(normalizeBybitCandles(list),t,cutoff);validateSnapshot(rows,intervalMs(t),cutoff);const m=technical(rows);return {t,trend:m.trend,rsi:rsi(rows.map(a=>a[4])),signals:divergences(rows).signals.filter(x=>x.confirmed===rows.length-1)}}catch{return {t,error:true}}}));const hour=results[3],five=results[1],fifteen=results[2];const aligned=!hour.error&&!five.error&&!fifteen.error&&hour.trend!=='Нейтральный'&&hour.trend===five.trend&&hour.trend===fifteen.trend;out.style.whiteSpace='pre-line';out.textContent=s+'\n'+results.map(a=>a.t+'m: '+(a.error?'нет данных':a.trend+' · RSI '+a.rsi.toFixed(1)+(a.signals.length?' · дивергенция':''))).join('\n')+'\n'+(aligned?'Тренды 5m, 15m и 1h согласованы.':'Нет подтверждения согласованного тренда.')+' Не является приказом на сделку.'}finally{b.disabled=false}};
 
 for (const [key,label] of Object.entries(strategies)) $('strategyType').add(new Option(label,key));
-$('strategy').onclick=()=>{const rows=closedCandles(),out=$('strategyResult');if(rows.length<50){out.textContent='Недостаточно данных';return}const s=setupTrade(rows,$("strategyType").value);out.textContent=s&&s.stop>0?'Учебный сценарий LONG: ориентир входа '+s.price.toPrecision(7)+' · Stop Loss '+s.stop.toPrecision(7)+' · Take Profit '+s.target.toPrecision(7)+' · риск/прибыль 1:2 до расходов. Исполнение виртуальное.':'Нет подходящего сценария LONG по выбранной стратегии.'};
+const strategyResult = $('strategyResult');
+strategyResult.style.whiteSpace = 'pre-line';
+const scoreLabels = {
+  strategySetup: 'Условия стратегии', marketAlignment: 'Рыночный режим',
+  trendStrength: 'Сила тренда', volume: 'Объём', momentum: 'Импульс', moneyFlow: 'Денежный поток',
+};
+const scoreReasons = {
+  CANDLE_DATA_UNAVAILABLE: 'Нет актуальных закрытых свечей.',
+  NO_STRATEGY_SETUP: 'Условия стратегии не выполнены.',
+  INDICATOR_DATA_UNAVAILABLE: 'Недостаточно данных для индикаторов.',
+};
+for (const field of ['symbol', 'interval', 'strategyType']) {
+  $(field).addEventListener('change', () => { strategyResult.textContent = 'Ожидание анализа'; });
+}
+$('strategy').onclick = () => {
+  const symbol = $('symbol').value;
+  const period = $('interval').value;
+  const rows = snapshotMarket === symbol + ':' + period ? closedCandles() : [];
+  const result = scoreSignal(rows, { duration: intervalMs(intervalCodes[period]), cutoff: Date.now(), strategy: $('strategyType').value });
+  if (result.score === null) {
+    strategyResult.textContent = 'NO TRADE · ' + scoreReasons[result.reasons[0]];
+    return;
+  }
+  const lines = [
+    `Оценка ${result.score}/100 · порог ${result.minimumScore} · закрытие ${new Date(result.asOf).toLocaleString('ru-RU')}`,
+    result.components.map(component => `${scoreLabels[component.name]} ${component.points}/${component.max}`).join(' · '),
+  ];
+  if (result.qualified) {
+    const { price, stop, target } = result.signal;
+    lines.push(`Учебный сценарий LONG · вход ${price.toPrecision(7)} · Stop Loss ${stop.toPrecision(7)} · Take Profit ${target.toPrecision(7)}`);
+  } else {
+    lines.push('NO TRADE · Оценка ниже порога.');
+  }
+  strategyResult.textContent = lines.join('\n');
+};
 
 
 let historyCache=null;
