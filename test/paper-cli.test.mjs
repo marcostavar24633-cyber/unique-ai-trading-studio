@@ -93,3 +93,18 @@ test('ETH50 CLI rejects a different initial balance without rewriting state', { 
   }
   assert.equal(await readFile(path, 'utf8'), saved);
 });
+
+ test('Linux runner rejects special lock paths without creating state', { skip: process.platform !== 'linux' }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'paper-lock-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'state.json');
+  const lock = path + '.lock';
+  await exec('mkfifo', [lock]);
+  const run = () => exec(process.execPath, ['scripts/paper-forward.mjs', '--once', path], { timeout: 3000 });
+  await assert.rejects(run(), { code: 1 });
+  await assert.rejects(stat(path), { code: 'ENOENT' });
+  await rm(lock);
+  await symlink(join(dir, 'missing'), lock);
+  await assert.rejects(run(), { code: 1 });
+  await assert.rejects(stat(path), { code: 'ENOENT' });
+});
