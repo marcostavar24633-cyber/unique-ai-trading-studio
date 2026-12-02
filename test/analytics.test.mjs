@@ -47,3 +47,16 @@ test('Order Block records its first later touch and invalidates on a close beyon
   rows.push([9, 8, 10, 7, 7.5, 1], [10, 9, 11, 8, 10, 1]);
   assert.match(structure(rows), /аннулирован 9$/);
 });
+
+test('CHoCH requires a confirmed close through the opposite pivot after a structure break', () => {
+  const rows = [
+    [0, 9, 10, 8, 9, 1], [1, 9, 11, 7, 9, 1], [2, 9, 12, 5, 9, 1],
+    [3, 9, 11, 7, 9, 1], [4, 9, 10, 8, 9, 1], [5, 10, 14, 8, 13, 1],
+    [6, 8, 10, 4, 7, 1], [7, 7, 8, 3, 4, 1],
+  ];
+  const label = count => structure(rows.slice(0, count), time => `T${time}`).split('\n').slice(0, 2);
+  assert.equal(label(5)[0], 'Нет подтверждённого пробоя');
+  assert.deepEqual(label(6), ['BOS вверх', 'Пробитый уровень: 12 · закрытие T5']);
+  assert.deepEqual(label(7), label(6));
+  assert.deepEqual(label(8), ['CHoCH вниз', 'Пробитый уровень: 5 · закрытие T7']);
+});

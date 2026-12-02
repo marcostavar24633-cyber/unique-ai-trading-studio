@@ -52,7 +52,7 @@ export function marketRegime(rows){if(rows.length<50)return "—";const t=techni
 export function structure(rows, formatTime = time => String(time)) {
   let highPivot, lowPivot, block, gap, sweep;
   let trend = 0;
-  let last = 'Нет подтверждённого пробоя';
+  let lastBreak;
   for (let i = 4; i < rows.length; i++) {
     const [time, , high, low, close] = rows[i];
     const previousClose = rows[i - 1][4];
@@ -74,7 +74,11 @@ export function structure(rows, formatTime = time => String(time)) {
     }
 
     if (direction) {
-      last = (trend && trend !== direction ? 'CHoCH' : 'BOS') + (direction > 0 ? ' вверх' : ' вниз');
+      lastBreak = {
+        label: (trend && trend !== direction ? 'CHoCH' : 'BOS') + (direction > 0 ? ' вверх' : ' вниз'),
+        price: direction > 0 ? highPivot.price : lowPivot.price,
+        time,
+      };
       trend = direction;
       block = undefined;
       for (let j = i - 1; j >= Math.max(0, i - 10); j--) {
@@ -99,7 +103,8 @@ export function structure(rows, formatTime = time => String(time)) {
     ? `${block.lower} — ${block.upper} · свеча ${formatTime(block.sourceTime)} · подтверждение ${formatTime(block.confirmedAt)} · ${state}`
     : '—';
   return [
-    last,
+    lastBreak?.label ?? 'Нет подтверждённого пробоя',
+    ...(lastBreak ? [`Пробитый уровень: ${lastBreak.price} · закрытие ${formatTime(lastBreak.time)}`] : []),
     'Последние экстремумы: ' + (lowPivot?.price ?? '—') + ' / ' + (highPivot?.price ?? '—'),
     'Последний захват уровня: ' + (sweep ?? '—'),
     'Последний FVG: ' + (gap?.join(' / ') ?? '—'),
