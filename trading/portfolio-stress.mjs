@@ -14,6 +14,7 @@ export function stressPortfolio(series,options={},{
   if(!['recalibrate-per-scenario','fixed-calibration'].includes(costPolicy))throw new RangeError('Invalid stress cost policy');
   if(!Array.isArray(scenarios)||!scenarios.length||scenarios.length>10)throw new RangeError('Invalid stress scenario count');
   const config={...defaults,...options.config};
+  const baselineCalibration={...defaults,...(options.calibrationConfig??options.config)};
   const first=Object.values(series??{})[0]?.rows;
   if(!Array.isArray(first)||!Number.isSafeInteger(options.calibrationBars))throw new RangeError('Invalid stress history');
   const ids=new Set();
@@ -36,7 +37,8 @@ export function stressPortfolio(series,options={},{
       return [row[0],...row.slice(1,5).map(price=>price*(1-s.shockFraction)),row[5]];
     })}]));
     const executionConfig={...config,fee:config.fee*s.feeMultiplier,slippage:config.slippage*s.slippageMultiplier};
-    const calibrationConfig=costPolicy==='fixed-calibration'?(options.calibrationConfig??config):executionConfig;
+    const calibrationConfig=costPolicy==='fixed-calibration'?baselineCalibration:{...baselineCalibration,
+      fee:baselineCalibration.fee*s.feeMultiplier,slippage:baselineCalibration.slippage*s.slippageMultiplier};
     const comparison=comparePortfolioAlgorithms(stressed,{...options,config:executionConfig,calibrationConfig});
     return {scenario:s,shockTime:s.shockFraction?first[s.shockIndex][0]:null,evidenceSummary:comparison.evidenceSummary,
       results:comparison.results.map(r=>{
@@ -51,5 +53,25 @@ export function stressPortfolio(series,options={},{
     return {strategy:base.strategy,baselineReturn:base.returnFraction,worstScenarioReturn:Math.min(...variants.map(r=>r.returnFraction)),
       worstScenarioDrawdown:Math.max(...variants.map(r=>r.maxDrawdown)),profitableScenarios:variants.filter(r=>r.returnFraction>0).length};
   });
-  return {mode:'hypothetical-stress',costPolicy,baseline,scenarios:results,summary};
+  const hasHigherCosts=scenario=>scenario.feeMultiplier>1||scenario.slippageMultiplier>1;
+  const combinedEffects=[];
+  for(const combined of results){
+    const {scenario}=combined;
+    if(!scenario.shockFraction||!hasHigherCosts(scenario))continue;
+    const costs=results.find(({scenario:other})=>other.shockFraction===0&&
+      other.feeMultiplier===scenario.feeMultiplier&&other.slippageMultiplier===scenario.slippageMultiplier);
+    const gap=results.find(({scenario:other})=>!hasHigherCosts(other)&&
+      other.shockFraction===scenario.shockFraction&&other.shockIndex===scenario.shockIndex);
+    if(!costs||!gap)continue;
+    combinedEffects.push({combinedId:scenario.id,costsId:costs.scenario.id,gapId:gap.scenario.id,
+      results:combined.results.map(row=>{
+        const cost=costs.results.find(result=>result.strategy===row.strategy);
+        const shock=gap.results.find(result=>result.strategy===row.strategy);
+        return {strategy:row.strategy,costReturnDelta:cost.returnDelta,gapReturnDelta:shock.returnDelta,
+          returnInteraction:row.returnDelta-cost.returnDelta-shock.returnDelta,
+          costDrawdownDelta:cost.drawdownDelta,gapDrawdownDelta:shock.drawdownDelta,
+          drawdownInteraction:row.drawdownDelta-cost.drawdownDelta-shock.drawdownDelta};
+      })});
+  }
+  return {mode:'hypothetical-stress',costPolicy,baseline,scenarios:results,summary,combinedEffects};
 }

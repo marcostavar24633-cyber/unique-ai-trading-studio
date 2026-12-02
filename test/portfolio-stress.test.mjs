@@ -19,6 +19,16 @@ test('default scenarios preserve input and report deltas for all algorithms',()=
   assert.equal(result.summary.length,9);
   assert.equal(result.scenarios[1].shockTime,start+(calibrationBars+5)*duration);
   assert.deepEqual(result.scenarios[1].evidenceSummary,result.baseline.evidenceSummary);
+  const [effects]=result.combinedEffects;
+  assert.equal(result.combinedEffects.length,1);
+  assert.deepEqual([effects.costsId,effects.gapId,effects.combinedId],['higher-costs','market-gap','combined']);
+  for(const row of effects.results){
+    const [cost,gap,combined]=result.scenarios.map(s=>s.results.find(r=>r.strategy===row.strategy));
+    assert.equal(row.costReturnDelta,cost.returnDelta);
+    assert.equal(row.gapReturnDelta,gap.returnDelta);
+    assert.equal(row.returnInteraction,combined.returnDelta-cost.returnDelta-gap.returnDelta);
+    assert.equal(row.drawdownInteraction,combined.drawdownDelta-cost.drawdownDelta-gap.drawdownDelta);
+  }
   for(const scenario of result.scenarios){
     assert.equal(scenario.results.length,9);
     for(const row of scenario.results){
@@ -37,6 +47,7 @@ test('default scenarios preserve input and report deltas for all algorithms',()=
 test('neutral scenario exactly reproduces baseline metrics',()=>{
   const result=stressPortfolio(make(),options,{scenarios:[{id:'neutral'}]});
   assert.ok(result.scenarios[0].results.every(r=>r.returnDelta===0&&r.drawdownDelta===0));
+  assert.deepEqual(result.combinedEffects,[]);
 });
 test('cost scenario matches independent recalibration with higher execution costs',()=>{
   const result=stressPortfolio(make(),options,{scenarios:[{id:'cost',feeMultiplier:2,slippageMultiplier:3}]});
