@@ -16,6 +16,9 @@ async function main(path) {
   const barMs = 5 * 60_000;
   const expected = nextForwardTime(state);
   const now = Date.now();
+  if (state.startedAt > now || (state.lastTime !== null && state.lastTime + barMs > now)) {
+    throw new Error('Контрольная точка содержит будущие временные отметки');
+  }
   const backlog = Math.max(0, Math.floor((now - expected) / barMs));
   const lastProcessedBarAgeMs = state.lastTime === null ? null : Math.max(0, now - (state.lastTime + barMs));
   const iso = time => new Date(time).toISOString();
