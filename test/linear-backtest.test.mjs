@@ -150,3 +150,25 @@ test('15-minute signals wait for the full candle and execute once on the next 5-
   startIndex:150,signalIntervalMinutes:15
  }),/require contiguous 5-minute candles/);
 });
+
+test('pullback diagnostics exclude post-exit extremes and flag a dual-hit candle',()=>{
+ const prices=new Map([
+  [149,[100,111,99,110,10]],
+  [152,[100,101,84,85,10]],
+  [153,[100,135,60,100,10]]
+ ]);
+ const history=Array.from({length:180},(_,index)=>[
+  index*300000,...(prices.get(index)??[100,101,99,100,10])
+ ]);
+ const [result]=compareLinear(history,[],undefined,{
+  startIndex:150,signalIntervalMinutes:15,diagnosePullback:true
+ });
+ const [trade]=result.tradeExcursions;
+ assert.equal(result.trades,1);
+ assert.equal(trade.entryTime,trade.exitTime);
+ assert.equal(trade.favorableR,0);
+ assert.equal(trade.favorableCloseR,0);
+ assert.ok(Math.abs(trade.adverseR-1)<1e-10);
+ assert.equal(trade.stopType,'initial');
+ assert.equal(trade.stopAndTargetTouched,true);
+});

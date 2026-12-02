@@ -27,6 +27,40 @@ function executionBreakdown(journal, {fee, slippage}) {
  return totals;
 }
 
+function tradeExcursions(journal, rows, candleIndices, slippage) {
+ return journal.map(trade=>{
+  const {entry,exitPrice,entryTime,exitTime,initialStop,stop,target,side,reason,pnl}=trade;
+  const direction=side==='short'?-1:1;
+  const risk=Math.abs(entry-initialStop);
+  const move=price=>direction*(price-entry)/risk;
+  const exitIndex=candleIndices.get(exitTime);
+  const [,exitOpen,exitHigh,exitLow]=rows[exitIndex];
+  const exitMove=move(exitPrice/(1-direction*slippage));
+  let favorableR=Math.max(0,exitMove);
+  let adverseR=Math.max(0,-exitMove);
+  let favorableCloseR=0;
+  // For intrabar exits, the exit candle may contain prices reached after closing.
+  const exitAtPeriodEnd=reason==='Конец периода';
+  for(let i=candleIndices.get(entryTime);i<exitIndex+Number(exitAtPeriodEnd);i++){
+   const [,,high,low,close]=rows[i];
+   favorableCloseR=Math.max(favorableCloseR,move(close));
+   favorableR=Math.max(favorableR,move(high),move(low));
+   adverseR=Math.max(adverseR,-move(high),-move(low));
+  }
+  if(reason==='Стоп'||reason==='Цель'||reason==='Ликвидация'){
+   favorableR=Math.max(favorableR,move(exitOpen));
+   adverseR=Math.max(adverseR,-move(exitOpen));
+  }
+  const stopped=reason==='Стоп'||reason==='Стоп с гэпом';
+  const stopAndTargetTouched=reason==='Стоп'&&
+   (direction>0?exitHigh>=target:exitLow<=target);
+  return {
+   entryTime,exitTime,pnl,reason,favorableR,adverseR,favorableCloseR,stopAndTargetTouched,
+   stopType:stopped?(stop===initialStop?'initial':'adjusted'):null
+  };
+ });
+}
+
 const fiveMinutes = 300000;
 const fifteenMinutes = 3 * fiveMinutes;
 
@@ -52,7 +86,7 @@ function fifteenMinuteSignals(rows) {
 
 // Funding events must be independently sourced from Bybit Linear and aligned
 // to candle timestamps. Settlement is at the candle opening boundary.
-export function compareLinear(rows, events, config={...defaults,balance:50},{startIndex=warmup,minTargetCostMultiple=0,stopCooldownCandles=0,signalIntervalMinutes=5}={}) {
+export function compareLinear(rows, events, config={...defaults,balance:50},{startIndex=warmup,minTargetCostMultiple=0,stopCooldownCandles=0,signalIntervalMinutes=5,diagnosePullback=false}={}) {
  if(!Number.isFinite(minTargetCostMultiple)||minTargetCostMultiple<0) throw new RangeError('Invalid target cost multiple');
  if(!Number.isSafeInteger(stopCooldownCandles)||stopCooldownCandles<0) throw new RangeError('Invalid stop cooldown');
  if(![5,15].includes(signalIntervalMinutes)) throw new RangeError('Invalid signal interval');
@@ -65,7 +99,9 @@ export function compareLinear(rows, events, config={...defaults,balance:50},{sta
   if(!candleIndices.has(e.time)||funding.has(e.time)||!Number.isFinite(e.rate)||!Number.isFinite(e.markPrice)||e.markPrice<=0) throw new RangeError('Invalid funding event');
   funding.set(e.time,e);
  }
- return Object.keys(strategies).flatMap(strategy=>['long','short','both'].map(side=>{
+ const selectedStrategies=diagnosePullback?['pullback']:Object.keys(strategies);
+ const selectedSides=diagnosePullback?['short']:['long','short','both'];
+ return selectedStrategies.flatMap(strategy=>selectedSides.map(side=>{
   let blockedByTargetCost = 0;
   let blockedByStopCooldown = 0;
   const engine=createPaper(config,undefined,{
@@ -105,6 +141,9 @@ export function compareLinear(rows, events, config={...defaults,balance:50},{sta
   engine.finish();
   const journal = engine.journal();
   const execution = executionBreakdown(journal,config);
-  return {strategy,side,...engine.snapshot(),metrics:tradeMetrics(journal),funding:execution.funding,execution,blockedByTargetCost,blockedByStopCooldown,limitations:['Synthetic isolated 1x margin','Funding requires exact candle-open alignment; exchange timing remains approximate','Research only; no out-of-sample selection']};
+  const diagnostics=diagnosePullback
+   ? {tradeExcursions:tradeExcursions(journal,rows,candleIndices,config.slippage)}
+   : {};
+  return {strategy,side,...diagnostics,...engine.snapshot(),metrics:tradeMetrics(journal),funding:execution.funding,execution,blockedByTargetCost,blockedByStopCooldown,limitations:['Synthetic isolated 1x margin','Funding requires exact candle-open alignment; exchange timing remains approximate','Research only; no out-of-sample selection']};
  }));
 }
