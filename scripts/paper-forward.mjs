@@ -143,7 +143,7 @@ async function poll(statePath, signal, entryAllowed) {
   if (!state) {
     state = createForward({ symbol, interval: '5', strategy: 'base', startedAt: Date.now(), config: { balance: 50 } });
     await saveState(statePath, state);
-    log(`Начата виртуальная сессия ${symbol} 15m, стратегия ${state.strategy}`);
+    log(`Начата виртуальная сессия ${symbol} 5m, стратегия ${state.strategy}`);
   }
   state = await inhibitEntries(statePath, state);
   const latest = Math.floor(Date.now() / duration) * duration - duration;
