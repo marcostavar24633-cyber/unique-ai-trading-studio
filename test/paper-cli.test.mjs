@@ -52,3 +52,14 @@ test('status rejects incompatible checkpoints and reports overdue first candle',
     await assert.rejects(status(), { code: 1 });
   }
 });
+
+test('Linux runner rejects future checkpoints without rewriting them', { skip: process.platform !== 'linux' }, async t => {
+  const { createForward } = await import('../trading/forward.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'paper-future-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'paper.json');
+  const saved = JSON.stringify(createForward({ startedAt: Date.now() + 3600000 }));
+  await writeFile(path, saved);
+  await assert.rejects(exec(process.execPath, ['scripts/paper-forward.mjs', '--once', path]), error => error.code === 1 && /будущие временные отметки/.test(error.stderr));
+  assert.equal(await readFile(path, 'utf8'), saved);
+});
