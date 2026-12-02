@@ -117,3 +117,9 @@ CI 1c95de9 run 46799319329: 217/217, mock reconnect пройден. cb2ce43 и c
 - Opt-in completed-candle protective stops integrated in `56032f6`; initial risk retained for checkpoint recovery.
 - Four regression tests added in `0c31c23` for Long/Short break-even, restore and monotonic trailing.
 - CI for integration was in progress at inspection (46817023620, 46817023607); new test results not yet verified. Live WS reconnect and continuous paper session remain unverified. Synthetic margin is not an exact Bybit liquidation model. No real orders or main merge.
+
+
+### Historical source correction — 2026-12-02
+- CI 46817094786 passed, including mocked full WS reconnect, funding and protective stop recovery tests. Live reconnect remains unverified.
+- Historical CI 46817094768 produced Binance Spot artifact; excluded from Bybit acceptance.
+- bfd58db and c0ab671 remove Binance from comparison script and CI, add Bybit Spot pagination and reject other sources. New CI pending; regional HTTP failures must remain explicit. Linear 90-day comparison with funding and protective stops remains outstanding. No real orders or main merge.
