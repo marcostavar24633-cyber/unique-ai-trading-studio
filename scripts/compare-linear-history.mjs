@@ -29,8 +29,8 @@ function validateDataset(dataset, end) {
 }
 
 const [path, mode, ...extra] = process.argv.slice(2);
-if (!path || (mode !== undefined && !['--tune-target-cost', '--compare-stop-cooldown'].includes(mode)) || extra.length) {
-  throw new Error('Usage: node scripts/compare-linear-history.mjs <bybit-linear-90d.json> [--tune-target-cost | --compare-stop-cooldown]');
+if (!path || (mode !== undefined && !['--tune-target-cost', '--compare-stop-cooldown', '--compare-execution-costs'].includes(mode)) || extra.length) {
+  throw new Error('Usage: node scripts/compare-linear-history.mjs <bybit-linear-90d.json> [--tune-target-cost | --compare-stop-cooldown | --compare-execution-costs]');
 }
 
 const input = await readFile(path);
@@ -78,8 +78,30 @@ const stopCooldown = mode === '--compare-stop-cooldown'
   ? {minTargetCostMultiple: 2, stopCooldownCandles: 6}
   : undefined;
 
+const executionCosts = mode === '--compare-execution-costs' ? {
+  minTargetCostMultiple: 2,
+  scenarios: [
+    {id: 'frictionless', fee: 0, slippage: 0},
+    {id: 'taker-0bps', fee: 0.00055, slippage: 0},
+    {id: 'taker-2bps', fee: 0.00055, slippage: 0.0002},
+    {id: 'taker-5bps', fee: 0.00055, slippage: 0.0005},
+    {id: 'project-default', fee: config.fee, slippage: config.slippage}
+  ]
+} : undefined;
+
 const output = histories.map((history, index) => {
   const {symbol, rows, funding} = history;
+  if (executionCosts) {
+    return {
+      symbol,
+      executionCostHoldout: executionCosts.scenarios.map(({id, fee, slippage}) => ({
+        id,
+        results: compareLinear(rows, funding, {...config, fee, slippage}, {
+          startIndex: split, minTargetCostMultiple: executionCosts.minTargetCostMultiple
+        })
+      }))
+    };
+  }
   if (stopCooldown) {
     const run = (startIndex, segment, events, stopCooldownCandles) =>
       compareLinear(segment, events, config, {
@@ -109,5 +131,5 @@ const output = histories.map((history, index) => {
 console.log(JSON.stringify({
   source, interval: '5m', inputSha256: createHash('sha256').update(input).digest('hex'),
   start: end - count * interval, end, splitTime, warmup,
-  baselineCandles: split - warmup, holdoutCandles: count - split, config, targetCostFilter, stopCooldown, output
+  baselineCandles: split - warmup, holdoutCandles: count - split, config, targetCostFilter, stopCooldown, executionCosts, output
 }, null, 2));

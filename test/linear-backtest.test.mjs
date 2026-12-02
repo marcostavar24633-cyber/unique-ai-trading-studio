@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {compareLinear} from '../trading/linear-backtest.mjs';
+import {defaults} from '../trading/paper.mjs';
 const rows=Array.from({length:160},(_,i)=>[i*300000,100,101,99,100,10]);
 test('linear matrix covers all 24 combinations without phantom trades',()=>{
  const results=compareLinear(rows,[]);
@@ -117,4 +118,15 @@ test('a gap through the stop starts the same cooldown',()=>{
  assert.equal(paused.blockedByStopCooldown,1);
  assert.equal(paused.trades,1);
  assert.equal(paused.execution.exits['Стоп с гэпом'].trades,1);
+});
+
+test('changing execution costs can change which entries clear the target filter',()=>{
+ const history=rows.map((row,index)=>index===139?[row[0],100,111,99,110,10]:row);
+ const run=fee=>compareLinear(history,[],{...defaults,balance:50,fee},{
+  startIndex:140,minTargetCostMultiple:2
+ }).find(row=>row.strategy==='base'&&row.side==='long');
+ assert.equal(run(0.00055).trades,1);
+ const costly=run(0.05);
+ assert.equal(costly.trades,0);
+ assert.equal(costly.blockedByTargetCost,1);
 });
