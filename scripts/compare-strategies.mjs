@@ -1,6 +1,9 @@
 import { compareFixedStrategies } from '../trading/backtest.mjs';
 import { defaults } from '../trading/paper.mjs';
 import { normalizeBybitCandles, validateSnapshot } from '../trading/candles.mjs';
+import { classifyRegime } from '../trading/market-regime.mjs';
+import { lookback } from '../trading/strategies.mjs';
+import { tradeMetrics } from '../trading/trade-metrics.mjs';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -54,6 +57,8 @@ function summarize(output,balance) {
 const source = 'Bybit Spot';
 const interval = '5m';
 const duration = 300_000;
+const diagnoseLosses = process.env.HISTORY_DIAGNOSE_LOSSES === '1';
+const lossDiagnostics = {};
 const dataset = process.argv[3] ? JSON.parse(await readFile(process.argv[3],'utf8')) : null;
 if (process.argv[3] && (dataset?.source !== source || dataset.interval !== interval)) throw Error('Invalid dataset metadata');
 const snapshotPath = process.env.HISTORY_SNAPSHOT_OUT;
@@ -100,7 +105,35 @@ for (const symbol of ['BTCUSDT','ETHUSDT','SOLUSDT']) {
  const rows=body.result.list.map(r=>r.slice(0,6).map(Number)).filter(r=>r[0]+duration<=end+1).sort((a,b)=>a[0]-b[0]);
  if(rows.length!==count) throw Error('Incomplete history');
  validateSnapshot(rows,duration,end+1,count);
- output.push({symbol,first:rows[0][0],last:rows.at(-1)[0],results:compareFixedStrategies(rows,config)});
+ const results=compareFixedStrategies(rows,config,{includeJournal:diagnoseLosses});
+ if(diagnoseLosses) {
+  const regimes=new Map();
+  const entryRegime=time=>{
+   if(!regimes.has(time)) {
+    const index=(time-rows[0][0])/duration;
+    const state=classifyRegime(rows.slice(Math.max(0,index-lookback),index),{duration,cutoff:time});
+    regimes.set(time,state.available ? state.regime+'/'+state.volatility : 'unavailable');
+   }
+   return regimes.get(time);
+  };
+  lossDiagnostics[symbol]=results.map(({strategy,windows})=>{
+   const groups=new Map();
+   for(const window of windows) {
+    for(const trade of window.journal) {
+     const regime=entryRegime(trade.entryTime);
+     const key=JSON.stringify([trade.reason,regime]);
+     if(!groups.has(key)) groups.set(key,{reason:trade.reason,regime,trades:[]});
+     groups.get(key).trades.push(trade);
+    }
+    delete window.journal;
+   }
+   return {strategy,groups:[...groups.values()].map(({reason,regime,trades})=>{
+    const {netProfit,winRate}=tradeMetrics(trades);
+    return {reason,regime,closedTrades:trades.length,netProfit,winRate};
+   })};
+  });
+ }
+ output.push({symbol,first:rows[0][0],last:rows.at(-1)[0],results});
  for (const scenario of costScenarios) {
   scenario.markets.push({results:compareFixedStrategies(rows,scenario.config)});
  }
@@ -115,4 +148,5 @@ const costSensitivity = costScenarios.map(({name,config,markets}) => ({
 console.log(JSON.stringify({
  end,count,source,input:dataset?'file':'public API',fingerprints,config,summary,output,
  ...(costSensitivity.length ? {costSensitivity} : {}),
+ ...(diagnoseLosses ? {lossDiagnostics} : {}),
 },null,2));

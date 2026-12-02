@@ -10,11 +10,12 @@ export function advance(engine, rows, index, strategy, {allowEntry = true} = {})
   engine.step(rows[index], signal);
 }
 
-function run(rows, config, strategy, start, end) {
+function run(rows, config, strategy, start, end, includeJournal = false) {
   const engine = createPaper(config);
   for (let i = start; i < end; i++) advance(engine, rows, i, strategy);
   engine.finish();
-  return { ...engine.snapshot(), metrics: tradeMetrics(engine.journal()) };
+  const journal = engine.journal();
+  return { ...engine.snapshot(), metrics: tradeMetrics(journal), ...(includeJournal ? { journal } : {}) };
 }
 
 export function evaluate(rows, config) {
@@ -53,7 +54,7 @@ export function walkForward(rows, config) {
 }
 
  // Fixed strategies evaluated on identical unseen windows, without selecting on control results.
-export function compareFixedStrategies(rows, config) {
+export function compareFixedStrategies(rows, config, { includeJournal = false } = {}) {
   validateHistory(rows);
   const available = rows.length - warmup;
   if (available < 100) throw new RangeError('Для сравнения нужно минимум 150 закрытых свечей');
@@ -62,7 +63,7 @@ export function compareFixedStrategies(rows, config) {
     strategy,
     windows: [2,3,4].map(block => ({
       start: boundary(block), end: boundary(block+1),
-      ...run(rows, config, strategy, boundary(block), boundary(block+1))
+      ...run(rows, config, strategy, boundary(block), boundary(block+1), includeJournal)
     }))
   }));
 }
