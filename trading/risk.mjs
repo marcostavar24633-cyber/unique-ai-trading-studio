@@ -21,3 +21,15 @@ export function sizeLong(cash, open, distance, config) {
   if (!(qty > 0 && cost > 0 && target > entry) || ![entry, stop, target, qty, cost, unitCost, stopProceeds].every(Number.isFinite)) return null;
   return { entry, stop, target, qty, cost };
 }
+
+ // Isolated, unleveraged synthetic short sizing. No exchange orders.
+export function sizeShort(cash, open, distance, config) {
+  const {fee,slippage,exposure,risk}=config;
+  if (![cash,open,distance,fee,slippage,exposure,risk].every(Number.isFinite) || cash<=0 || open<=0 || distance<=0 || fee<0 || fee>.05 || slippage<0 || slippage>.05 || exposure<=0 || exposure>1 || risk<=0 || risk>.05) return null;
+  const entry=open*(1-slippage), stop=entry+distance,target=entry-2*distance;
+  const unitCost=entry*(1+fee);
+  const loss=stop*(1+slippage)*(1+fee)-entry*(1-fee);
+  const qty=Math.min(cash*exposure/unitCost,cash*risk/loss),cost=qty*unitCost;
+  if (![entry,stop,target,loss,qty,cost].every(Number.isFinite)||!(target>0&&target<entry&&stop>entry&&loss>0&&qty>0&&cost>0)) return null;
+  return {side:'short',entry,stop,target,qty,cost};
+}
