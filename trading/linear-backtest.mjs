@@ -4,7 +4,7 @@ import {setupTrade,setupShort,strategies,warmup,lookback} from './strategies.mjs
 import {tradeMetrics} from './trade-metrics.mjs';
 
 // Funding events must be independently sourced from Bybit Linear and aligned
-// to candle timestamps. Settlement is approximate and follows candle processing.
+// to candle timestamps. Settlement is at the candle opening boundary.
 export function compareLinear(rows, events, config={...defaults,balance:50}) {
  validateHistory(rows);
  if(rows.length<warmup+20 || !Array.isArray(events)) throw new RangeError('Incomplete linear inputs');
@@ -21,12 +21,9 @@ export function compareLinear(rows, events, config={...defaults,balance:50}) {
    const long=side!=='short'?setupTrade(prior,strategy):null;
    const short=side!=='long'?setupShort(prior,strategy):null;
    const signal=long&&short?null:long??short;
-   // Existing engine settles at processed candle boundary. This approximation
-   // excludes positions closed during the settlement candle; not exchange-exact.
-   engine.step(rows[i],signal);
-   if(funding.has(rows[i][0])) engine.applyFunding(funding.get(rows[i][0]));
+   engine.step(rows[i],signal,funding.get(rows[i][0]));
   }
   engine.finish();
-  return {strategy,side,...engine.snapshot(),metrics:tradeMetrics(engine.journal()),funding:engine.journal().reduce((s,t)=>s+(t.funding??0),0),limitations:['Synthetic isolated 1x margin','Funding settled after candle processing; intrabar timing unresolved','Research only; no out-of-sample selection']};
+  return {strategy,side,...engine.snapshot(),metrics:tradeMetrics(engine.journal()),funding:engine.journal().reduce((s,t)=>s+(t.funding??0),0),limitations:['Synthetic isolated 1x margin','Funding requires exact candle-open alignment; exchange timing remains approximate','Research only; no out-of-sample selection']};
  }));
 }
