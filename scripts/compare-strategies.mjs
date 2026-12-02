@@ -1,5 +1,6 @@
 import { compareFixedStrategies } from '../trading/backtest.mjs';
 import { defaults } from '../trading/paper.mjs';
+import { normalizeBybitCandles, validateSnapshot } from '../trading/candles.mjs';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -28,12 +29,15 @@ async function fetchPage(url, symbol) {
 
 const source = 'Bybit Spot';
 const interval = '5m';
+const duration = 300_000;
 const dataset = process.argv[3] ? JSON.parse(await readFile(process.argv[3],'utf8')) : null;
 if (process.argv[3] && (dataset?.source !== source || dataset.interval !== interval)) throw Error('Invalid dataset metadata');
 const snapshotPath = process.env.HISTORY_SNAPSHOT_OUT;
 if (snapshotPath && dataset) throw Error('Snapshot export requires public API input');
 const end = Number(process.argv[2] ?? 1796083199999);
-if (!Number.isSafeInteger(end) || end <= 0 || end >= Date.now()) throw new RangeError('Invalid historical end');
+if (!Number.isSafeInteger(end) || end <= 0 || end >= Date.now() || (end + 1) % duration !== 0) {
+ throw new RangeError('Historical end must be the last millisecond of a closed 5m candle');
+}
 const config = {...defaults,balance:50};
 const output=[];
 const count=Number(process.env.HISTORY_CANDLES ?? 1000);
@@ -51,20 +55,22 @@ for (const symbol of ['BTCUSDT','ETHUSDT','SOLUSDT']) {
  const combined=[];
  for(let cursor=end;combined.length<count;) {
  url.searchParams.set('end',String(cursor));
- url.searchParams.set('limit',String(Math.min(1000,count-combined.length)));
+ const limit=Math.min(1000,count-combined.length);
+ url.searchParams.set('limit',String(limit));
  const page=await fetchPage(url,symbol);
  if(page?.retCode!==0 || page.result?.symbol!==symbol || page.result?.category!=='spot' || !Array.isArray(page.result.list) || !page.result.list.length) throw Error(`${symbol} invalid Bybit page at ${cursor} (retCode ${page?.retCode ?? 'missing'})`);
- const times=page.result.list.map(row=>Number(row[0]));
- if(times.some(t=>!Number.isSafeInteger(t)||t>cursor)) throw Error('Invalid Bybit timestamps');
+ if(page.result.list.length>limit) throw Error(`${symbol} Bybit page exceeds requested limit at ${cursor}`);
+ const normalized=validateSnapshot(normalizeBybitCandles(page.result.list),duration,cursor+1,1);
  combined.push(...page.result.list);
- cursor=Math.min(...times)-1;
- await delay(150);
+ cursor=normalized[0][0]-1;
+ if(combined.length<count) await delay(150);
  }
  body={retCode:0,result:{symbol,category:'spot',list:combined}};
  }
  if(body?.retCode!==0 || body.result?.symbol!==symbol || body.result?.category!=='spot' || !Array.isArray(body.result.list)) throw Error('Invalid response');
- const rows=body.result.list.map(r=>r.slice(0,6).map(Number)).filter(r=>r[0]+300000<=end+1).sort((a,b)=>a[0]-b[0]);
- if(rows.length!==count || rows.at(-1)[0]+300000!==end+1 || rows.some((r,i)=>i>0&&r[0]-rows[i-1][0]!==300000)) throw Error('Incomplete history');
+ const rows=body.result.list.map(r=>r.slice(0,6).map(Number)).filter(r=>r[0]+duration<=end+1).sort((a,b)=>a[0]-b[0]);
+ if(rows.length!==count) throw Error('Incomplete history');
+ validateSnapshot(rows,duration,end+1,count);
  output.push({symbol,first:rows[0][0],last:rows.at(-1)[0],results:compareFixedStrategies(rows,config)});
  fingerprints[symbol] = createHash('sha256').update(JSON.stringify(rows)).digest('hex');
  if (snapshotPath) responses[symbol] = body;
