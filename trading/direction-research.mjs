@@ -48,9 +48,17 @@ export function evaluateDirectionModel(rows, { duration, cutoff, trainBars, fee 
     if (!Number.isFinite(equity)) throw new RangeError('Direction research equity overflow');
     return { closedTrades: orders.length, returnFraction: equity - 1 };
   };
+  const selected = control.filter(row => row.score >= 0.5);
+  const model = summarize(selected);
+  const cash = { closedTrades: 0, returnFraction: 0 };
   return {
     version: 'logistic-direction-v1', trainBars, cutoff, fee, slippage, means, scales, weights,
     controlStart: rows[trainBars][0], control,
-    model: summarize(control.filter(row => row.score >= 0.5)), baseline: summarize(control),
+    model, baseline: summarize(control), cash,
+    selection: {
+      frequency: selected.length / control.length,
+      profitableFraction: selected.length ? selected.filter(row => row.netReturn > 0).length / selected.length : null,
+      returnVsCash: model.returnFraction - cash.returnFraction,
+    },
   };
 }
