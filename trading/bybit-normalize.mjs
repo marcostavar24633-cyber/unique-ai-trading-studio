@@ -1,11 +1,11 @@
 // Strict normalization for public Bybit V5 REST snapshots.
 const fail = () => { throw new TypeError('Invalid Bybit market data'); };
 function num(v, min = -Infinity) {
-  if ((typeof v !== 'string' && typeof v !== 'number') || String(v).trim() === '') fail();
+  if ((typeof v !== 'string' && typeof v !== 'number') || (typeof v === 'string' && !/^-?\d+(?:\.\d+)?$/.test(v))) fail();
   const n = Number(v); if (!Number.isFinite(n) || n < min) fail(); return n;
 }
 function positive(v) { const n = num(v, 0); if (!n) fail(); return n; }
-function time(v) { const n = positive(v); if (!Number.isSafeInteger(n)) fail(); return n; }
+function time(v) { if (typeof v === 'string' && !/^\d+$/.test(v)) fail(); const n = positive(v); if (!Number.isSafeInteger(n)) fail(); return n; }
 function list(v) { if (!Array.isArray(v)) fail(); return v; }
 export function normalizeBybit(kind, raw, category, symbol) {
   if (!['spot','linear'].includes(category) || !/^[A-Z0-9]{2,30}$/.test(symbol) || !raw || (raw.category !== undefined && raw.category !== category)) fail();
@@ -36,5 +36,7 @@ export function normalizeBybit(kind, raw, category, symbol) {
     const key = item.id ?? item.timestamp;
     if (seen.has(key)) fail(); seen.add(key); return item;
   }).sort((a,b)=>a.timestamp-b.timestamp);
-  return {...context, rows, nextPageCursor: raw.nextPageCursor ?? ''};
+  const nextPageCursor = raw.nextPageCursor ?? '';
+  if (typeof nextPageCursor !== 'string') fail();
+  return {...context, rows, nextPageCursor};
 }
