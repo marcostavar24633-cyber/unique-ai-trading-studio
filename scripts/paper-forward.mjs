@@ -11,10 +11,10 @@ import { connectBybitMarket } from '../trading/bybit-ws.mjs';
 import { createLiveTrades } from '../trading/live-trades.mjs';
 import { createLiveEntryGate } from '../trading/live-entry-gate.mjs';
 
-const duration = 15 * 60 * 1000;
+const duration = 5 * 60 * 1000;
 const pollInterval = 60 * 1000;
 const requestLimit = 1000;
-const symbol = 'BTCUSDT';
+const symbol = 'ETHUSDT';
 const publicKline = 'https://api.bybit.com/v5/market/kline';
 
 function log(message, error = false) {
@@ -48,7 +48,7 @@ async function readState(statePath) {
     file = await open(statePath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     if (!(await file.stat()).isFile()) throw new Error('Состояние должно храниться в обычном файле');
     const state = JSON.parse(await file.readFile('utf8'));
-    if (state?.symbol !== symbol || state.interval !== '15') throw new Error('Файл состояния должен содержать сессию BTCUSDT 15m');
+    if (state?.symbol !== symbol || state.interval !== '5') throw new Error('Файл состояния должен содержать сессию BTCUSDT 15m');
     return advanceForward(state, [], state.startedAt);
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
@@ -100,7 +100,7 @@ async function inhibitEntries(statePath, state) {
 async function requestCandles(first, last) {
   const url = new URL(publicKline);
   url.search = new URLSearchParams({
-    category: 'spot', symbol, interval: '15', limit: String(requestLimit),
+    category: 'spot', symbol, interval: '5', limit: String(requestLimit),
     start: String(first), end: String(last),
   });
   const response = await fetch(url, { signal: AbortSignal.timeout(12_000), redirect: 'error' });
@@ -119,7 +119,7 @@ function observeMarket() {
   const gate=createLiveEntryGate(), tape=createLiveTrades(symbol);
   let ready=false,bookAt=null,candleAt=null,subscribedAt=null;
   const snapshot=()=>({enabled:true,ready,bookAt,candleAt,subscribedAt,tapeAvailable:!!tape.summary()});
-  const stream=connectBybitMarket({category:'spot',symbol,interval:'15',
+  const stream=connectBybitMarket({category:'spot',symbol,interval:'5',
     onStatus(status){
       if(status.state==='ready'){ready=true;return;}
       ready=false;bookAt=null;candleAt=null;subscribedAt=null;
@@ -141,7 +141,7 @@ function observeMarket() {
 async function poll(statePath, signal, entryAllowed) {
   let state = await readState(statePath);
   if (!state) {
-    state = createForward({ symbol, strategy: 'base', startedAt: Date.now() });
+    state = createForward({ symbol, interval: '5', strategy: 'base', startedAt: Date.now(), config: { balance: 50 } });
     await saveState(statePath, state);
     log(`Начата виртуальная сессия ${symbol} 15m, стратегия ${state.strategy}`);
   }
