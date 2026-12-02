@@ -1,3 +1,4 @@
+import {ema} from './analytics.mjs';
 import {validateHistory} from './candles.mjs';
 import {createPaper,defaults} from './paper.mjs';
 import {setupTrade,setupShort,strategies,warmup,lookback} from './strategies.mjs';
@@ -64,19 +65,20 @@ function tradeExcursions(journal, rows, candleIndices, slippage) {
 const fiveMinutes = 300000;
 const fifteenMinutes = 3 * fiveMinutes;
 
-function fifteenMinuteSignals(rows) {
+function fifteenMinuteSignals(rows,duration) {
  const candles = [];
  const closeIndices = new Map();
+ const groupSize=fifteenMinutes/duration;
  for(let i=0;i<rows.length;i++){
   const [time,open,high,low,close,volume]=rows[i];
-  if(time%fiveMinutes!==0||(i>0&&time-rows[i-1][0]!==fiveMinutes)){
-   throw new RangeError('15-minute signals require contiguous 5-minute candles');
+  if(time%duration!==0||(i>0&&time-rows[i-1][0]!==duration)){
+   throw new RangeError('15-minute signals require contiguous '+duration/60000+'-minute candles');
   }
-  if(time%fifteenMinutes!==0||i+2>=rows.length)continue;
-  const middle=rows[i+1], last=rows[i+2];
+  if(time%fifteenMinutes!==0||i+groupSize>rows.length)continue;
+  const group=rows.slice(i,i+groupSize);
   candles.push([
-   time,open,Math.max(high,middle[2],last[2]),Math.min(low,middle[3],last[3]),
-   last[4],volume+middle[5]+last[5]
+   time,open,Math.max(...group.map(row=>row[2])),Math.min(...group.map(row=>row[3])),
+   group.at(-1)[4],group.reduce((sum,row)=>sum+row[5],0)
   ]);
   closeIndices.set(time+fifteenMinutes,candles.length);
  }
@@ -84,18 +86,33 @@ function fifteenMinuteSignals(rows) {
  return {candles,closeIndices};
 }
 
+function minuteHistogram(rows) {
+ const closes=rows.map(row=>row[4]);
+ const fastPeriod=12, slowPeriod=26, signalPeriod=9;
+ const fast=ema(closes,fastPeriod);
+ const macd=ema(closes,slowPeriod).map((value,index)=>fast[index+slowPeriod-fastPeriod]-value);
+ const signal=ema(macd,signalPeriod);
+ const padding=Array(slowPeriod+signalPeriod-2).fill(null);
+ return padding.concat(signal.map((value,index)=>macd[index+signalPeriod-1]-value));
+}
+
 // Funding events must be independently sourced from Bybit Linear and aligned
 // to candle timestamps. Settlement is at the candle opening boundary.
-export function compareLinear(rows, events, config={...defaults,balance:50},{startIndex=warmup,minTargetCostMultiple=0,stopCooldownCandles=0,signalIntervalMinutes=5,diagnosePullback=false,requirePullbackBreakdown=false}={}) {
+export function compareLinear(rows, events, config={...defaults,balance:50},{startIndex=warmup,minTargetCostMultiple=0,stopCooldownCandles=0,signalIntervalMinutes=5,diagnosePullback=false,requirePullbackBreakdown=false,minuteEntry}={}) {
  if(!Number.isFinite(minTargetCostMultiple)||minTargetCostMultiple<0) throw new RangeError('Invalid target cost multiple');
  if(!Number.isSafeInteger(stopCooldownCandles)||stopCooldownCandles<0) throw new RangeError('Invalid stop cooldown');
  if(![5,15].includes(signalIntervalMinutes)) throw new RangeError('Invalid signal interval');
  if(requirePullbackBreakdown&&(!diagnosePullback||signalIntervalMinutes!==15)){
   throw new RangeError('Pullback breakdown requires the 15-minute short diagnostic');
  }
+ if(minuteEntry!==undefined&&(!['immediate','price','macd'].includes(minuteEntry)||
+    !diagnosePullback||signalIntervalMinutes!==15||requirePullbackBreakdown)){
+  throw new RangeError('Invalid minute entry configuration');
+ }
  validateHistory(rows);
  if(!Number.isSafeInteger(startIndex)||startIndex<warmup||rows.length<startIndex+20||!Array.isArray(events)) throw new RangeError('Incomplete linear inputs');
- const signalHistory=signalIntervalMinutes===15?fifteenMinuteSignals(rows):null;
+ const signalHistory=signalIntervalMinutes===15?fifteenMinuteSignals(rows,minuteEntry===undefined?fiveMinutes:60000):null;
+ const histogram=minuteEntry==='macd'?minuteHistogram(rows):null;
  const candleIndices=new Map(rows.map(([time],index)=>[time,index]));
  const funding=new Map();
  for(const e of events) {
@@ -129,6 +146,7 @@ export function compareLinear(rows, events, config={...defaults,balance:50},{sta
     return false;
    }
   });
+  let pending;
   for(let i=startIndex;i<rows.length;i++){
    const signalEnd=signalHistory?signalHistory.closeIndices.get(rows[i][0]):i;
    let signal=null;
@@ -139,6 +157,21 @@ export function compareLinear(rows, events, config={...defaults,balance:50},{sta
     const confirmsBreakdown=!requirePullbackBreakdown||prior.at(-1)[4]<prior.at(-2)[3];
     const short=side!=='long'&&confirmsBreakdown?setupShort(prior,strategy):null;
     signal=long&&short?null:long??short;
+    if(signal&&(minuteEntry==='price'||minuteEntry==='macd')){
+     pending={signal,low:prior.at(-1)[3],signalIndex:i};
+     signal=null;
+    }
+   }
+   if(pending&&i>pending.signalIndex){
+    const confirmedHistogram=histogram?.[i-1];
+    const priorHistogram=histogram?.[i-2];
+    const bearishMacd=!histogram||(confirmedHistogram<0&&Number.isFinite(priorHistogram)&&confirmedHistogram<priorHistogram);
+    if(rows[i-1][4]<pending.low&&bearishMacd){
+     signal=pending.signal;
+     pending=undefined;
+    }else if(i-pending.signalIndex===5){
+     pending=undefined;
+    }
    }
    engine.step(rows[i],signal,funding.get(rows[i][0]));
   }

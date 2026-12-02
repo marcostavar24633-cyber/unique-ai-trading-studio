@@ -6,18 +6,21 @@ import {compareLinear} from '../trading/linear-backtest.mjs';
 import {defaults} from '../trading/paper.mjs';
 import {warmup} from '../trading/strategies.mjs';
 
-const interval = 300000;
-const count = 90 * 288;
+const [path, mode, ...extra] = process.argv.slice(2);
+const compareMinuteEntry = mode === '--compare-minute-entry';
+const interval = compareMinuteEntry ? 60000 : 300000;
+const count = compareMinuteEntry ? 14 * 1440 : 90 * 288;
+const intervalLabel = compareMinuteEntry ? '1m' : '5m';
 const source = 'Bybit Linear';
 const symbols = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'];
 
 function validateDataset(dataset, end) {
   const {symbol, start, rows, markPriceRows, fundingEvents} = dataset;
-  if (dataset.source !== source || dataset.interval !== '5m' || dataset.end !== end ||
+  if (dataset.source !== source || dataset.interval !== intervalLabel || dataset.end !== end ||
       start !== end - count * interval || rows?.length !== count ||
       markPriceRows?.length !== count || !Array.isArray(markPriceRows) ||
       !Array.isArray(rows) || markPriceRows.some(row => !Array.isArray(row) || row.length !== 5)) {
-    throw new Error(symbol + ': invalid 90-day history metadata or row count');
+    throw new Error(symbol + ': invalid history metadata or row count');
   }
   validateSnapshot(rows, interval, end, count);
   validateSnapshot(markPriceRows.map(row => [...row, 0]), interval, end, count);
@@ -28,9 +31,8 @@ function validateDataset(dataset, end) {
   return {symbol, rows, funding};
 }
 
-const [path, mode, ...extra] = process.argv.slice(2);
-if (!path || (mode !== undefined && !['--tune-target-cost', '--compare-stop-cooldown', '--compare-execution-costs', '--compare-signal-intervals', '--diagnose-pullback', '--compare-pullback-entry'].includes(mode)) || extra.length) {
-  throw new Error('Usage: node scripts/compare-linear-history.mjs <bybit-linear-90d.json> [--tune-target-cost | --compare-stop-cooldown | --compare-execution-costs | --compare-signal-intervals | --diagnose-pullback | --compare-pullback-entry]');
+if (!path || (mode !== undefined && !['--tune-target-cost', '--compare-stop-cooldown', '--compare-execution-costs', '--compare-signal-intervals', '--diagnose-pullback', '--compare-pullback-entry', '--compare-minute-entry'].includes(mode)) || extra.length) {
+  throw new Error('Usage: node scripts/compare-linear-history.mjs <bybit-linear-history.json> [--tune-target-cost | --compare-stop-cooldown | --compare-execution-costs | --compare-signal-intervals | --diagnose-pullback | --compare-pullback-entry | --compare-minute-entry]');
 }
 
 const input = await readFile(path);
@@ -102,8 +104,25 @@ const pullbackDiagnostics = mode === '--diagnose-pullback' || comparePullbackEnt
   excursionMethod: 'Full candles while open and observed exit price level; exclude unknown exit candle extremes'
 } : undefined;
 
+const minuteEntryComparison = compareMinuteEntry ? {
+  executionMinutes: 1, signalMinutes: 15, confirmationMinutes: 5, minTargetCostMultiple: 2,
+  config: {...config, fee: 0.00055, slippage: 0.0002}
+} : undefined;
+
 const output = histories.map((history, index) => {
   const {symbol, rows, funding} = history;
+  if (minuteEntryComparison) {
+    return {
+      symbol,
+      minuteEntryResults: ['immediate','price','macd'].map(minuteEntry => ({
+        minuteEntry,
+        result: compareLinear(rows, funding, minuteEntryComparison.config, {
+          minTargetCostMultiple: minuteEntryComparison.minTargetCostMultiple,
+          signalIntervalMinutes: 15, diagnosePullback: true, minuteEntry
+        })[0]
+      }))
+    };
+  }
   if (pullbackDiagnostics) {
     const runPullback = requirePullbackBreakdown => compareLinear(rows, funding, pullbackDiagnostics.config, {
       startIndex: comparePullbackEntry ? warmup : split,
@@ -166,10 +185,10 @@ const output = histories.map((history, index) => {
   };
 });
 console.log(JSON.stringify({
-  source, interval: '5m', inputSha256: createHash('sha256').update(input).digest('hex'),
+  source, interval: intervalLabel, inputSha256: createHash('sha256').update(input).digest('hex'),
   start: end - count * interval, end, warmup,
-  ...(comparePullbackEntry
-    ? {evaluationStart: Math.ceil((end-count*interval)/(3*interval))*3*interval + warmup*3*interval}
+  ...(comparePullbackEntry || compareMinuteEntry
+    ? {evaluationStart: Math.ceil((end-count*interval)/900000)*900000 + warmup*900000}
     : {splitTime, baselineCandles: split - warmup, holdoutCandles: count - split}),
-  config, targetCostFilter, stopCooldown, executionCosts, signalIntervals, pullbackDiagnostics, output
+  config, targetCostFilter, stopCooldown, executionCosts, signalIntervals, pullbackDiagnostics, minuteEntryComparison, output
 }, null, 2));

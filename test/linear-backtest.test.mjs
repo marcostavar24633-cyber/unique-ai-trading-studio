@@ -191,3 +191,24 @@ test('pullback confirmation requires the closed signal price below the previous 
  assert.equal(run(80,true),0);
  assert.equal(run(86,true),1);
 });
+
+test('minute confirmation uses a closed candle, including the last minute of the window',()=>{
+ const run=(confirmationIndex,minuteEntry,recoveringMacd=false)=>{
+  const closes=new Map([[749,110],[764,85],[confirmationIndex,83]]);
+  const history=Array.from({length:810},(_,index)=>{
+   const close=closes.get(index)??(recoveringMacd&&index>=758&&index<764?86:100);
+   return [index*60000,100,Math.max(101,close+1),Math.min(99,close-1),close,10];
+  });
+  return compareLinear(history,[],undefined,{
+   signalIntervalMinutes:15,diagnosePullback:true,minuteEntry
+  })[0].tradeExcursions.map(trade=>trade.entryTime/60000);
+ };
+ assert.deepEqual(run(765,'immediate'),[765]);
+ for(const mode of ['price','macd']){
+  assert.deepEqual(run(765,mode),[766]);
+  assert.deepEqual(run(769,mode),[770]);
+  assert.deepEqual(run(770,mode),[]);
+ }
+ assert.deepEqual(run(765,'price',true),[766]);
+ assert.deepEqual(run(765,'macd',true),[]);
+});
