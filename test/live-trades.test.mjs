@@ -23,3 +23,9 @@ test('capacity loss blocks incomplete delta',()=>{
   tape.ingest([trade('a',99000),trade('b',99500)]);
   assert.equal(tape.summary(),null);
 });
+
+test('public trades reject hexadecimal and exponent strings',()=>{
+ const tape=createLiveTrades('BTCUSDT',{now:()=>10000});
+ for(const v of ['0x10','1e2',' 1 '])assert.throws(()=>tape.ingest([{s:'BTCUSDT',i:'x',S:'Buy',T:10000,v,p:'100'}]),/Invalid trade decimal/);
+ assert.equal(tape.summary(),null);
+});
