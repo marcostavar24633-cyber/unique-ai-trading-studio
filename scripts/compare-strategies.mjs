@@ -27,6 +27,30 @@ async function fetchPage(url, symbol) {
  }
 }
 
+function summarize(output,balance) {
+ const summaries = new Map();
+ for (const market of output) {
+  for (const {strategy,windows} of market.results) {
+   const summary = summaries.get(strategy) ?? {
+    strategy, windows:0, positiveWindows:0, drawdownHaltedWindows:0,
+    closedTrades:0, equityChangeSum:0, worstDrawdown:0,
+   };
+   for (const window of windows) {
+    summary.windows++;
+    if(window.equity>balance) summary.positiveWindows++;
+    if(window.halted) summary.drawdownHaltedWindows++;
+    summary.closedTrades+=window.trades;
+    summary.equityChangeSum+=window.equity-balance;
+    summary.worstDrawdown=Math.max(summary.worstDrawdown,window.maxDrawdown);
+   }
+   summaries.set(strategy,summary);
+  }
+ }
+ return [...summaries.values()].map(({equityChangeSum,...row}) => ({
+  ...row, meanEquityChange:equityChangeSum/row.windows,
+ }));
+}
+
 const source = 'Bybit Spot';
 const interval = '5m';
 const duration = 300_000;
@@ -40,6 +64,11 @@ if (!Number.isSafeInteger(end) || end <= 0 || end >= Date.now() || (end + 1) % d
 }
 const config = {...defaults,balance:50};
 const output=[];
+const costScenarios = process.env.HISTORY_COMPARE_COSTS === '1' ? [
+ {name:'fees-only', config:{...config,slippage:0}, markets:[]},
+ {name:'slippage-only', config:{...config,fee:0}, markets:[]},
+ {name:'no-costs', config:{...config,fee:0,slippage:0}, markets:[]},
+] : [];
 const count=Number(process.env.HISTORY_CANDLES ?? 1000);
 if(!Number.isSafeInteger(count)||count<1000||count>25920) throw Error('Invalid history length');
 if (process.env.HISTORY_SOURCE && process.env.HISTORY_SOURCE !== 'bybit') throw Error('Only Bybit is permitted');
@@ -72,29 +101,18 @@ for (const symbol of ['BTCUSDT','ETHUSDT','SOLUSDT']) {
  if(rows.length!==count) throw Error('Incomplete history');
  validateSnapshot(rows,duration,end+1,count);
  output.push({symbol,first:rows[0][0],last:rows.at(-1)[0],results:compareFixedStrategies(rows,config)});
+ for (const scenario of costScenarios) {
+  scenario.markets.push({results:compareFixedStrategies(rows,scenario.config)});
+ }
  fingerprints[symbol] = createHash('sha256').update(JSON.stringify(rows)).digest('hex');
  if (snapshotPath) responses[symbol] = body;
 }
 if (snapshotPath) await writeFile(snapshotPath, JSON.stringify({source,interval,end,count,responses})+'\n', {flag:'wx'});
-const summaries = new Map();
-for (const market of output) {
- for (const {strategy,windows} of market.results) {
-  const summary = summaries.get(strategy) ?? {
-   strategy, windows:0, positiveWindows:0, drawdownHaltedWindows:0,
-   closedTrades:0, equityChangeSum:0, worstDrawdown:0,
-  };
-  for (const window of windows) {
-   summary.windows++;
-   if(window.equity>config.balance) summary.positiveWindows++;
-   if(window.halted) summary.drawdownHaltedWindows++;
-   summary.closedTrades+=window.trades;
-   summary.equityChangeSum+=window.equity-config.balance;
-   summary.worstDrawdown=Math.max(summary.worstDrawdown,window.maxDrawdown);
-  }
-  summaries.set(strategy,summary);
- }
-}
-const summary = [...summaries.values()].map(({equityChangeSum,...row}) => ({
- ...row, meanEquityChange:equityChangeSum/row.windows,
+const summary = summarize(output,config.balance);
+const costSensitivity = costScenarios.map(({name,config,markets}) => ({
+ name, fee:config.fee, slippage:config.slippage, summary:summarize(markets,config.balance),
 }));
-console.log(JSON.stringify({end,count,source,input:dataset?'file':'public API',fingerprints,config,summary,output},null,2));
+console.log(JSON.stringify({
+ end,count,source,input:dataset?'file':'public API',fingerprints,config,summary,output,
+ ...(costSensitivity.length ? {costSensitivity} : {}),
+},null,2));
