@@ -1,0 +1,84 @@
+name: Bybit impulse research
+on:
+  push:
+    paths:
+      - '.github/workflows/bybit-impulse-research.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Collect and analyze public candles
+        shell: bash
+        run: |
+          python - <<'PY'
+          import urllib.request, urllib.parse, json, time, csv, statistics, collections
+          def api(path, **params):
+              for attempt in range(3):
+                  try:
+                      with urllib.request.urlopen('https://api.bybit.com/v5/market/'+path+'?'+urllib.parse.urlencode(params), timeout=20) as r:
+                          d=json.load(r)
+                      if d['retCode'] != 0: raise RuntimeError(d)
+                      return d['result']
+                  except Exception:
+                      if attempt == 2: raise
+                      time.sleep(2**attempt)
+          end=int(time.time()//3600)*3600000
+          start=end-720*3600000
+          tickers=api('tickers',category='linear')['list']
+          candidates=[]
+          errors=[]
+          for t in sorted(tickers,key=lambda x:float(x.get('turnover24h') or 0),reverse=True):
+              s=t['symbol']
+              if not s.endswith('USDT') or float(t.get('turnover24h') or 0)<5000000: continue
+              try:
+                  raw=api('kline',category='linear',symbol=s,interval='60',start=start,end=end-1,limit=1000)['list']
+                  a=sorted([[int(r[0]),*map(float,r[1:])] for r in raw])
+                  if len(a)!=720 or any(y[0]-x[0]!=3600000 for x,y in zip(a,a[1:])): 
+                      errors.append([s,'incomplete candles']); continue
+                  if any(r[4]/r[1]>=1.10 for r in a): candidates.append((s,a,float(t['turnover24h'])))
+              except Exception as e: errors.append([s,str(e)])
+              time.sleep(.12)
+              if len(candidates)==20: break
+          events=[]
+          for s,a,turnover in candidates:
+              for i,r in enumerate(a):
+                  if r[4]/r[1]<1.10: continue
+                  base,peak=r[3],r[2]
+                  future=a[i+1:i+25]
+                  if len(future)<24: continue
+                  low=peak
+                  hours=0
+                  status='no_breakout'
+                  for j,b in enumerate(future,1):
+                      if b[2]>peak:
+                          status='ambiguous' if b[3]<low else 'continued'
+                          break
+                      if b[3]<low: low=b[3]; hours=j
+                      if low<=base: status='failed'; break
+                  depth=100*(peak-low)/(peak-base)
+                  events.append([s,r[0],100*(r[4]/r[1]-1),turnover,depth,hours,status])
+          with open('events.csv','w') as f:
+              w=csv.writer(f); w.writerow(['symbol','timestamp_ms','impulse_pct','current_turnover_usdt','retracement_pct','hours_to_low','status']); w.writerows(events)
+          with open('errors.csv','w') as f:
+              w=csv.writer(f); w.writerow(['symbol','error']); w.writerows(errors)
+          summary=collections.defaultdict(collections.Counter)
+          for e in events:
+              band=next((str(x) for x in [23.6,38.2,50,61.8,78.6,100] if e[4]<=x),'>100')
+              summary[band][e[-1]]+=1
+          report={'start_ms':start,'end_ms':end,'selected':[s for s,a,t in candidates],'events':len(events),'errors':len(errors),'depth_bands_upper_pct':summary}
+          with open('summary.json','w') as f: json.dump(report,f,indent=2)
+          print(json.dumps(report,indent=2))
+          if not candidates: raise RuntimeError('No eligible symbols; inspect API and errors')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bybit-impulse-research
+          path: |
+            events.csv
+            errors.csv
+            summary.json
