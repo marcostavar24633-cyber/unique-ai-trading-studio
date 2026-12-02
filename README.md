@@ -70,8 +70,8 @@ node --check worker/index.js
 ## Длительная виртуальная сессия
 
 Для запуска на Linux нужны Node.js 24 и утилита flock из util-linux. Процесс
-опрашивает публичный Bybit Spot раз в минуту. По умолчанию используются BTCUSDT,
-15-минутные свечи, стратегия пробоя и виртуальный баланс 10 000 USDT.
+опрашивает публичный Bybit Spot раз в минуту. По умолчанию используются ETHUSDT,
+5-минутные свечи, стратегия пробоя и виртуальный баланс 50 USDT.
 
 ```sh
 node --use-env-proxy scripts/paper-forward.mjs ../paper-sessions/btc15.json
