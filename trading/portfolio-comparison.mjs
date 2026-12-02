@@ -7,7 +7,7 @@ import {tradeMetrics} from './trade-metrics.mjs';
 // Derive evidence internally from the preceding calibration segment.
 // All nine algorithms start with fresh capital on the same evaluation bar.
 // The resulting ranking is descriptive, not an independently validated winner.
-export function comparePortfolioAlgorithms(series,{duration,cutoff,calibrationBars,periods=20,benchmark='BTCUSDT',config={},calibrationConfig=config,maxPoints=10000,walkForward={},adaptive={}}={}){
+export function comparePortfolioAlgorithms(series,{duration,cutoff,calibrationBars,periods=20,benchmark='BTCUSDT',config={},calibrationConfig=config,maxPoints=10000,walkForward={},adaptive={},volumeParticipation}={}){
   if(!series||typeof series!=='object'||Array.isArray(series)||
     !Number.isSafeInteger(periods)||periods<2||periods>1000||
     !Number.isSafeInteger(calibrationBars)||calibrationBars<Math.max(64,periods+1))throw new RangeError('Invalid comparison configuration');
@@ -23,16 +23,16 @@ export function comparePortfolioAlgorithms(series,{duration,cutoff,calibrationBa
   }
   const splitTime=reference[calibrationBars][0];
   const calibration=Object.fromEntries(symbols.map(symbol=>[symbol,{category:'spot',symbol,rows:series[symbol].rows.slice(0,calibrationBars)}]));
-  const evidence=portfolioWalkForward(calibration,{trainBars:walkForward.trainBars,controlBars:walkForward.controlBars,minTrades:walkForward.minTrades,maxWindows:walkForward.maxWindows,duration,cutoff:splitTime,periods,benchmark,config:calibrationConfig,maxPoints});
+  const evidence=portfolioWalkForward(calibration,{trainBars:walkForward.trainBars,controlBars:walkForward.controlBars,minTrades:walkForward.minTrades,maxWindows:walkForward.maxWindows,duration,cutoff:splitTime,periods,benchmark,config:calibrationConfig,maxPoints,volumeParticipation});
   const algorithms=[...Object.keys(strategies),'adaptive'];
   const results=algorithms.map(strategy=>{
-    const result=portfolioBacktest(series,{duration,cutoff,periods,benchmark,config,maxPoints,startIndex:calibrationBars,strategy,
+    const result=portfolioBacktest(series,{duration,cutoff,periods,benchmark,config,maxPoints,startIndex:calibrationBars,strategy,volumeParticipation,
       adaptive:strategy==='adaptive'?{evidence,minimumScore:adaptive.minimumScore,regimeOptions:adaptive.regimeOptions,stabilityOptions:adaptive.stabilityOptions}:null});
     return {strategy,startTime:result.startTime,endTime:result.endTime,barsProcessed:result.barsProcessed,
       equity:result.portfolio.equity,returnFraction:result.history.returnFraction,maxDrawdown:result.portfolio.maxDrawdown,
       closedTrades:result.portfolio.journal.length,openPositions:result.portfolio.positions.length,
       realizedMetrics:tradeMetrics(result.portfolio.journal),audit:result.audit,
-      ...(result.routing?{routing:result.routing}:{}),series:result.series};
+      ...(result.routing?{routing:result.routing}:{}),...(result.execution?{execution:result.execution}:{}),series:result.series};
   });
   results.sort((a,b)=>b.returnFraction-a.returnFraction||a.maxDrawdown-b.maxDrawdown||a.strategy.localeCompare(b.strategy));
   return {mode:'research-comparison',symbols,duration,calibrationBars,splitTime,cutoff,
