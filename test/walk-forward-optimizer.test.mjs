@@ -45,6 +45,29 @@ test('unstable and insufficient candidates are not selected',()=>{
   assert.equal(result.winner,null);
   assert.ok(result.results.every(r=>!r.eligible));
 });
+test('baseline and winner share the holdout without sharing mutable inputs',()=>{
+  const baselineParameters={period:2};
+  const holdoutCalls=[];
+  const options={candidates,trainBars:60,validationBars:20,stepBars:20,holdoutBars:20,baselineParameters};
+  const result=optimizeWalkForward(rows,{...options,evaluate:(sample,p,{phase})=>{
+    if(phase!=='holdout'){
+      assert.notEqual(p.period,baselineParameters.period);
+      return {returnFraction:p.period===10?0.25:0,maxDrawdown:0,closedTrades:5};
+    }
+    holdoutCalls.push([p.period,sample[0].value,sample.at(-1).value]);
+    sample[0].value=-1;
+    if(p.period===10)return {returnFraction:0.25,maxDrawdown:0.125,closedTrades:7};
+    p.period=-1;
+    return {returnFraction:0.125,maxDrawdown:0.25,closedTrades:5};
+  }});
+  assert.deepEqual(holdoutCalls,[[10,160,179],[2,160,179]]);
+  assert.deepEqual(result.holdout.baseline,{parameters:{period:2},valid:true,returnFraction:0.125,maxDrawdown:0.25,closedTrades:5});
+  assert.deepEqual(result.holdout.delta,{returnFraction:0.125,maxDrawdown:-0.125,closedTrades:2});
+  const noWinner=optimizeWalkForward(rows,{...options,evaluate:()=>({returnFraction:0,maxDrawdown:0,closedTrades:0})});
+  assert.equal(noWinner.holdout.reason,'NO_ELIGIBLE_PARAMETER');
+  assert.equal(noWinner.holdout.baseline.valid,true);
+  assert.equal(noWinner.holdout.delta,null);
+});
 test('evaluation exceptions and malformed metrics fail closed',()=>{
   const result=optimizeWalkForward(rows,{candidates:[{p:1}],trainBars:60,validationBars:20,
     evaluate:()=>{throw new Error('failed');}});
@@ -60,6 +83,7 @@ test('duplicate candidates, excessive work and invalid configuration are rejecte
     {drawdownPenalty:11},
     {holdoutBars:9},
     {holdoutBars:100},
+    {baselineParameters:{period:2}},
     {evaluate:null}
   ])assert.throws(()=>optimizeWalkForward(rows,{candidates,evaluate:()=>({returnFraction:0.1,maxDrawdown:0.01,closedTrades:10}),...opts}),RangeError);
 });

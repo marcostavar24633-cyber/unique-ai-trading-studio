@@ -1,14 +1,16 @@
 // The evaluator sees only the slice for the current phase.
-export function optimizeWalkForward(rows,{candidates,evaluate,trainBars=100,validationBars=30,stepBars=30,maxWindows=10,minTrades=5,drawdownPenalty=1,holdoutBars=0}={}){
+export function optimizeWalkForward(rows,{candidates,evaluate,trainBars=100,validationBars=30,stepBars=30,maxWindows=10,minTrades=5,drawdownPenalty=1,holdoutBars=0,baselineParameters}={}){
   if(!Array.isArray(rows)||rows.length>10000||!Array.isArray(candidates)||!candidates.length||candidates.length>100||
     typeof evaluate!=='function'||!Number.isSafeInteger(trainBars)||trainBars<20||
     !Number.isSafeInteger(validationBars)||validationBars<10||
     !Number.isSafeInteger(stepBars)||stepBars<1||
     !Number.isSafeInteger(maxWindows)||maxWindows<1||maxWindows>30||
     !Number.isSafeInteger(holdoutBars)||holdoutBars<0||(holdoutBars>0&&holdoutBars<10)||
+    (baselineParameters!==undefined&&(!holdoutBars||!baselineParameters||typeof baselineParameters!=='object'||Array.isArray(baselineParameters)))||
     !Number.isSafeInteger(minTrades)||minTrades<1||
     !Number.isFinite(drawdownPenalty)||drawdownPenalty<0||drawdownPenalty>10)
     throw new RangeError('Invalid walk-forward optimization configuration');
+  const baselineConfig=baselineParameters===undefined?undefined:structuredClone(baselineParameters);
   const keys=new Set();
   for(const candidate of candidates){
     if(!candidate||typeof candidate!=='object'||Array.isArray(candidate))throw new RangeError('Invalid parameter candidate');
@@ -50,16 +52,25 @@ export function optimizeWalkForward(rows,{candidates,evaluate,trainBars=100,vali
   const winner=results.find(r=>r.eligible);
   let holdout=null;
   if(holdoutBars>0){
-    holdout={startIndex:developmentEnd,endIndex:rows.length,valid:false,reason:'NO_ELIGIBLE_PARAMETER'};
-    if(winner){
+    const sample=rows.slice(developmentEnd);
+    const evaluateHoldout=parameters=>{
       try{
-        const metrics=evaluate(structuredClone(rows.slice(developmentEnd)),structuredClone(winner.parameters),{phase:'holdout'});
-        holdout.reason='INVALID_METRICS';
-        if(validMetrics(metrics)){
-          const {returnFraction,maxDrawdown,closedTrades}=metrics;
-          holdout={startIndex:developmentEnd,endIndex:rows.length,valid:true,returnFraction,maxDrawdown,closedTrades};
-        }
-      }catch{holdout.reason='EVALUATION_ERROR';}
+        const metrics=evaluate(structuredClone(sample),structuredClone(parameters),{phase:'holdout'});
+        if(!validMetrics(metrics))return {valid:false,reason:'INVALID_METRICS'};
+        const {returnFraction,maxDrawdown,closedTrades}=metrics;
+        return {valid:true,returnFraction,maxDrawdown,closedTrades};
+      }catch{return {valid:false,reason:'EVALUATION_ERROR'};}
+    };
+    holdout={startIndex:developmentEnd,endIndex:rows.length,
+      ...(winner?evaluateHoldout(winner.parameters):{valid:false,reason:'NO_ELIGIBLE_PARAMETER'})};
+    if(baselineConfig!==undefined){
+      const baseline=evaluateHoldout(baselineConfig);
+      holdout.baseline={parameters:baselineConfig,...baseline};
+      holdout.delta=holdout.valid&&baseline.valid?{
+        returnFraction:holdout.returnFraction-baseline.returnFraction,
+        maxDrawdown:holdout.maxDrawdown-baseline.maxDrawdown,
+        closedTrades:holdout.closedTrades-baseline.closedTrades,
+      }:null;
     }
   }
   return {mode:'walk-forward-parameter-research',windows:windows.map(w=>({splitIndex:w.splitIndex,trainStart:w.splitIndex-trainBars,trainEnd:w.splitIndex,validationEnd:w.splitIndex+validationBars})),
