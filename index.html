@@ -20,6 +20,7 @@
 <button id="paperManualCancel" disabled>Отменить вход</button>
 <p class="muted">Виртуальное исполнение по свечам Bybit Spot. Шорт моделируется. Цена входа берётся с открытия следующей новой свечи.</p></div>
 <button id="openReplay">Исторический повтор</button>
+<button id="paperJournalCsv" disabled>Скачать журнал CSV</button>
 <p id="paperStatus" class="muted" role="status">10 000 USDT · виртуальный счёт с восстановлением в этой вкладке</p>
 <div class="scan-scroll"><table><caption>Последние виртуальные сделки</caption><thead><tr><th>Время выхода</th><th>Причина</th><th>P/L, USDT</th></tr></thead><tbody id="paperJournal"></tbody></table></div></section><section class="panel"><h2>Мультитаймфреймовый анализ</h2><button id="mtf">Проверить 1m / 5m / 15m / 1h / 4h</button><p id="mtfResult" class="muted" role="status">Ожидание проверки</p><h2>Стакан и сделки</h2>
 <button id="flowRefresh">Запросить снимок Bybit Spot</button>
@@ -76,6 +77,7 @@ import { scoreSignal } from "./trading/signal-score.mjs";
 import { evaluate, walkForward, advance } from "./trading/backtest.mjs";
 import { createManualReplay } from "./trading/manual-replay.mjs";
 import { createPaper, defaults } from "./trading/paper.mjs";
+import { paperJournalCsv } from "./trading/paper-journal.mjs";
 import { structureEvents } from "./trading/structure-events.mjs";
 import { getOrderFlow, summarizeBook } from "./trading/order-flow.mjs";
 import { marketMatrix } from "./trading/market-matrix.mjs";
@@ -595,6 +597,7 @@ function restorePaper() {
 function renderPaper(note = '') {
   const { engine, symbol, period, strategy } = paper;
   const state = engine.snapshot();
+  $('paperJournalCsv').disabled = state.trades === 0;
   $('killSwitch').disabled = !paper.active || state.killSwitch;
   const manual = paper.mode === 'manual';
   $('paperMode').disabled = paper.active;
@@ -623,6 +626,18 @@ function renderPaper(note = '') {
     }
   }
 }
+
+$('paperJournalCsv').onclick = () => {
+  const journal = paper?.engine.journal();
+  if (!journal?.length) return;
+  const blob = new Blob([paperJournalCsv(paper.symbol, journal)], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${paper.symbol}-${paper.period}-paper-journal.csv`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+};
 
 function updatePaper(symbol, period) {
   if (!paper?.active) return;

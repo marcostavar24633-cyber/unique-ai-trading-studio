@@ -3,12 +3,7 @@ import { constants } from 'node:fs';
 import { createPaper } from '../trading/paper.mjs';
 import { advanceForward, nextForwardTime } from '../trading/forward.mjs';
 import { tradeMetrics } from '../trading/trade-metrics.mjs';
-
-function csvCell(value) {
-  if (typeof value !== 'string') return String(value);
-  const text = /^[\t\r\n]|^\s*[=+\-@]/.test(value) ? "'" + value : value;
-  return /[",\r\n]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text;
-}
+import { paperJournalCsv } from '../trading/paper-journal.mjs';
 
 async function main(args) {
   const includeJournal = args[0] === '--journal';
@@ -43,10 +38,7 @@ async function main(args) {
   const lastProcessedBarAgeMs = state.lastTime === null ? null : Math.max(0, now - (state.lastTime + barMs));
   const iso = time => new Date(time).toISOString();
   if (journalCsv) {
-    const header = 'symbol,side,entry_time_utc,exit_time_utc,entry_price,exit_price,quantity,pnl_usdt,reason';
-    const rows = journal.map(trade => [state.symbol, trade.side ?? 'long', iso(trade.entryTime), iso(trade.exitTime),
-      trade.entry, trade.exitPrice, trade.qty, trade.pnl, trade.reason].map(csvCell).join(','));
-    process.stdout.write([header, ...rows, ''].join('\r\n'));
+    process.stdout.write(paperJournalCsv(state.symbol, journal));
     return;
   }
   console.log(JSON.stringify({
