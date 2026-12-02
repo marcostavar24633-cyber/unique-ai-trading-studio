@@ -1,7 +1,7 @@
 import { validateHistory } from '../trading/candles.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { advance, evaluate, walkForward } from '../trading/backtest.mjs';
+import { advance, evaluate, walkForward, compareFixedStrategies } from '../trading/backtest.mjs';
 import { createPaper, defaults } from '../trading/paper.mjs';
 import { sizeLong } from '../trading/risk.mjs';
 
@@ -128,4 +128,21 @@ test('NO TRADE still executes protective stop and target exits', () => {
     assert.equal(engine.journal().length, 1);
     assert.equal(engine.journal()[0].reason, exitKind === 'stop' ? 'Стоп' : 'Цель');
   }
+});
+
+test('fixed comparison evaluates eight strategies on identical independent windows', () => {
+  const results = compareFixedStrategies(bars, settings);
+  assert.equal(results.length, 8);
+  assert.equal(new Set(results.map(r=>r.strategy)).size, 8);
+  for (const result of results) {
+    assert.deepEqual(result.windows.map(w=>[w.start,w.end]), [[102,128],[128,154],[154,180]]);
+    for (const w of result.windows) {
+      assert.ok(Number.isFinite(w.equity));
+      assert.ok(w.metrics);
+    }
+  }
+  const changed = bars.map((r,i)=>i<154?r:r.map((v,j)=>j>0&&j<5?v*.8:v));
+  const rerun = compareFixedStrategies(changed, settings);
+  assert.deepEqual(rerun.map(r=>r.windows.slice(0,2)),results.map(r=>r.windows.slice(0,2)));
+  assert.throws(()=>compareFixedStrategies(bars.slice(0,149),settings),RangeError);
 });
