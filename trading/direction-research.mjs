@@ -2,9 +2,11 @@ import { validateSnapshot } from './candles.mjs';
 
 // Each decision uses candles through the previous close. One-bar long trades
 // open and close on the next candle, so simulated positions never overlap.
-export function evaluateDirectionModel(rows, { duration, cutoff, trainBars, fee = 0.001, slippage = 0.0005, controlBlockBars } = {}) {
+export function evaluateDirectionModel(rows, { duration, cutoff, trainBars, controlFrom = trainBars,
+  fee = 0.001, slippage = 0.0005, controlBlockBars } = {}) {
   if (!Array.isArray(rows) || rows.length > 10000 || !Number.isSafeInteger(trainBars) ||
       trainBars < 50 || ![fee, slippage].every(value => Number.isFinite(value) && value >= 0 && value <= 0.05) ||
+      !Number.isSafeInteger(controlFrom) || controlFrom < trainBars || controlFrom > rows.length - 20 ||
       (controlBlockBars !== undefined && (!Number.isSafeInteger(controlBlockBars) || controlBlockBars < 1))) {
     throw new RangeError('Invalid direction research configuration');
   }
@@ -39,10 +41,10 @@ export function evaluateDirectionModel(rows, { duration, cutoff, trainBars, fee 
     }
     for (let i = 0; i < weights.length; i++) weights[i] -= 0.1 * gradient[i] / split;
   }
-  const control = samples.slice(split).map((row, index) => {
+  const control = samples.slice(controlFrom - 5).map((row, index) => {
     const score = probability(features(row));
     if (!Number.isFinite(score)) throw new RangeError('Invalid direction research observation');
-    return { time: rows[trainBars + index][0], score, netReturn: row.netReturn };
+    return { time: rows[controlFrom + index][0], score, netReturn: row.netReturn };
   });
   const summarize = orders => {
     const equity = orders.reduce((balance, order) => balance * (1 + order.netReturn), 1);
@@ -71,7 +73,7 @@ export function evaluateDirectionModel(rows, { duration, cutoff, trainBars, fee 
   }
   return {
     version: 'logistic-direction-v1', trainBars, cutoff, fee, slippage, means, scales, weights,
-    controlStart: rows[trainBars][0], control,
+    controlStart: rows[controlFrom][0], control,
     ...summarizeControl(control), ...(controlBlockBars === undefined ? {} : { controlBlockBars, blocks }),
   };
 }

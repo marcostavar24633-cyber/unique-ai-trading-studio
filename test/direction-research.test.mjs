@@ -51,3 +51,11 @@ test('control blocks reuse one fit and cover the final partial block exactly onc
   assert.ok(Math.abs(compounded - 1 - result.baseline.returnFraction) < 1e-12);
   assert.throws(() => evaluateDirectionModel(history, { ...options, controlBlockBars: 0 }), RangeError);
 });
+
+test('later control selects a score suffix without retraining or changing its features', () => {
+  const original = evaluateDirectionModel(history, options);
+  const later = evaluateDirectionModel(history, { ...options, controlFrom: 80 });
+  assert.deepEqual(later.weights, original.weights);
+  assert.deepEqual(later.control, original.control.slice(5));
+  for (const controlFrom of [74, 81]) assert.throws(() => evaluateDirectionModel(history, { ...options, controlFrom }), RangeError);
+});
