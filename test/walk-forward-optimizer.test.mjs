@@ -21,6 +21,24 @@ test('optimizer evaluates candidates on chronological train and validation windo
   }
   assert.ok(calls.every(c=>c.phase==='train'||c.phase==='validation'));
 });
+test('only the selected candidate sees the final holdout and its result cannot affect selection',()=>{
+  const calls=[];
+  const options={candidates,trainBars:60,validationBars:20,stepBars:20,holdoutBars:20};
+  const evaluate=(sample,parameters,{phase})=>{
+    calls.push({phase,period:parameters.period,first:sample[0].time,last:sample.at(-1).time});
+    const returnFraction=phase==='holdout'?sample.at(-1).value/1000:parameters.period===10?0.03:0.01;
+    return {returnFraction,maxDrawdown:0.01,closedTrades:5};
+  };
+  const baseline=optimizeWalkForward(rows,{...options,evaluate});
+  assert.ok(calls.slice(0,-1).every(call=>call.phase!=='holdout'&&call.last<160));
+  assert.deepEqual(calls.at(-1),{phase:'holdout',period:10,first:160,last:179});
+  assert.deepEqual(baseline.holdout,{startIndex:160,endIndex:180,valid:true,returnFraction:0.179,maxDrawdown:0.01,closedTrades:5});
+  const changed=rows.map(row=>row.time>=160?{...row,value:-200}:row);
+  const other=optimizeWalkForward(changed,{...options,evaluate});
+  assert.deepEqual(other.results,baseline.results);
+  assert.deepEqual(other.winner,baseline.winner);
+  assert.equal(other.holdout.returnFraction,-0.2);
+});
 test('unstable and insufficient candidates are not selected',()=>{
   const result=optimizeWalkForward(rows,{candidates,trainBars:60,validationBars:20,stepBars:40,minTrades:10,
     evaluate:(sample,p,{phase,window})=>({returnFraction:phase==='validation'&&window===0?0.2:-0.1,maxDrawdown:0.02,closedTrades:5})});
@@ -40,6 +58,8 @@ test('duplicate candidates, excessive work and invalid configuration are rejecte
     {maxWindows:1,stepBars:1},
     {trainBars:10},
     {drawdownPenalty:11},
+    {holdoutBars:9},
+    {holdoutBars:100},
     {evaluate:null}
   ])assert.throws(()=>optimizeWalkForward(rows,{candidates,evaluate:()=>({returnFraction:0.1,maxDrawdown:0.01,closedTrades:10}),...opts}),RangeError);
 });

@@ -1,11 +1,11 @@
-// Bounded research utility. The caller supplies a deterministic evaluator that
-// must use only the supplied training slice. No parameter is applied to live trading.
-export function optimizeWalkForward(rows,{candidates,evaluate,trainBars=100,validationBars=30,stepBars=30,maxWindows=10,minTrades=5,drawdownPenalty=1}={}){
+// The evaluator sees only the slice for the current phase.
+export function optimizeWalkForward(rows,{candidates,evaluate,trainBars=100,validationBars=30,stepBars=30,maxWindows=10,minTrades=5,drawdownPenalty=1,holdoutBars=0}={}){
   if(!Array.isArray(rows)||rows.length>10000||!Array.isArray(candidates)||!candidates.length||candidates.length>100||
     typeof evaluate!=='function'||!Number.isSafeInteger(trainBars)||trainBars<20||
     !Number.isSafeInteger(validationBars)||validationBars<10||
     !Number.isSafeInteger(stepBars)||stepBars<1||
     !Number.isSafeInteger(maxWindows)||maxWindows<1||maxWindows>30||
+    !Number.isSafeInteger(holdoutBars)||holdoutBars<0||(holdoutBars>0&&holdoutBars<10)||
     !Number.isSafeInteger(minTrades)||minTrades<1||
     !Number.isFinite(drawdownPenalty)||drawdownPenalty<0||drawdownPenalty>10)
     throw new RangeError('Invalid walk-forward optimization configuration');
@@ -17,11 +17,14 @@ export function optimizeWalkForward(rows,{candidates,evaluate,trainBars=100,vali
     keys.add(key);
   }
   const windows=[];
-  for(let split=trainBars;split+validationBars<=rows.length;split+=stepBars){
+  const developmentEnd=rows.length-holdoutBars;
+  for(let split=trainBars;split+validationBars<=developmentEnd;split+=stepBars){
     windows.push({train:rows.slice(split-trainBars,split),validation:rows.slice(split,split+validationBars),splitIndex:split});
     if(windows.length>maxWindows)throw new RangeError('Optimization exceeds window budget');
   }
   if(!windows.length)throw new RangeError('Insufficient optimization history');
+  const validMetrics=value=>value&&Number.isFinite(value.returnFraction)&&value.returnFraction>=-1&&value.returnFraction<=100&&
+    Number.isFinite(value.maxDrawdown)&&value.maxDrawdown>=0&&value.maxDrawdown<=1&&Number.isSafeInteger(value.closedTrades)&&value.closedTrades>=0;
   const results=candidates.map((parameters,index)=>{
     const observations=windows.map((window,i)=>{
       let train,validation;
@@ -29,9 +32,7 @@ export function optimizeWalkForward(rows,{candidates,evaluate,trainBars=100,vali
         train=evaluate(structuredClone(window.train),structuredClone(parameters),{phase:'train',window:i});
         validation=evaluate(structuredClone(window.validation),structuredClone(parameters),{phase:'validation',window:i});
       }catch{return {window:i,valid:false,reason:'EVALUATION_ERROR'};}
-      const valid=x=>x&&Number.isFinite(x.returnFraction)&&x.returnFraction>=-1&&x.returnFraction<=100&&
-        Number.isFinite(x.maxDrawdown)&&x.maxDrawdown>=0&&x.maxDrawdown<=1&&Number.isSafeInteger(x.closedTrades)&&x.closedTrades>=0;
-      if(!valid(train)||!valid(validation))return {window:i,valid:false,reason:'INVALID_METRICS'};
+      if(!validMetrics(train)||!validMetrics(validation))return {window:i,valid:false,reason:'INVALID_METRICS'};
       return {window:i,valid:true,trainReturn:train.returnFraction,validationReturn:validation.returnFraction,
         maxDrawdown:validation.maxDrawdown,closedTrades:validation.closedTrades};
     });
@@ -47,6 +48,21 @@ export function optimizeWalkForward(rows,{candidates,evaluate,trainBars=100,vali
   });
   results.sort((a,b)=>Number(b.eligible)-Number(a.eligible)||(b.robustScore??-Infinity)-(a.robustScore??-Infinity)||a.index-b.index);
   const winner=results.find(r=>r.eligible);
+  let holdout=null;
+  if(holdoutBars>0){
+    holdout={startIndex:developmentEnd,endIndex:rows.length,valid:false,reason:'NO_ELIGIBLE_PARAMETER'};
+    if(winner){
+      try{
+        const metrics=evaluate(structuredClone(rows.slice(developmentEnd)),structuredClone(winner.parameters),{phase:'holdout'});
+        holdout.reason='INVALID_METRICS';
+        if(validMetrics(metrics)){
+          const {returnFraction,maxDrawdown,closedTrades}=metrics;
+          holdout={startIndex:developmentEnd,endIndex:rows.length,valid:true,returnFraction,maxDrawdown,closedTrades};
+        }
+      }catch{holdout.reason='EVALUATION_ERROR';}
+    }
+  }
   return {mode:'walk-forward-parameter-research',windows:windows.map(w=>({splitIndex:w.splitIndex,trainStart:w.splitIndex-trainBars,trainEnd:w.splitIndex,validationEnd:w.splitIndex+validationBars})),
-    settings:{trainBars,validationBars,stepBars,minTrades,drawdownPenalty,maxWindows},winner:winner?.parameters??null,results};
+    settings:{trainBars,validationBars,stepBars,minTrades,drawdownPenalty,maxWindows},winner:winner?.parameters??null,results,
+    ...(holdout?{holdout}:{})};
 }
