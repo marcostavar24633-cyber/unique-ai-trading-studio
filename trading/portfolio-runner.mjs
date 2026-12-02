@@ -37,6 +37,21 @@ export async function openPortfolioRunner(path,config={}, {maxPoints=10000}={}){
       return commit(()=>session.step(batch));
     },
     setKillSwitch:enabled=>commit(()=>session.setKillSwitch(enabled)),
+    async recover(){
+      if(closed||busy||!failed)throw new Error('Portfolio runner is not awaiting recovery');
+      busy=true;
+      try{
+        const checkpoint=await store.load();
+        if(checkpoint===null)throw new Error('Portfolio recovery requires a saved checkpoint');
+        if(checkpoint.portfolio.lastTime<lastCommittedTime)throw new RangeError('Portfolio recovery checkpoint regression');
+        const restored=createPortfolioSession(config,{maxPoints,checkpoint});
+        // Confirm persistence even if the previous save failed after replacing the file.
+        await store.save(checkpoint);
+        session=restored;
+        lastCommittedTime=checkpoint.portfolio.lastTime;
+        failed=false;
+      }finally{busy=false;}
+    },
     snapshot(){healthy();return session.snapshot();},
     async close(){
       if(busy)throw new Error('Portfolio runner busy');

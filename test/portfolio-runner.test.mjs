@@ -84,3 +84,24 @@ test('storage failure blocks result publication and refuses corrupt restart',lin
   const restored=await f.open();
   assert.equal(restored.snapshot().portfolio.lastTime,time);
 });
+test('explicit recovery reloads the durable state under the same lock before replaying a failed candle',linux,async t=>{
+  const f=await fixture(t),runner=await f.open();
+  const stale=await readFile(f.path,'utf8');
+  await runner.step(batch(time));
+  const saved=await readFile(f.path,'utf8');
+  const before=runner.snapshot(),exit=batch(time+60000,90);
+  await writeFile(f.path,'{broken');
+  await assert.rejects(runner.step(exit),SyntaxError);
+  await assert.rejects(runner.recover(),SyntaxError);
+  await assert.rejects(f.open(),/already locked/);
+  assert.throws(()=>runner.snapshot(),/requires recovery/);
+  await writeFile(f.path,stale);
+  await assert.rejects(runner.recover(),/regression/);
+  await writeFile(f.path,saved);
+  await runner.recover();
+  assert.deepEqual(runner.snapshot(),before);
+  await runner.step(exit);
+  await assert.rejects(runner.step(exit),/already processed/);
+  assert.equal(runner.snapshot().portfolio.journal.length,1);
+  assert.equal(runner.snapshot().history.observations,2);
+});
