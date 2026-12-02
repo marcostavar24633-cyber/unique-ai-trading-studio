@@ -246,4 +246,4 @@ HISTORY_CANDLES=25920 HISTORY_SNAPSHOT_OUT=bybit-spot-5m.json node scripts/compa
 HISTORY_CANDLES=25920 node scripts/compare-strategies.mjs 1796083199999 bybit-spot-5m.json > comparison-offline.json
 ```
 
-Число свечей и отметка конца периода должны совпадать при обоих запусках. Успешный запуск Historical comparison в GitHub Actions публикует отчёт и снимок одним артефактом.
+Число свечей и отметка конца периода должны совпадать при обоих запусках. GitHub Actions пересчитывает отчёт из снимка и проверяет совпадение результатов и SHA-256 перед публикацией отчёта и снимка одним артефактом.

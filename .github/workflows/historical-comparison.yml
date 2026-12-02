@@ -11,12 +11,28 @@ jobs:
   compare:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      HISTORY_CANDLES: '25920'
+      HISTORY_END: '1796083199999'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: HISTORY_SOURCE=bybit HISTORY_CANDLES=25920 HISTORY_SNAPSHOT_OUT=bybit-spot-5m.json node scripts/compare-strategies.mjs > comparison.json
+      - run: HISTORY_SNAPSHOT_OUT=bybit-spot-5m.json node scripts/compare-strategies.mjs "$HISTORY_END" > comparison.json
+      - name: Verify snapshot replay
+        run: |
+          node scripts/compare-strategies.mjs "$HISTORY_END" bybit-spot-5m.json > comparison-replay.json
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+
+          const { input: liveInput, ...live } = JSON.parse(readFileSync('comparison.json', 'utf8'));
+          const { input: replayInput, ...replay } = JSON.parse(readFileSync('comparison-replay.json', 'utf8'));
+          assert.equal(liveInput, 'public API');
+          assert.equal(replayInput, 'file');
+          assert.deepEqual(replay, live);
+          JS
       - run: cat comparison.json
       - uses: actions/upload-artifact@v4
         with:
