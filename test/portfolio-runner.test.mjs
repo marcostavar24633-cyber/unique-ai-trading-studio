@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,writeFile,readFile} from 'node:fs/promises';
+import {mkdtemp,rm,writeFile,readFile,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {openPortfolioRunner} from '../trading/portfolio-runner.mjs';
@@ -23,6 +23,10 @@ test('committed portfolio and history survive restart with emergency stop',linux
   assert.equal(persisted.portfolio.killSwitch,true);
   await runner.close();
   const next=await f.open();
+  assert.deepEqual(next.snapshot(),before);
+  const {ino}=await stat(f.path);
+  await next.setKillSwitch(true);
+  assert.equal((await stat(f.path)).ino,ino);
   assert.deepEqual(next.snapshot(),before);
   await next.step(batch(time+60000,90));
   assert.equal(next.snapshot().portfolio.positions.length,0);

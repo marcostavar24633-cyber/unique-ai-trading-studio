@@ -41,6 +41,10 @@ async function openStore(path,normalize,portfolio){
     }catch(error){if(error.code==='ENOENT')return null;throw error;}
     finally{await file?.close();}
   }
+  async function syncDirectory(){
+    const directory=await open(parent,'r');
+    try{await directory.sync();}finally{await directory.close();}
+  }
   return {
     load:()=>exclusive(read),
     save:checkpoint=>exclusive(async()=>{
@@ -51,6 +55,11 @@ async function openStore(path,normalize,portfolio){
         const old=structuredClone(previous);
         portfolio(old).killSwitch=portfolio(state).killSwitch;
         if(JSON.stringify(old)!==JSON.stringify(state))throw new RangeError('Conflicting portfolio checkpoint');
+        if(portfolio(previous).killSwitch===portfolio(state).killSwitch){
+          // A previous attempt may have renamed the file before failing to sync its directory.
+          await syncDirectory();
+          return;
+        }
       }
       const payload=JSON.stringify(state)+'\n';
       if(Buffer.byteLength(payload)>32*1024*1024)throw new RangeError('Portfolio checkpoint too large');
@@ -59,8 +68,7 @@ async function openStore(path,normalize,portfolio){
         const file=await open(join(temp,'state.json'),'wx',0o600);
         try{await file.writeFile(payload);await file.sync();}finally{await file.close();}
         await rename(join(temp,'state.json'),target);
-        const directory=await open(parent,'r');
-        try{await directory.sync();}finally{await directory.close();}
+        await syncDirectory();
       }finally{await rm(temp,{recursive:true,force:true});}
     }),
     async close(){
