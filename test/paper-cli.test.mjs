@@ -32,6 +32,9 @@ test('Linux runner persists an emergency stop and reports an untouched 50 USDT i
   assert.equal(status.processedDataFreshness, 'waiting_for_first_bar');
   assert.equal(status.lastProcessedBarAgeMs, null);
   assert.equal(status.lastClosedTrade, null);
+  assert.equal(Object.hasOwn(status, 'journal'), false);
+  const result = await exec(process.execPath, ['scripts/paper-status.mjs', '--journal', path]);
+  assert.deepEqual(JSON.parse(result.stdout), { ...status, journal: [] });
 });
 
 test('status rejects incompatible checkpoints and reports overdue first candle', async t => {

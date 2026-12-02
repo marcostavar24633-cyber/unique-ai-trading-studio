@@ -4,8 +4,12 @@ import { createPaper } from '../trading/paper.mjs';
 import { advanceForward, nextForwardTime } from '../trading/forward.mjs';
 import { tradeMetrics } from '../trading/trade-metrics.mjs';
 
-async function main(path) {
-  if (!path) throw new Error('Укажите путь к сохранённой виртуальной сессии');
+async function main(args) {
+  const includeJournal = args[0] === '--journal';
+  const [path, ...extra] = includeJournal ? args.slice(1) : args;
+  if (!path || path.startsWith('-') || extra.length) {
+    throw new Error('Укажите путь: node scripts/paper-status.mjs [--journal] /path/to/state.json');
+  }
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   let state;
   try {
@@ -42,9 +46,10 @@ async function main(path) {
     maxDrawdown: account.maxDrawdown, dailyHalted: account.dailyHalted,
     weeklyHalted: account.weeklyHalted, drawdownHalted: account.halted,
     killSwitch: account.killSwitch,
+    ...(includeJournal ? { journal } : {}),
   }, null, 2));
 }
-main(process.argv[2]).catch(error => {
+main(process.argv.slice(2)).catch(error => {
   console.error(error.message);
   process.exitCode = 1;
 });
