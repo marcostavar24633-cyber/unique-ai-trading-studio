@@ -75,13 +75,19 @@ export async function downloadLinearResearchHistory({onProgress=()=>{},...option
  const events=await downloadFundingHistory({
   ...options,start:candles.start,end:candles.end
  });
- const firstFunding=Math.ceil(candles.start/FUNDING_INTERVAL_MS)*FUNDING_INTERVAL_MS;
- const expectedCount=Math.ceil((candles.end-firstFunding)/FUNDING_INTERVAL_MS);
- if(events.length!==expectedCount||events.some((event,index)=>event.time!==firstFunding+index*FUNDING_INTERVAL_MS)){
-  throw Error('Incomplete funding history or unsupported funding schedule');
- }
- const fundingEvents=events.map(event=>({
-  ...event,markPrice:markPrices.rows[(event.time-candles.start)/300000][1]
- }));
+ const fundingEvents=alignResearchFunding(candles,markPrices.rows,events);
  return {...candles,markPriceRows:markPrices.rows,fundingEvents};
+}
+
+export function alignResearchFunding({symbol,start,end},markPriceRows,events){
+ const firstFunding=Math.ceil(start/FUNDING_INTERVAL_MS)*FUNDING_INTERVAL_MS;
+ const expectedCount=Math.ceil((end-firstFunding)/FUNDING_INTERVAL_MS);
+ if(!Array.isArray(events)||events.length!==expectedCount||events.some((event,index)=>
+  event?.time!==firstFunding+index*FUNDING_INTERVAL_MS||event.symbol!==symbol||!Number.isFinite(event.rate)
+ )){
+  throw Error('Incomplete or invalid funding history');
+ }
+ return events.map(({time,rate})=>({
+  time,rate,symbol,markPrice:markPriceRows[(time-start)/300000][1]
+ }));
 }

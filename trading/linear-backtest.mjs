@@ -5,9 +5,9 @@ import {tradeMetrics} from './trade-metrics.mjs';
 
 // Funding events must be independently sourced from Bybit Linear and aligned
 // to candle timestamps. Settlement is at the candle opening boundary.
-export function compareLinear(rows, events, config={...defaults,balance:50}) {
+export function compareLinear(rows, events, config={...defaults,balance:50},{startIndex=warmup}={}) {
  validateHistory(rows);
- if(rows.length<warmup+20 || !Array.isArray(events)) throw new RangeError('Incomplete linear inputs');
+ if(!Number.isSafeInteger(startIndex)||startIndex<warmup||rows.length<startIndex+20||!Array.isArray(events)) throw new RangeError('Incomplete linear inputs');
  const times=new Set(rows.map(r=>r[0]));
  const funding=new Map();
  for(const e of events) {
@@ -16,7 +16,7 @@ export function compareLinear(rows, events, config={...defaults,balance:50}) {
  }
  return Object.keys(strategies).flatMap(strategy=>['long','short','both'].map(side=>{
   const engine=createPaper(config,undefined,{allowShort:true,futuresMargin:true,protectiveStops:true});
-  for(let i=warmup;i<rows.length;i++){
+  for(let i=startIndex;i<rows.length;i++){
    const prior=rows.slice(Math.max(0,i-lookback),i);
    const long=side!=='short'?setupTrade(prior,strategy):null;
    const short=side!=='long'?setupShort(prior,strategy):null;

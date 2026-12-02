@@ -72,7 +72,7 @@ test('rejects gaps in funding and malformed mark prices',async()=>{
  const options={symbol,days:1,end:researchEnd};
  await assert.rejects(downloadLinearResearchHistory({
   ...options,fetcher:researchFixture({missingFunding:true})
- }),/Incomplete funding history/);
+ }),/Incomplete or invalid funding history/);
  await assert.rejects(downloadLinearResearchHistory({
   ...options,fetcher:researchFixture({invalidMarkPrice:true})
  }),/Invalid candle/);
