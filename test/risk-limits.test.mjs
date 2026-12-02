@@ -63,3 +63,15 @@ test('older sessions begin measuring period losses at their restored equity', ()
   assert.throws(() => createPaper(settings, { ...legacy, limits: {} }), RangeError);
   assert.throws(() => createPaper({ ...settings, dailyLoss: 0 }), RangeError);
 });
+
+test('position sizing rejects invalid and overflowing inputs', async () => {
+  const { sizeLong, validateConfig } = await import('../trading/risk.mjs');
+  assert.throws(() => validateConfig({...settings, fee:'0'}), RangeError);
+  for (const args of [[100,100,NaN],[Infinity,100,5],[100,100,-5],[100,Number.MAX_VALUE,Number.MAX_VALUE/2]]) {
+    assert.equal(sizeLong(...args,settings),null);
+  }
+  assert.equal(sizeLong(100,100,5,{...settings,risk:Infinity}),null);
+  const position=sizeLong(100,100,5,settings);
+  assert.ok(position && Number.isFinite(position.cost));
+  assert.ok(position.cost <= 100 * settings.exposure + 1e-10);
+});
