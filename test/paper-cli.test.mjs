@@ -33,6 +33,7 @@ test('Linux runner persists an emergency stop and reports an untouched 50 USDT i
   assert.equal(status.processedDataFreshness, 'waiting_for_first_bar');
   assert.equal(status.lastProcessedBarAgeMs, null);
   assert.equal(status.lastClosedTrade, null);
+  assert.equal(status.continuousObservation, null);
   assert.equal(Object.hasOwn(status, 'journal'), false);
   const result = await exec(process.execPath, ['scripts/paper-status.mjs', '--journal', path]);
   assert.deepEqual(JSON.parse(result.stdout), { ...status, journal: [] });
@@ -128,6 +129,9 @@ test('runner restarts after REST failure and persists a protective exit exactly 
   const checkpoint = advanceForward(initial, rows, 402 * duration);
   const gap = checkpoint.checkpoint.position.stop * 0.9;
   rows[402] = [402 * duration, gap, gap, gap, gap, 10];
+  checkpoint.continuousObservation = {
+    runId: 'earlier-run', gateSince: 401 * duration, firstOpen: 401 * duration, lastOpen: 401 * duration,
+  };
   const saved = JSON.stringify(checkpoint);
   await writeFile(path, saved);
 
@@ -156,6 +160,7 @@ test('runner restarts after REST failure and persists a protective exit exactly 
   const persisted = await readFile(path, 'utf8');
   const recovered = JSON.parse(persisted);
   assert.equal(recovered.lastTime, 402 * duration);
+  assert.equal(Object.hasOwn(recovered, 'continuousObservation'), false);
   assert.equal(recovered.checkpoint.position, null);
   assert.equal(recovered.checkpoint.journal.length, 1);
   assert.equal(recovered.checkpoint.journal[0].reason, 'Стоп с гэпом');

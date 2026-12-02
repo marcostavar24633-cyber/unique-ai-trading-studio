@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, mkdtemp, open, realpath, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -141,10 +142,11 @@ function observeMarket() {
     }
   });
   const timer=setInterval(()=>gate.observe(snapshot()),500);
-  return {allows:time=>gate.allows(time,snapshot()),invalidate(){gate.reset();},close(){clearInterval(timer);stream.close();gate.reset();}};
+  return {runId:randomUUID(),observedSince:gate.observedSince,allows:time=>gate.allows(time,snapshot()),
+    invalidate(){gate.reset();},close(){clearInterval(timer);stream.close();gate.reset();}};
 }
 
-async function poll(statePath, signal, entryAllowed) {
+async function poll(statePath, signal, observation) {
   let state = await readState(statePath);
   if (!state) {
     state = createForward({ symbol, interval: '5', strategy: 'base', startedAt: Date.now(), config: { balance: 50 } });
@@ -162,10 +164,20 @@ async function poll(statePath, signal, entryAllowed) {
     if(signal.aborted)return;
     let blocked=0;
     state = advanceForward(state, rows, last + duration, {entryAllowed(time){
-      const allowed=entryAllowed(time)===true;
+      const allowed=observation?.allows(time)===true;
       if(!allowed)blocked++;
       return allowed;
     }});
+    if(next===latest&&blocked===0&&observation){
+      const gateSince=observation.observedSince();
+      const previous=state.continuousObservation;
+      const extendsWindow=previous?.runId===observation.runId&&previous.gateSince===gateSince&&
+        previous.lastOpen===next-duration&&previous.firstOpen>=gateSince&&previous.firstOpen<=previous.lastOpen&&
+        Number.isSafeInteger(previous.firstOpen)&&previous.firstOpen%duration===0;
+      state.continuousObservation={runId:observation.runId,gateSince,firstOpen:extendsWindow?previous.firstOpen:next,lastOpen:next};
+    }else{
+      delete state.continuousObservation;
+    }
     if(blocked)log('NO TRADE: свечей без разрешения новых входов: '+blocked);
     await saveState(statePath, state);
     log(`Свечей обработано: ${(last - next) / duration + 1}; последняя: ${new Date(state.lastTime).toISOString()}; сделок: ${state.checkpoint.journal.length}`);
@@ -197,7 +209,7 @@ async function main(args) {
     if(!once)observation=observeMarket();
     while (!controller.signal.aborted) {
       try {
-        await poll(statePath, controller.signal, time=>observation?.allows(time)===true);
+        await poll(statePath, controller.signal, observation);
       } catch (error) {
         if (controller.signal.aborted) break;
         observation?.invalidate();

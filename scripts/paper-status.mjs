@@ -37,6 +37,12 @@ async function main(args) {
   const backlog = Math.max(0, Math.floor((now - expected) / barMs));
   const lastProcessedBarAgeMs = state.lastTime === null ? null : Math.max(0, now - (state.lastTime + barMs));
   const iso = time => new Date(time).toISOString();
+  const observed = state.continuousObservation;
+  const validObservation = observed && typeof observed.runId === 'string' && observed.runId.length > 0 &&
+    Number.isSafeInteger(observed.gateSince) && observed.gateSince >= state.startedAt &&
+    Number.isSafeInteger(observed.firstOpen) && observed.firstOpen % barMs === 0 &&
+    observed.firstOpen >= observed.gateSince && observed.firstOpen <= observed.lastOpen && observed.lastOpen === state.lastTime;
+  const observedMs = validObservation ? observed.lastOpen + barMs - observed.firstOpen : 0;
   if (journalCsv) {
     process.stdout.write(paperJournalCsv(state.symbol, journal));
     return;
@@ -47,6 +53,8 @@ async function main(args) {
     nextBarClose: iso(expected + barMs), closedBarsPending: backlog,
     lastProcessedBarAgeMs,
     processedDataFreshness: backlog > 0 ? 'behind' : state.lastTime === null ? 'waiting_for_first_bar' : 'up_to_date',
+    continuousObservation: validObservation ? { from: iso(observed.firstOpen), through: iso(observed.lastOpen + barMs),
+      durationMs: observedMs, reached72Hours: observedMs >= 72 * 3_600_000 } : null,
     equity: account.equity, cash: account.cash, position: account.position,
     trades: account.trades, lastClosedTrade, realizedNetProfit: metrics.netProfit, fees: account.fees,
     maxDrawdown: account.maxDrawdown, dailyHalted: account.dailyHalted,
