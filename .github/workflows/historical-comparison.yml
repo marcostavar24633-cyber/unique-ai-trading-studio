@@ -1,0 +1,22 @@
+name: Historical comparison
+on:
+  push:
+    branches: [codex/paper-trading-pipeline]
+    paths: ['scripts/compare-strategies.mjs', '.github/workflows/historical-comparison.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node scripts/compare-strategies.mjs > comparison.json
+      - run: cat comparison.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: historical-comparison
+          path: comparison.json
