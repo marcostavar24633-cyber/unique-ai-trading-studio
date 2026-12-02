@@ -46,13 +46,28 @@ test('invalid batch requires recovery without changing last durable state',linux
   const f=await fixture(t),runner=await f.open();
   await runner.step(batch(time));
   const before=runner.snapshot();
-  await assert.rejects(runner.step(batch(time)),RangeError);
+  await assert.rejects(runner.step({ ...batch(time+60000), bars: {} }),RangeError);
   assert.throws(()=>runner.snapshot(),/requires recovery/);
   await runner.close();
   const next=await f.open();
   assert.deepEqual(next.snapshot(),before);
   await next.step(batch(time+60000));
   assert.equal(next.snapshot().history.observations,2);
+});
+test('repeated or older candles are rejected without interrupting the runner after restart',linux,async t=>{
+  const f=await fixture(t),runner=await f.open();
+  await runner.step(batch(time));
+  const before=runner.snapshot(),file=await readFile(f.path,'utf8');
+  await assert.rejects(runner.step(batch(time)),/already processed/);
+  assert.deepEqual(runner.snapshot(),before);
+  await runner.close();
+  const restarted=await f.open();
+  for(const stamp of [time,time-60000])await assert.rejects(restarted.step(batch(stamp,90)),/already processed/);
+  assert.equal(await readFile(f.path,'utf8'),file);
+  assert.deepEqual(restarted.snapshot(),before);
+  await restarted.step(batch(time+60000,90));
+  assert.equal(restarted.snapshot().history.observations,2);
+  assert.equal(restarted.snapshot().portfolio.journal.length,1);
 });
 test('storage failure blocks result publication and refuses corrupt restart',linux,async t=>{
   const f=await fixture(t),runner=await f.open();
