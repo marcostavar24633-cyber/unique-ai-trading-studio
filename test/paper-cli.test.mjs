@@ -63,3 +63,16 @@ test('Linux runner rejects future checkpoints without rewriting them', { skip: p
   await assert.rejects(exec(process.execPath, ['scripts/paper-forward.mjs', '--once', path]), error => error.code === 1 && /будущие временные отметки/.test(error.stderr));
   assert.equal(await readFile(path, 'utf8'), saved);
 });
+
+test('ETH50 CLI rejects a different initial balance without rewriting state', { skip: process.platform !== 'linux' }, async t => {
+  const { createForward } = await import('../trading/forward.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'paper-balance-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'paper.json');
+  const saved = JSON.stringify(createForward({ startedAt: Date.now(), config: { balance: 10000 } }));
+  await writeFile(path, saved);
+  for (const args of [['scripts/paper-forward.mjs', '--once', path], ['scripts/paper-status.mjs', path]]) {
+    await assert.rejects(exec(process.execPath, args), error => error.code === 1 && /50 USDT/.test(error.stderr));
+    assert.equal(await readFile(path, 'utf8'), saved);
+  }
+});
