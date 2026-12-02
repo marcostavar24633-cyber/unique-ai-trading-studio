@@ -8,9 +8,10 @@ import { paperJournalCsv } from '../trading/paper-journal.mjs';
 async function main(args) {
   const includeJournal = args[0] === '--journal';
   const journalCsv = args[0] === '--journal-csv';
-  const [path, ...extra] = includeJournal || journalCsv ? args.slice(1) : args;
+  const require72Hours = args[0] === '--require-72h';
+  const [path, ...extra] = includeJournal || journalCsv || require72Hours ? args.slice(1) : args;
   if (!path || path.startsWith('-') || extra.length) {
-    throw new Error('Укажите путь: node scripts/paper-status.mjs [--journal|--journal-csv] /path/to/state.json');
+    throw new Error('Укажите путь: node scripts/paper-status.mjs [--journal|--journal-csv|--require-72h] /path/to/state.json');
   }
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   let state;
@@ -48,6 +49,7 @@ async function main(args) {
   }
   const observationEnd = validObservation ? observed.lastOpen + barMs : null;
   const observedMs = validObservation ? observationEnd - observed.firstOpen : 0;
+  const reached72Hours = observedMs >= 72 * 3_600_000;
   const observedTrades = validObservation ? journal.filter(trade =>
     trade.entryTime >= observed.firstOpen && trade.exitTime < observationEnd
   ) : null;
@@ -58,7 +60,7 @@ async function main(args) {
     lastProcessedBarAgeMs,
     processedDataFreshness: backlog > 0 ? 'behind' : state.lastTime === null ? 'waiting_for_first_bar' : 'up_to_date',
     continuousObservation: validObservation ? { from: iso(observed.firstOpen), through: iso(observationEnd),
-      durationMs: observedMs, reached72Hours: observedMs >= 72 * 3_600_000 } : null,
+      durationMs: observedMs, reached72Hours } : null,
     observedTradePerformance: observedTrades ? { closedTrades: observedTrades.length, ...tradeMetrics(observedTrades) } : null,
     equity: account.equity, cash: account.cash, position: account.position,
     trades: account.trades, lastClosedTrade, realizedNetProfit: metrics.netProfit, fees: account.fees,
@@ -68,6 +70,7 @@ async function main(args) {
     killSwitch: account.killSwitch,
     ...(includeJournal ? { journal } : {}),
   }, null, 2));
+  if (require72Hours && !reached72Hours) process.exitCode = 2;
 }
 main(process.argv.slice(2)).catch(error => {
   console.error(error.message);

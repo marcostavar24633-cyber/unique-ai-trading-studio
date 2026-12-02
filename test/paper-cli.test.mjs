@@ -9,6 +9,36 @@ import test from 'node:test';
 
 const exec = promisify(execFile);
 
+test('72-hour acceptance distinguishes missing, short and complete observations', async t => {
+  const { advanceForward, createForward } = await import('../trading/forward.mjs');
+  const { lookback } = await import('../trading/strategies.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'paper-acceptance-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'paper.json');
+  const barMs = 300_000;
+  const lastOpen = Math.floor(Date.now() / barMs) * barMs - barMs;
+  const firstOpen = lastOpen + barMs - 72 * 3_600_000;
+  const rows = Array.from({ length: lookback + 864 }, (_, i) =>
+    [firstOpen + (i - lookback) * barMs, 100, 101, 99, 100, 10]);
+  const state = advanceForward(createForward({ startedAt: firstOpen - 1 }), rows, lastOpen + barMs, {
+    entryAllowed: () => false,
+  });
+  const run = () => exec(process.execPath, ['scripts/paper-status.mjs', '--require-72h', path]);
+  const assertIncomplete = () => assert.rejects(run(), error =>
+    error.code === 2 && !JSON.parse(error.stdout).continuousObservation?.reached72Hours);
+  await writeFile(path, JSON.stringify(state));
+  await assertIncomplete();
+  state.continuousObservation = { runId: 'acceptance', gateSince: firstOpen, firstOpen: firstOpen + barMs, lastOpen };
+  await writeFile(path, JSON.stringify(state));
+  await assertIncomplete();
+  state.continuousObservation.firstOpen = firstOpen;
+  await writeFile(path, JSON.stringify(state));
+  const { stdout } = await run();
+  assert.equal(JSON.parse(stdout).continuousObservation.reached72Hours, true);
+  await writeFile(path, '{}');
+  await assert.rejects(run(), { code: 1 });
+});
+
 test('Linux runner persists an emergency stop and reports an untouched 50 USDT initial balance', {
   skip: process.platform !== 'linux',
 }, async t => {
