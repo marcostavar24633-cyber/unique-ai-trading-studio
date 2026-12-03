@@ -53,6 +53,14 @@ async function main(args) {
   const observedTrades = validObservation ? journal.filter(trade =>
     trade.entryTime >= observed.firstOpen && trade.exitTime < observationEnd
   ) : null;
+  const entryObservation = state.lastEntryObservation;
+  const validEntryObservation = entryObservation &&
+    Number.isSafeInteger(entryObservation.firstOpen) && entryObservation.firstOpen % barMs === 0 &&
+    entryObservation.firstOpen >= state.startedAt && entryObservation.firstOpen <= entryObservation.lastOpen &&
+    entryObservation.lastOpen === state.lastTime &&
+    Number.isSafeInteger(entryObservation.blocked) && entryObservation.blocked >= 0 &&
+    entryObservation.blocked <= (entryObservation.lastOpen - entryObservation.firstOpen) / barMs + 1 &&
+    ['rest_only','catch_up','unconfirmed','observed'].includes(entryObservation.source);
   console.log(JSON.stringify({
     mode: 'paper', symbol: state.symbol, strategy: state.strategy, interval: state.interval,
     startedAt: iso(state.startedAt), lastBarOpen: state.lastTime === null ? null : iso(state.lastTime),
@@ -61,6 +69,10 @@ async function main(args) {
     processedDataFreshness: backlog > 0 ? 'behind' : state.lastTime === null ? 'waiting_for_first_bar' : 'up_to_date',
     continuousObservation: validObservation ? { from: iso(observed.firstOpen), through: iso(observationEnd),
       durationMs: observedMs, reached72Hours } : null,
+    lastEntryObservation: validEntryObservation ? {
+      from: iso(entryObservation.firstOpen), through: iso(entryObservation.lastOpen + barMs),
+      blockedBars: entryObservation.blocked, source: entryObservation.source,
+    } : null,
     observedTradePerformance: observedTrades ? {
       closedTrades: observedTrades.length, ...tradeMetrics(observedTrades),
       components: realizedExecutionCosts(observedTrades, state.config),

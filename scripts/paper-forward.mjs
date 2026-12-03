@@ -168,9 +168,11 @@ async function poll(statePath, signal, observation) {
       if(!allowed)blocked++;
       return allowed;
     }});
-    if(next===latest&&blocked===0&&observation){
+    const source = !observation ? 'rest_only' : next !== latest ? 'catch_up' : blocked ? 'unconfirmed' : 'observed';
+    const previous = state.continuousObservation;
+    state.lastEntryObservation = {firstOpen:next,lastOpen:last,blocked,source};
+    if(source==='observed'){
       const gateSince=observation.observedSince();
-      const previous=state.continuousObservation;
       const extendsWindow=previous?.runId===observation.runId&&previous.gateSince===gateSince&&
         previous.lastOpen===next-duration&&previous.firstOpen>=gateSince&&previous.firstOpen<=previous.lastOpen&&
         Number.isSafeInteger(previous.firstOpen)&&previous.firstOpen%duration===0;
@@ -178,7 +180,10 @@ async function poll(statePath, signal, observation) {
     }else{
       delete state.continuousObservation;
     }
-    if(blocked)log('NO TRADE: свечей без разрешения новых входов: '+blocked);
+    if(blocked)log(`NO TRADE: свечей без разрешения новых входов: ${blocked} (${source})`);
+    if(previous && (source!=='observed' || previous.firstOpen!==state.continuousObservation.firstOpen)) {
+      log(`Непрерывное наблюдение прервано: ${source==='observed' ? 'new_window' : source}`);
+    }
     await saveState(statePath, state);
     log(`Свечей обработано: ${(last - next) / duration + 1}; последняя: ${new Date(state.lastTime).toISOString()}; сделок: ${state.checkpoint.journal.length}`);
     next = nextForwardTime(state);

@@ -64,6 +64,7 @@ test('Linux runner persists an emergency stop and reports an untouched 50 USDT i
   assert.equal(status.lastProcessedBarAgeMs, null);
   assert.equal(status.lastClosedTrade, null);
   assert.equal(status.continuousObservation, null);
+  assert.equal(status.lastEntryObservation, null);
   assert.equal(Object.hasOwn(status, 'journal'), false);
   const result = await exec(process.execPath, ['scripts/paper-status.mjs', '--journal', path]);
   assert.deepEqual(JSON.parse(result.stdout), { ...status, journal: [] });
@@ -202,7 +203,14 @@ test('runner restarts after REST failure and persists a protective exit exactly 
     trade.entry, trade.exitPrice, trade.qty, trade.pnl, trade.reason].join(',');
   assert.equal((await csv()).stdout.split('\r\n')[1], row);
   const status = async () => JSON.parse((await exec(process.execPath, ['scripts/paper-status.mjs', path])).stdout);
-  assert.equal((await status()).observedTradePerformance, null);
+  const resumedStatus = await status();
+  assert.equal(resumedStatus.observedTradePerformance, null);
+  assert.deepEqual(resumedStatus.lastEntryObservation, {
+    from: new Date(402 * duration).toISOString(),
+    through: new Date(403 * duration).toISOString(),
+    blockedBars: 1,
+    source: 'rest_only',
+  });
   recovered.continuousObservation = {
     runId: 'continued-run', gateSince: trade.entryTime, firstOpen: trade.entryTime, lastOpen: trade.exitTime,
   };
