@@ -1,4 +1,5 @@
 import { execFile, fork } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -24,10 +25,15 @@ test('72-hour acceptance distinguishes missing, short and complete observations'
     entryAllowed: () => false,
   });
   const run = () => exec(process.execPath, ['scripts/paper-status.mjs', '--require-72h', path]);
+  const archiveRoot = join(dir, 'archives');
+  const runnerCommit = 'a'.repeat(40);
+  const archive = () => exec(process.execPath, ['scripts/paper-status.mjs', '--archive', path, archiveRoot, runnerCommit]);
   const assertIncomplete = () => assert.rejects(run(), error =>
     error.code === 2 && !JSON.parse(error.stdout).continuousObservation?.reached72Hours);
   await writeFile(path, JSON.stringify(state));
   await assertIncomplete();
+  await assert.rejects(archive(), { code: 2 });
+  await assert.rejects(stat(archiveRoot), { code: 'ENOENT' });
   state.continuousObservation = { runId: 'acceptance', gateSince: firstOpen, firstOpen: firstOpen + barMs, lastOpen };
   await writeFile(path, JSON.stringify(state));
   await assertIncomplete();
@@ -35,6 +41,17 @@ test('72-hour acceptance distinguishes missing, short and complete observations'
   await writeFile(path, JSON.stringify(state));
   const { stdout } = await run();
   assert.equal(JSON.parse(stdout).continuousObservation.reached72Hours, true);
+  const archivePath = (await archive()).stdout.trim();
+  const manifest = JSON.parse(await readFile(join(archivePath, 'manifest.json'), 'utf8'));
+  assert.equal(manifest.runnerCommit, runnerCommit);
+  assert.equal(manifest.observation.reached72Hours, true);
+  const archivedCheckpoint = await readFile(join(archivePath, 'checkpoint.json'));
+  const archivedReport = await readFile(join(archivePath, 'report.json'));
+  assert.deepEqual(archivedCheckpoint, await readFile(path));
+  assert.deepEqual(JSON.parse(archivedReport).journal, []);
+  for (const [file, contents] of [['checkpoint.json', archivedCheckpoint], ['report.json', archivedReport]]) {
+    assert.equal(manifest.sha256[file], createHash('sha256').update(contents).digest('hex'));
+  }
   await writeFile(path, '{}');
   await assert.rejects(run(), { code: 1 });
 });

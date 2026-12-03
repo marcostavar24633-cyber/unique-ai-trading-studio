@@ -1,23 +1,32 @@
-import { open } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, open, rename, rm, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
 import { createPaper } from '../trading/paper.mjs';
 import { advanceForward, nextForwardTime } from '../trading/forward.mjs';
 import { realizedExecutionCosts, tradeMetrics } from '../trading/trade-metrics.mjs';
 import { paperJournalCsv } from '../trading/paper-journal.mjs';
 
 async function main(args) {
-  const includeJournal = args[0] === '--journal';
+  const archive = args[0] === '--archive';
+  const includeJournal = args[0] === '--journal' || archive;
   const journalCsv = args[0] === '--journal-csv';
   const require72Hours = args[0] === '--require-72h';
   const [path, ...extra] = includeJournal || journalCsv || require72Hours ? args.slice(1) : args;
-  if (!path || path.startsWith('-') || extra.length) {
+  if (!path || path.startsWith('-') || (archive ? extra.length < 1 || extra.length > 2 : extra.length > 0)) {
+    if (archive) throw new Error('Укажите путь: node scripts/paper-status.mjs --archive state.json archive-directory [runner-commit]');
     throw new Error('Укажите путь: node scripts/paper-status.mjs [--journal|--journal-csv|--require-72h] /path/to/state.json');
   }
+  const [archiveRoot, runnerCommit = null] = extra;
+  if (archive && runnerCommit !== null && !/^[a-f0-9]{40}$/.test(runnerCommit)) {
+    throw new Error('Укажите полный SHA коммита запущенного runner');
+  }
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  let state;
+  let state, checkpointBytes;
   try {
     if (!(await file.stat()).isFile()) throw new Error('Состояние должно храниться в обычном файле');
-    state = JSON.parse(await file.readFile('utf8'));
+    checkpointBytes = await file.readFile();
+    state = JSON.parse(checkpointBytes.toString('utf8'));
   } finally {
     await file.close();
   }
@@ -61,7 +70,7 @@ async function main(args) {
     Number.isSafeInteger(entryObservation.blocked) && entryObservation.blocked >= 0 &&
     entryObservation.blocked <= (entryObservation.lastOpen - entryObservation.firstOpen) / barMs + 1 &&
     ['rest_only','catch_up','unconfirmed','observed'].includes(entryObservation.source);
-  console.log(JSON.stringify({
+  const report = {
     mode: 'paper', symbol: state.symbol, strategy: state.strategy, interval: state.interval,
     startedAt: iso(state.startedAt), lastBarOpen: state.lastTime === null ? null : iso(state.lastTime),
     nextBarClose: iso(expected + barMs), closedBarsPending: backlog,
@@ -84,7 +93,38 @@ async function main(args) {
     weeklyHalted: account.weeklyHalted, drawdownHalted: account.halted,
     killSwitch: account.killSwitch,
     ...(includeJournal ? { journal } : {}),
-  }, null, 2));
+  };
+  if (archive) {
+    if (!reached72Hours) {
+      console.error('Нет подтверждённого 72-часового интервала');
+      process.exitCode = 2;
+      return;
+    }
+    const root = resolve(archiveRoot);
+    await mkdir(root, { recursive: true, mode: 0o700 });
+    const staging = await mkdtemp(join(root, '.paper-72h-'));
+    const destination = join(root, basename(staging).slice(1));
+    const reportBytes = JSON.stringify(report, null, 2) + '\n';
+    const sha256 = contents => createHash('sha256').update(contents).digest('hex');
+    const manifest = {
+      version: 1,
+      runnerCommit,
+      observation: report.continuousObservation,
+      sha256: { 'checkpoint.json': sha256(checkpointBytes), 'report.json': sha256(reportBytes) },
+    };
+    try {
+      await writeFile(join(staging, 'checkpoint.json'), checkpointBytes, { mode: 0o600 });
+      await writeFile(join(staging, 'report.json'), reportBytes, { mode: 0o600 });
+      await writeFile(join(staging, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n', { mode: 0o600 });
+      await rename(staging, destination);
+    } catch (error) {
+      await rm(staging, { recursive: true, force: true });
+      throw error;
+    }
+    console.log(destination);
+    return;
+  }
+  console.log(JSON.stringify(report, null, 2));
   if (require72Hours && !reached72Hours) process.exitCode = 2;
 }
 main(process.argv.slice(2)).catch(error => {
