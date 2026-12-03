@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, open, rename, rm, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createPaper } from '../trading/paper.mjs';
@@ -19,6 +19,31 @@ async function readRegularFile(path) {
   } finally {
     await file.close();
   }
+}
+
+async function verifyArchiveFiles(path, checkpointBytes, report, journal) {
+  const manifest = JSON.parse(await readRegularFile(join(path, 'manifest.json')));
+  const reportBytes = await readRegularFile(join(path, 'report.json'));
+  if (manifest?.version !== 1 || manifest.sha256?.['checkpoint.json'] !== sha256(checkpointBytes) ||
+      manifest.sha256?.['report.json'] !== sha256(reportBytes)) {
+    throw new Error('Контрольные суммы или версия архива не совпадают');
+  }
+  const archived = JSON.parse(reportBytes);
+  const accountFields = [
+    'equity', 'cash', 'position', 'trades', 'lastClosedTrade', 'realizedNetProfit', 'fees',
+    'realizedTradeMetrics', 'observedTradePerformance', 'maxDrawdown', 'dailyHalted',
+    'weeklyHalted', 'drawdownHalted', 'killSwitch',
+  ];
+  if (!report.continuousObservation?.reached72Hours || !isDeepStrictEqual(manifest.observation, report.continuousObservation) ||
+      !isDeepStrictEqual(archived?.continuousObservation, report.continuousObservation) ||
+      !isDeepStrictEqual(archived?.journal, journal) ||
+      archived?.mode !== report.mode || archived.symbol !== report.symbol ||
+      archived.interval !== report.interval || archived.strategy !== report.strategy) {
+    throw new Error('Отчёт архива расходится с контрольной точкой');
+  }
+  const mismatchedField = accountFields.find(key => !isDeepStrictEqual(archived[key], report[key]));
+  if (mismatchedField) throw new Error(`Отчёт архива расходится с контрольной точкой: ${mismatchedField}`);
+  return manifest;
 }
 
 async function main(args, waiting = false) {
@@ -125,13 +150,14 @@ async function main(args, waiting = false) {
     const root = resolve(archiveRoot);
     await mkdir(root, { recursive: true, mode: 0o700 });
     const staging = await mkdtemp(join(root, '.paper-72h-'));
-    const destination = join(root, basename(staging).slice(1));
+    const checkpointHash = sha256(checkpointBytes);
+    const destination = join(root, 'paper-72h-' + checkpointHash);
     const reportBytes = JSON.stringify(report, null, 2) + '\n';
     const manifest = {
       version: 1,
       runnerCommit,
       observation: report.continuousObservation,
-      sha256: { 'checkpoint.json': sha256(checkpointBytes), 'report.json': sha256(reportBytes) },
+      sha256: { 'checkpoint.json': checkpointHash, 'report.json': sha256(reportBytes) },
     };
     try {
       await writeFile(join(staging, 'checkpoint.json'), checkpointBytes, { mode: 0o600 });
@@ -140,33 +166,19 @@ async function main(args, waiting = false) {
       await rename(staging, destination);
     } catch (error) {
       await rm(staging, { recursive: true, force: true });
-      throw error;
+      if (!['EEXIST','ENOTEMPTY'].includes(error.code)) throw error;
+      const archivedCheckpoint = await readRegularFile(join(destination, 'checkpoint.json'));
+      if (!archivedCheckpoint.equals(checkpointBytes)) throw new Error('В архиве сохранена другая контрольная точка');
+      const existing = await verifyArchiveFiles(destination, archivedCheckpoint, report, journal);
+      if (runnerCommit !== null && existing.runnerCommit !== runnerCommit) {
+        throw new Error('Архив содержит другой SHA runner');
+      }
     }
     console.log(destination);
     return;
   }
   if (verifyArchive) {
-    const manifest = JSON.parse(await readRegularFile(join(path, 'manifest.json')));
-    const reportBytes = await readRegularFile(join(path, 'report.json'));
-    if (manifest?.version !== 1 || manifest.sha256?.['checkpoint.json'] !== sha256(checkpointBytes) ||
-        manifest.sha256?.['report.json'] !== sha256(reportBytes)) {
-      throw new Error('Контрольные суммы или версия архива не совпадают');
-    }
-    const archived = JSON.parse(reportBytes);
-    const accountFields = [
-      'equity', 'cash', 'position', 'trades', 'lastClosedTrade', 'realizedNetProfit', 'fees',
-      'realizedTradeMetrics', 'observedTradePerformance', 'maxDrawdown', 'dailyHalted',
-      'weeklyHalted', 'drawdownHalted', 'killSwitch',
-    ];
-    if (!reached72Hours || !isDeepStrictEqual(manifest.observation, report.continuousObservation) ||
-        !isDeepStrictEqual(archived?.continuousObservation, report.continuousObservation) ||
-        !isDeepStrictEqual(archived?.journal, journal) ||
-        archived?.mode !== report.mode || archived.symbol !== report.symbol ||
-        archived.interval !== report.interval || archived.strategy !== report.strategy) {
-      throw new Error('Отчёт архива расходится с контрольной точкой');
-    }
-    const mismatchedField = accountFields.find(key => !isDeepStrictEqual(archived[key], report[key]));
-    if (mismatchedField) throw new Error(`Отчёт архива расходится с контрольной точкой: ${mismatchedField}`);
+    const manifest = await verifyArchiveFiles(path, checkpointBytes, report, journal);
     console.log(JSON.stringify({verified:true, observation:manifest.observation, runnerCommit:manifest.runnerCommit}, null, 2));
     return;
   }

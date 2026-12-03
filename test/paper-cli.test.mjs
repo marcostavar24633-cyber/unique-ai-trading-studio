@@ -1,7 +1,7 @@
 import { execFile, fork } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -41,7 +41,11 @@ test('72-hour acceptance distinguishes missing, short and complete observations'
   await writeFile(path, JSON.stringify(state));
   const { stdout } = await run();
   assert.equal(JSON.parse(stdout).continuousObservation.reached72Hours, true);
-  const archivePath = (await archive()).stdout.trim();
+  const [firstArchive, concurrentArchive] = await Promise.all([archive(), archive()]);
+  const archivePath = firstArchive.stdout.trim();
+  assert.equal(concurrentArchive.stdout.trim(), archivePath);
+  assert.equal((await archive()).stdout.trim(), archivePath);
+  assert.equal((await readdir(archiveRoot)).length, 1);
   const manifest = JSON.parse(await readFile(join(archivePath, 'manifest.json'), 'utf8'));
   assert.equal(manifest.runnerCommit, runnerCommit);
   assert.equal(manifest.observation.reached72Hours, true);
@@ -83,6 +87,8 @@ test('72-hour acceptance distinguishes missing, short and complete observations'
   manifest.sha256['report.json'] = createHash('sha256').update(changedEquity).digest('hex');
   await writeFile(join(archivePath, 'manifest.json'), JSON.stringify(manifest));
   await assert.rejects(verify(), error => error.code === 1 && /расходится.*equity/.test(error.stderr));
+  await assert.rejects(archive(), error => error.code === 1 && /расходится.*equity/.test(error.stderr));
+  assert.equal(await readFile(join(archivePath, 'report.json'), 'utf8'), changedEquity);
   await writeFile(path, '{}');
   await assert.rejects(run(), { code: 1 });
 });
