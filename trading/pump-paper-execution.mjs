@@ -6,9 +6,10 @@ export function executePumpPaper(state,plan,quotes,{now,fee=.00055,slippage=.000
  ![fee,slippage,target,trailing,activation].every(Number.isFinite)||fee<0||fee>.05||slippage<0||slippage>.05||
  target<=0||trailing<=0||trailing>=1||activation<=0||
  !Array.isArray(state.positions)||!Array.isArray(state.journal)||!Array.isArray(plan.accepted)||
- !Number.isFinite(state.wallet)||state.wallet<0||!quotes||typeof quotes!=='object'||
+ !Number.isFinite(state.wallet)||(state.wallet<0&&!state.halted)||!quotes||typeof quotes!=='object'||
  (state.lastTime!==undefined&&now<=state.lastTime)) throw new RangeError('Invalid paper cycle');
  let wallet=state.wallet;
+ if(state.positions.some(p=>p.side!=='long'||!Number.isFinite(p.entryFee)||p.entryFee<0)) throw new RangeError('Invalid paper position');
  const positions=[],journal=[...state.journal],rejected=[];
  const quote=symbol=>{
   const q=Object.hasOwn(quotes,symbol)?quotes[symbol]:null;
@@ -34,7 +35,7 @@ export function executePumpPaper(state,plan,quotes,{now,fee=.00055,slippage=.000
   positions.splice(i,1);
  }
  for(const s of plan.accepted){
-  if(marginExit||wallet<=0||positions.length>=3||positions.some(p=>p.symbol===s.symbol)||
+  if(state.halted||marginExit||wallet<=0||positions.length>=3||positions.some(p=>p.symbol===s.symbol)||
    journal.some(e=>e.type==='entry'&&e.symbol===s.symbol&&e.signalTime===s.signalTime)||
    !Number.isSafeInteger(s.signalTime)||s.signalTime>now||now-s.signalTime>300000||
    !Number.isFinite(s.qty)||s.qty<=0){rejected.push({symbol:s.symbol,reason:'entry-blocked'});continue;}
@@ -44,5 +45,5 @@ export function executePumpPaper(state,plan,quotes,{now,fee=.00055,slippage=.000
   positions.push({symbol:s.symbol,side:'long',entry,mark,qty:s.qty,high:entry,entryFee});
   journal.push({type:'entry',symbol:s.symbol,time:now,signalTime:s.signalTime,fill:entry,qty:s.qty,fee:entryFee});
  }
- return {wallet,positions,journal,rejected,lastTime:now,halted:marginExit||wallet<=0,mode:'paper-only'};
+ return {wallet,positions,journal,rejected,lastTime:now,halted:!!state.halted||marginExit||wallet<=0,mode:'paper-only'};
 }
