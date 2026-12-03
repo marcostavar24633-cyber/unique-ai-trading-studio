@@ -311,3 +311,59 @@ test('SIGTERM cancels an in-flight candle request without changing the checkpoin
   assert.deepEqual(await exited, [0, null]);
   assert.equal(await readFile(path, 'utf8'), saved);
 });
+
+test('a REST retry preserves continuous live observation only when it succeeds', { skip: process.platform !== 'linux' }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'paper-observed-retry-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const preload = join(dir, 'market-clock.mjs');
+  await writeFile(preload, `
+    import timers from 'node:timers/promises';
+    import {syncBuiltinESMExports} from 'node:module';
+    import assert from 'node:assert/strict';
+    const duration=300000, start=400*duration, next=403*duration;
+    let now=start,socket,sequence=0,attempt=0;
+    Date.now=()=>now;
+    globalThis.WebSocket=class {
+     constructor(){socket=this;this.readyState=1;queueMicrotask(()=>this.onopen());}
+     send(raw){if(JSON.parse(raw).op==='subscribe')this.receive({op:'subscribe',success:true});}
+     receive(msg){this.onmessage({data:JSON.stringify(msg)});}
+     close(){}
+    };
+    function publish(){
+     const t=Math.floor(now/duration)*duration,u=++sequence;
+     socket.receive({topic:'orderbook.50.ETHUSDT',ts:now,type:'snapshot',data:{s:'ETHUSDT',u,seq:u,b:[['99','1']],a:[['101','1']]}});
+     socket.receive({topic:'kline.5.ETHUSDT',ts:now,type:'snapshot',data:[{interval:'5',confirm:false,start:t,end:t+duration-1,open:'100',high:'101',low:'99',close:'100',volume:'1',turnover:'100'}]});
+     socket.receive({topic:'publicTrade.ETHUSDT',ts:now,type:'snapshot',data:[{s:'ETHUSDT',i:String(u),S:'Buy',T:now,v:'1',p:'100'}]});
+    }
+    timers.setTimeout=async(ms)=>{
+     const deadline=now+ms;
+     while(now<deadline){now=Math.min(now+1000,deadline);publish();}
+     if(ms===60000&&now>=next+120000)process.emit('SIGTERM');
+    };
+    syncBuiltinESMExports();
+    globalThis.fetch=async url=>{
+     assert.equal(url.origin,'https://api.bybit.com');
+     const first=Number(url.searchParams.get('start')),last=Number(url.searchParams.get('end'));
+     if(last===402*duration&&++attempt<=Number(process.env.PAPER_MOCK_FAILURES))return new Response(null,{status:503});
+     const list=Array.from({length:(last-first)/duration+1},(_,i)=>[last-i*duration,100,101,99,100,1].map(String));
+     return Response.json({retCode:0,time:now,result:{symbol:'ETHUSDT',category:'spot',list}});
+    };
+  `);
+  const run = async failures => {
+    const path = join(dir, 'paper-' + failures + '.json');
+    await exec(process.execPath, ['--import', preload, 'scripts/paper-forward.mjs', path], {
+      env: { ...process.env, PAPER_MOCK_FAILURES: String(failures) }, timeout: 5000,
+    });
+    return JSON.parse(await readFile(path, 'utf8'));
+  };
+  const { continuousObservation: base, ...baseState } = await run(0);
+  const { continuousObservation: recovered, ...recoveredState } = await run(1);
+  assert.deepEqual(recoveredState, baseState);
+  assert.equal(recovered.firstOpen, base.firstOpen);
+  assert.equal(recovered.lastOpen, base.lastOpen);
+  assert.equal(recovered.lastOpen - recovered.firstOpen + 300_000, 600_000);
+  const exhausted = await run(2);
+  assert.equal(exhausted.continuousObservation, undefined);
+  assert.equal(exhausted.lastEntryObservation.source, 'unconfirmed');
+  assert.equal(exhausted.lastEntryObservation.blocked, 1);
+});
