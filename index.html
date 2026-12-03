@@ -1,31 +1,82 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Unique AI Trading Studio</title><style>
 *{box-sizing:border-box}body{margin:0;background:#101018;color:#eee;font:15px system-ui,sans-serif}header,main{max-width:1400px;margin:auto;padding:20px}header{position:sticky;top:0;z-index:2;background:#101018;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1px solid #302c40}h1{font-size:18px;letter-spacing:2px;margin:0}small,#status{color:#aaa4ba}main{display:grid;grid-template-columns:minmax(0,3fr) minmax(240px,1fr);gap:16px}.panel{background:#191923;border:1px solid #302c40;border-radius:16px;padding:20px;min-width:0}.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}select,button{background:#29243c;color:white;border:1px solid #51466d;border-radius:8px;padding:12px;font:inherit}button{cursor:pointer}button:focus-visible,select:focus-visible{outline:2px solid #bca5ff}h2{font-size:16px}#price{font-size:32px;font-weight:700;margin:16px 0}canvas{width:100%;height:380px;display:block}.metric{font-size:26px;color:#bca5ff}.muted{color:#aaa4ba;line-height:1.6}aside{display:grid;gap:16px;align-content:start}@media(max-width:750px){main{grid-template-columns:1fr;padding:12px}canvas{height:300px}.panel{padding:14px}}
-#scanner{grid-column:1/-1}.scan-scroll{overflow:auto}#scanner table{width:100%;border-collapse:collapse;white-space:nowrap}#scanner td,#scanner th{text-align:left;padding:10px;border-bottom:1px solid #302c40}#osc{height:150px}#replayDialog::backdrop{background:#101018}#replayDialog .toolbar{flex-wrap:wrap}</style></head><body><header><h1>UNIQUE / AI TRADING</h1><button id="killSwitch" disabled>Остановить новые входы</button><span id="status" role="status">Загрузка рынка…</span></header><main><section class="panel"><div class="toolbar"><label>Актив <select id="symbol"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option></select></label><label>Период <select id="interval"><option>1m</option><option>5m</option><option selected>15m</option><option>1h</option><option>4h</option><option>1d</option></select></label><button id="refresh">Обновить</button></div><div id="price">—</div><p class="muted" aria-label="Легенда EMA"><span style="color:#43d6a2">EMA 20</span> · <span style="color:#65c9f3">EMA 50</span> · <span style="color:#b69cf4">EMA 100</span> · <span style="color:#f3d567">EMA 200</span></p><canvas id="chart" role="img" aria-label="График японских свечей"></canvas><h2>Smart Money Concepts</h2><p id="smc" class="muted">—</p>
-<details><summary>Равные экстремумы и заполнение FVG</summary><p class="muted">Уровень требует точного совпадения цен. Экстремум подтверждается двумя закрытыми свечами справа.</p><ul id="structureEvents"></ul></details><h2>Volume Analysis PRO</h2><p id="volumeAnalysis" class="muted">—</p><h2>RSI Divergence PRO</h2><canvas id="osc" role="img" aria-label="RSI и подтверждённые дивергенции"></canvas><p id="divStatus" class="muted"></p><p class="muted" id="source">Загрузка котировок Bybit Spot…</p></section><aside><section class="panel"><h2>Технический анализ PRO</h2><p>Тренд: <strong id="trend">—</strong></p><p>Режим рынка: <strong id="regime">—</strong></p><p>EMA 20: <span id="e20">—</span></p><p>EMA 50: <span id="e50">—</span></p><p>MACD: <span id="m">—</span></p><p>MACD Signal: <span id="signal">—</span></p><p>ATR 14: <span id="atr">—</span></p><p>ADX 14: <span id="adx">—</span></p><p>Force Index 13: <span id="force">—</span></p><p>MFI 14: <span id="mfi">—</span></p><p class="muted">Расчёт по закрытым свечам. Тренд определяется сравнением EMA, не является рекомендацией.</p></section><section class="panel"><details><summary>Дополнительные индикаторы</summary>
+#scanner{grid-column:1/-1}.scan-scroll{overflow:auto}#scanner table{width:100%;border-collapse:collapse;white-space:nowrap}#scanner td,#scanner th{text-align:left;padding:10px;border-bottom:1px solid #302c40}#osc{height:150px}#replayDialog::backdrop{background:#101018}#replayDialog .toolbar{flex-wrap:wrap}
+[hidden]{display:none!important}
+.app-header{display:grid;gap:8px;padding:12px 20px}
+.app-title{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.app-title h1{font-size:16px;letter-spacing:0}
+.app-title #status{font-size:12px;text-align:right;overflow-wrap:anywhere}
+#marketControls{margin-bottom:10px}
+#marketControls button,#marketControls select{padding:7px;min-height:42px}
+.workspace-nav{display:flex;flex-wrap:wrap;gap:6px}
+.workspace-nav button{padding:7px 12px;min-height:44px;background:transparent;color:#d9d4e5;border-color:transparent}
+.workspace-nav button[aria-current="true"]{background:#38314e;border-color:#685585;color:#fff}
+#workspace{display:block;padding:14px 20px}
+.workspace-view,.workspace-grid{display:grid;gap:12px;min-width:0}
+.workspace-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));align-items:start}
+.workspace-view>.panel,.workspace-view.panel,.disclosure{padding:14px}
+.workspace-view h2{margin:0 0 10px}
+.workspace-view p{margin:8px 0}
+.workspace-view .muted{line-height:1.45}
+.workspace-view .toolbar{gap:8px}
+.workspace-view button,.workspace-view select,.workspace-view input:not([type="checkbox"]){min-height:42px}
+.workspace-view button,.workspace-view select{padding:8px 10px}
+.workspace-view input:not([type="checkbox"]){max-width:100%;background:#15141f;border:1px solid #51466d;border-radius:8px;color:#eee;padding:7px 8px;font:inherit;color-scheme:dark}
+.workspace-view input[type="number"]{width:7em}
+.workspace-view input[type="file"]{width:min(100%,22em)}
+.workspace-view label{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap;max-width:100%}
+.workspace-view button:disabled{opacity:.55;cursor:default}
+.workspace-view :focus-visible{outline:2px solid #bca5ff;outline-offset:2px}
+.disclosure>summary{cursor:pointer;font-weight:650;padding:4px 0}
+.disclosure[open]>summary{margin-bottom:10px}
+.market-chart #chart{height:clamp(240px,45vh,500px)}
+.market-chart #price{font-size:26px;margin:6px 0}
+.market-chart [aria-label="Легенда EMA"]{font-size:12px;margin:5px 0}
+#replayChart{height:clamp(170px,35vh,350px)!important}
+#paperManualControls{flex-basis:100%}
+#paperStatus,#btResult{overflow-wrap:anywhere}
+#replayRun .scan-scroll table{width:100%;border-collapse:collapse}
+#replayRun th,#replayRun td{text-align:left;padding:6px}
+#replayStatus:empty{display:none}
+@media(max-width:600px){
+ .app-header{padding:8px 10px}
+ .app-title #status{max-width:55%}
+ .workspace-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px}
+ .workspace-nav:has(#openDemoPositions:not([hidden])){grid-template-columns:repeat(5,minmax(0,1fr))}
+ .workspace-nav button{min-width:0;font-size:12px}
+ #marketControls{gap:4px}
+ #marketControls label{font-size:12px;gap:3px}
+ #marketControls button,#marketControls select{padding-inline:4px;font-size:12px}
+ .workspace-nav button{padding:6px 5px}
+ #workspace{padding:8px 10px}
+ .workspace-view>.panel,.workspace-view.panel,.disclosure{padding:10px}
+ .market-chart #chart{height:clamp(185px,36vh,340px)}
+}
+</style></head><body><header class="app-header">
+  <div class="app-title"><h1>Unique AI Trading</h1><span id="status" role="status">Загрузка рынка…</span></div>
+  <nav class="workspace-nav" aria-label="Разделы терминала">
+    <button id="openMarket" type="button" aria-controls="marketView" aria-current="true">Рынок</button>
+    <button id="openPaper" type="button" aria-controls="paperView" aria-label="Бумажная торговля">Симулятор</button>
+    <button id="openReplay" type="button" aria-controls="replayDialog">Реплей</button>
+    <button id="openResearch" type="button" aria-controls="researchView">Анализ</button>
+    <button id="openDemoPositions" type="button" aria-controls="demoPositionsDialog" aria-label="Bybit Demo" hidden>Demo</button>
+  </nav>
+</header>
+<main id="workspace">
+  <div id="marketControls" class="toolbar" aria-label="Рынок и таймфрейм"><label>Актив <select id="symbol"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option></select></label><label>Таймфрейм <select id="interval"><option>1m</option><option>5m</option><option selected>15m</option><option>1h</option><option>4h</option><option>1d</option></select></label><button id="refresh">Обновить</button></div>
+  <section id="marketView" class="workspace-view" aria-label="Рынок">
+    <div class="panel market-chart"><div id="price">—</div><p class="muted" aria-label="Легенда EMA"><span style="color:#43d6a2">EMA 20</span> · <span style="color:#65c9f3">EMA 50</span> · <span style="color:#b69cf4">EMA 100</span> · <span style="color:#f3d567">EMA 200</span></p><canvas id="chart" role="img" aria-label="График японских свечей"></canvas><p class="muted" id="source">Загрузка котировок Bybit Spot…</p></div>
+    <div class="workspace-grid">
+      <details class="panel disclosure"><summary>Индикаторы</summary><p>Тренд: <strong id="trend">—</strong></p><p>Режим рынка: <strong id="regime">—</strong></p><p>EMA 20: <span id="e20">—</span></p><p>EMA 50: <span id="e50">—</span></p><p>MACD: <span id="m">—</span></p><p>MACD Signal: <span id="signal">—</span></p><p>ATR 14: <span id="atr">—</span></p><p>ADX 14: <span id="adx">—</span></p><p>Force Index 13: <span id="force">—</span></p><p>MFI 14: <span id="mfi">—</span></p><details><summary>Дополнительные индикаторы</summary>
 <label>Начало отсчёта VWAP <input id="vwapAnchor" type="datetime-local"></label>
 <p id="vwapAnchorStatus" class="muted" role="status">Если дата не задана, расчёт начинается с первой загруженной свечи.</p>
-<dl id="extendedIndicators"></dl></details><h2>RSI · 14</h2><div class="metric" id="rsi">—</div><p class="muted">Индикатор импульса, не самостоятельный сигнал для сделки.</p></section><section class="panel"><h2>Strategy Engine PRO</h2><label>Стратегия <select id="strategyType"></select></label> <button id="strategy">Проверить стратегию</button><p id="strategyResult" class="muted" role="status">Ожидание анализа</p><h2>Backtesting PRO</h2><label>Комиссия за сторону (%) <input id="btFee" type="number" min="0" max="5" step="0.01" value="0.1"></label><br><label>Проскальзывание (%) <input id="btSlip" type="number" min="0" max="5" step="0.01" value="0.05"></label><br><label>История <select id="btDays"><option value="7">7 дней</option><option value="30" selected>30 дней</option><option value="90">90 дней</option><option value="180">180 дней</option><option value="365">365 дней</option></select></label><button id="btHistory">Загрузить историю</button><p id="btHistoryStatus" role="status"></p><label>Метод проверки <select id="btMode"><option value="walk">Три контрольных периода</option><option value="single">Один контрольный период</option></select></label> <button id="backtest">Проверить стратегии на истории</button><p id="btResult" class="muted" role="status">Загрузите историю для подбора и контрольной проверки.</p><h2>Виртуальный портфель</h2><label>Риск на сделку (%) <input id="risk" type="number" min="0.01" max="5" step="0.01" value="0.5"></label><br>
-<label>Лимит позиции (%) <input id="exposure" type="number" min="1" max="100" step="1" value="100"></label><br>
-<label>Дневной лимит потерь (%) <input id="dailyLoss" type="number" min="0.01" max="100" step="0.01" value="1"></label><br>
-<label>Недельный лимит потерь (%) <input id="weeklyLoss" type="number" min="0.01" max="100" step="0.01" value="3"></label><br>
-<label>Лимит просадки (%) <input id="drawdown" type="number" min="0.01" max="100" step="0.01" value="5"></label>
-<p class="muted">Лимиты применяются и к бэктесту. Гэп может увеличить убыток. Просадка считается по закрытиям свечей с учётом исполнения.</p>
-<label>Вход <select id="paperMode"><option value="auto">По стратегии</option><option value="manual">Ручной</option></select></label>
-<button id="paperStart">Запустить на новых свечах</button> <button id="paperStop" disabled>Закрыть сессию</button>
-<div id="paperManualControls" hidden>
-<label>Стоп, USDT <input id="paperManualStop" type="number" min="0" step="any"></label>
-<label>Цель, USDT <input id="paperManualTarget" type="number" min="0" step="any"></label>
-<button id="paperManualLong" disabled>Запланировать лонг</button>
-<button id="paperManualShort" disabled>Запланировать шорт</button>
-<button id="paperManualCancel" disabled>Отменить вход</button>
-<p class="muted">Виртуальное исполнение по свечам Bybit Spot. Шорт моделируется. Цена входа берётся с открытия следующей новой свечи.</p></div>
-<button id="openDemoPositions" hidden>Позиции Bybit Demo</button>
-<button id="openReplay">Исторический повтор</button>
-<p id="paperStatus" class="muted" role="status">10 000 USDT · виртуальный счёт с восстановлением в этой вкладке</p>
-<div class="scan-scroll"><table><caption>Последние виртуальные сделки</caption><thead><tr><th>Время выхода</th><th>Причина</th><th>P/L, USDT</th></tr></thead><tbody id="paperJournal"></tbody></table></div></section><section class="panel"><h2>Мультитаймфреймовый анализ</h2><button id="mtf">Проверить 1m / 5m / 15m / 1h / 4h</button><p id="mtfResult" class="muted" role="status">Ожидание проверки</p><h2>Стакан и сделки</h2>
+<dl id="extendedIndicators"></dl></details><h2>RSI · 14</h2><div class="metric" id="rsi">—</div><p class="muted">Индикатор импульса, не самостоятельный сигнал для сделки.</p></details>
+      <details class="panel disclosure"><summary>Структура рынка и объём</summary><p id="smc" class="muted">—</p>
+<details><summary>Равные экстремумы и заполнение FVG</summary><p class="muted">Уровень требует точного совпадения цен. Экстремум подтверждается двумя закрытыми свечами справа.</p><ul id="structureEvents"></ul></details><h2>Объём</h2><p id="volumeAnalysis" class="muted">—</p><h2>Дивергенции RSI</h2><canvas id="osc" role="img" aria-label="RSI и подтверждённые дивергенции"></canvas><p id="divStatus" class="muted"></p></details>
+      <details class="panel disclosure"><summary>Стакан, деривативы и другие таймфреймы</summary><h2>Мультитаймфреймовый анализ</h2><button id="mtf">Проверить 1m / 5m / 15m / 1h / 4h</button><p id="mtfResult" class="muted" role="status">Ожидание проверки</p><h2>Стакан и сделки</h2>
 <button id="flowRefresh">Запросить снимок Bybit Spot</button>
 <button id="liveFlowToggle">Включить живой поток Bybit</button>
-<p id="liveFlowStatus" class="muted" role="status">NO TRADE · Живой поток выключен.</p>
+<p id="liveFlowStatus" class="muted" role="status">Живой поток выключен.</p>
 <p id="liveFlowBook" class="muted"></p>
 <p id="liveFlowTrades" class="muted"></p>
 <p id="flowResult" class="muted" role="status">Выберите пару и запросите снимок.</p>
@@ -34,8 +85,106 @@
 <p id="derivativeResult" class="muted" role="status">Данные фьючерсов не загружены. Отдельно от Spot.</p>
 <button id="liquidationToggle">Включить поток ликвидаций Linear</button>
 <p id="liquidationResult" class="muted" role="status">Поток ликвидаций выключен.</p>
-<h2>AI Intelligence</h2><p class="muted">Модуль ИИ пока не подключён. Сигналы не генерируются.</p></section></aside><section class="panel" id="scanner"><h2>Market Scanner PRO</h2><h3>Корреляция и относительная сила · Spot</h3><button id="matrixRefresh">Рассчитать матрицу</button><p id="matrixStatus" role="status">Используется выбранный таймфрейм, 20 закрытых периодов.</p><div id="matrixOutput" class="scan-scroll"></div><div class="toolbar"><button id="scan">Сканировать рынок</button><label>Сортировка <select id="sort"><option value="vol">Волатильность</option><option value="trend">Сила тренда</option></select></label><span id="scanStatus" role="status">Готов к запуску</span></div><p class="muted">Bybit Spot · ATR в % цены · диапазон 20 закрытых свечей.</p><div class="scan-scroll"><table><thead><tr><th>Пара</th><th>Тренд</th><th>ATR %</th><th>Поддержка</th><th>Сопротивление</th></tr></thead><tbody id="scanRows"></tbody></table></div></section><section class="panel" style="grid-column:1/-1"><h2>История Bybit Linear</h2><p>90 дней · BTC, ETH, SOL · торговые свечи и Mark Price за 5 минут, ставки финансирования.</p><button id="historyDownload">Загрузить историю Bybit</button> <button id="historyCancel" disabled>Отмена</button><progress id="historyProgress" max="155520" value="0" style="width:100%"></progress><p id="historyStatus" role="status" aria-live="polite">Ожидание загрузки</p></section></main><dialog id="demoPositionsDialog" style="width:min(650px,94vw);background:#171620;color:#eee;border:1px solid #474052;border-radius:12px">
-<div class="toolbar"><h2>Позиции Bybit Demo</h2><form method="dialog"><button>Закрыть</button></form></div>
+</details>
+    </div>
+  </section>
+  <section id="paperView" class="workspace-view" aria-label="Бумажная торговля" hidden>
+    <div class="panel"><h2>Бумажная торговля</h2>
+<p id="paperStatus" class="muted" role="status">10 000 USDT · виртуальный счёт с восстановлением в этой вкладке</p>
+
+      <div class="toolbar"><label>Режим входа <select id="paperMode"><option value="auto">По стратегии</option><option value="manual">Ручной</option></select></label>
+<button id="paperStart">Запустить на новых свечах</button> <button id="paperStop" disabled>Закрыть сессию</button>
+<div id="paperManualControls" hidden>
+<label>Стоп, USDT <input id="paperManualStop" type="number" min="0" step="any"></label>
+<label>Цель, USDT <input id="paperManualTarget" type="number" min="0" step="any"></label>
+<button id="paperManualLong" disabled>Запланировать лонг</button>
+<button id="paperManualShort" disabled>Запланировать шорт</button>
+<button id="paperManualCancel" disabled>Отменить вход</button>
+<p class="muted">Виртуальное исполнение по свечам Bybit Spot. Шорт моделируется. Цена входа берётся с открытия следующей новой свечи.</p></div>
+<button id="killSwitch" disabled>Остановить новые входы</button></div>
+    </div>
+    <div class="workspace-grid">
+      <details class="panel disclosure"><summary>Стратегия, риск и издержки</summary><h2>Проверка сигнала</h2><label>Стратегия <select id="strategyType"></select></label> <button id="strategy">Проверить стратегию</button><p id="strategyResult" class="muted" role="status">Ожидание анализа</p><label>Риск на сделку (%) <input id="risk" type="number" min="0.01" max="5" step="0.01" value="0.5"></label><br>
+<label>Лимит позиции (%) <input id="exposure" type="number" min="1" max="100" step="1" value="100"></label><br>
+<label>Дневной лимит потерь (%) <input id="dailyLoss" type="number" min="0.01" max="100" step="0.01" value="1"></label><br>
+<label>Недельный лимит потерь (%) <input id="weeklyLoss" type="number" min="0.01" max="100" step="0.01" value="3"></label><br>
+<label>Лимит просадки (%) <input id="drawdown" type="number" min="0.01" max="100" step="0.01" value="5"></label>
+<p class="muted">Лимиты применяются и к бэктесту. Гэп может увеличить убыток. Просадка считается по закрытиям свечей с учётом исполнения.</p>
+<label>Комиссия за сторону (%) <input id="btFee" type="number" min="0" max="5" step="0.01" value="0.1"></label><br><label>Проскальзывание (%) <input id="btSlip" type="number" min="0" max="5" step="0.01" value="0.05"></label><br></details>
+      <details class="panel disclosure"><summary>Последние сделки</summary><div class="scan-scroll"><table><caption>Последние виртуальные сделки</caption><thead><tr><th>Время выхода</th><th>Причина</th><th>P/L, USDT</th></tr></thead><tbody id="paperJournal"></tbody></table></div></details>
+    </div>
+  </section>
+  <section id="replayDialog" class="workspace-view panel" aria-label="Исторический повтор" hidden><div class="toolbar"><h2>Исторический повтор</h2><button id="replaySetupBack" hidden>Новый повтор</button></div>
+<p id="replaySource" class="muted"></p>
+<p id="replayStatus" role="status" aria-live="polite"></p>
+<div id="replaySetup">
+<div class="toolbar">
+<label>USDT-контракт <input id="replayLinearSymbol" list="replayContracts" value="ESPORTSUSDT" autocomplete="off"></label>
+<datalist id="replayContracts"></datalist>
+<button id="replayCatalogue">Загрузить список пар</button>
+<label>От (UTC) <input id="replayHistoryFrom" type="datetime-local"></label>
+<label>До (UTC) <input id="replayHistoryTo" type="datetime-local"></label>
+<label>Таймфрейм <select id="replayLinearInterval"><option value="1">1 мин</option><option value="5" selected>5 мин</option><option value="15">15 мин</option></select></label>
+<button id="replayLoadLinear">Загрузить историю</button>
+<button id="replayCancelLinear" disabled>Отменить загрузку</button>
+<button id="replaySaveHistory" disabled>Скачать историю JSON</button>
+<label>Или импортировать JSON <input id="replayImportLinear" type="file" accept=".json,application/json"></label>
+</div>
+<label>Старт показа (местное время) <input id="replayStartTime" type="datetime-local"></label>
+<button id="replayBegin">Начать повтор</button>
+<button id="replayRandom" disabled>Случайный старт</button>
+<button id="replayDemo">Запустить демо</button>
+<div class="toolbar">
+<label><input id="replayPumpExit" type="checkbox"> Pump Pullback: стоп 3%, трейлинг после +5%, таймер 3 часа</label>
+</div>
+<div class="toolbar" aria-label="Счёт реплея">
+<label>Депозит, USDT <input id="replayInitialBalance" type="number" min="0.01" step="0.01" value="50" required></label>
+<label>Риск на сделку, % <input id="replayRiskPercent" type="number" min="0.01" max="5" step="0.01" value="1" required></label>
+</div>
+<div class="toolbar" aria-label="Быстрые настройки реплея">
+<button id="replayPumpPreset" type="button">Pump Pullback · 50 USDT · 1%</button>
+<button id="replayResetAccount" type="button">Сбросить настройки счёта</button>
+</div>
+<details id="replayCosts" class="disclosure"><summary>Издержки реплея</summary>
+<label>Комиссия за сторону, % <input id="replayFee" type="number" min="0" max="5" step="0.001" value="0.055" required></label>
+<label>Проскальзывание, % <input id="replaySlippage" type="number" min="0" max="5" step="0.01" value="0.05" required></label>
+</details>
+<details id="replayExitSettings" class="disclosure"><summary>Настройки ручного сценария</summary>
+<label><input id="replayBreakEven" type="checkbox"> Безубыток после закрытия свечи на +1R</label>
+<label>Лимит позиции, мин <input id="replayTimeLimit" type="number" min="0" max="1440" step="1" value="0"></label>
+<p class="muted">0 минут — без лимита. Стоп и цель проверяются до закрытия по времени.</p>
+</details>
+</div>
+<section id="replayRun" hidden>
+
+<div class="toolbar">
+<label id="replayStopLabel">Стоп, USDT <input id="replayStop" type="number" min="0" step="any"></label>
+<label id="replayTargetLabel">Цель, USDT <input id="replayTarget" type="number" min="0" step="any"></label>
+<button id="replayLong">Войти в лонг</button><button id="replayShort">Войти в шорт</button>
+<button id="replayExit">Закрыть вручную</button>
+<button id="replayCancelOrder" aria-keyshortcuts="Escape" title="Отмена заявки · Esc" hidden>Отменить заявку</button>
+<button id="replayStep" aria-keyshortcuts="ArrowRight" title="Следующая свеча · →">Следующая свеча</button>
+<button id="replayFast" aria-keyshortcuts="Shift+ArrowRight" title="До выхода · Shift + →">Перемотать до выхода</button>
+<button id="replayExport" disabled>Скачать сделки CSV</button>
+</div>
+<canvas id="replayChart" width="800" height="250" style="width:100%;height:auto" role="img" aria-label="График открытых исторических свечей"></canvas>
+<p id="replayBalance"></p>
+<p id="replayRisk" class="muted" hidden></p>
+<div id="replayComparison" hidden>
+<p id="replayComparisonResult" aria-live="polite"></p>
+<p id="replayComparisonSummary" class="muted"></p>
+<button id="replayComparisonFast" aria-keyshortcuts="Shift+ArrowRight" title="До автоматического выхода · Shift + →">Перемотать до автоматического выхода</button>
+</div>
+<details class="disclosure"><summary>Индикаторы реплея</summary><p id="replayIndicators" class="muted"></p></details>
+<details class="disclosure"><summary id="replayJournalLabel">Журнал реплея</summary><p id="replayTradeSummary" class="muted"></p><div class="scan-scroll"><table aria-label="Журнал повтора"><thead><tr><th>Время выхода</th><th>Причина</th><th>P/L, USDT</th><th>P/L, R</th><th>В пользу, R</th></tr></thead><tbody id="replayJournal"></tbody></table></div></details>
+</section>
+</section>
+  <section id="researchView" class="workspace-view" aria-label="Исследования" hidden>
+    <div class="panel"><h2>Проверка на истории</h2><label>История <select id="btDays"><option value="7">7 дней</option><option value="30" selected>30 дней</option><option value="90">90 дней</option><option value="180">180 дней</option><option value="365">365 дней</option></select></label><button id="btHistory">Загрузить историю</button><p id="btHistoryStatus" role="status"></p><label>Метод проверки <select id="btMode"><option value="walk">Три контрольных периода</option><option value="single">Один контрольный период</option></select></label> <button id="backtest">Проверить стратегии на истории</button><p id="btResult" class="muted" role="status">Загрузите историю для подбора и контрольной проверки.</p></div>
+    <details class="panel disclosure"><summary>Сканер и корреляция</summary><section class="panel" id="scanner"><h2>Сканер рынка</h2><h3>Корреляция и относительная сила · Spot</h3><button id="matrixRefresh">Рассчитать матрицу</button><p id="matrixStatus" role="status">Используется выбранный таймфрейм, 20 закрытых периодов.</p><div id="matrixOutput" class="scan-scroll"></div><div class="toolbar"><button id="scan">Сканировать рынок</button><label>Сортировка <select id="sort"><option value="vol">Волатильность</option><option value="trend">Сила тренда</option></select></label><span id="scanStatus" role="status">Готов к запуску</span></div><p class="muted">Bybit Spot · ATR в % цены · диапазон 20 закрытых свечей.</p><div class="scan-scroll"><table><thead><tr><th>Пара</th><th>Тренд</th><th>ATR %</th><th>Поддержка</th><th>Сопротивление</th></tr></thead><tbody id="scanRows"></tbody></table></div></section></details>
+    <details class="panel disclosure"><summary>Скачать набор данных Bybit</summary><h2>История Bybit Linear</h2><p>90 дней · BTC, ETH, SOL · торговые свечи и Mark Price за 5 минут, ставки финансирования.</p><button id="historyDownload">Загрузить историю Bybit</button> <button id="historyCancel" disabled>Отмена</button><progress id="historyProgress" max="155520" value="0" style="width:100%"></progress><p id="historyStatus" role="status" aria-live="polite">Ожидание загрузки</p></details>
+  </section>
+  <section id="demoPositionsDialog" class="workspace-view panel" aria-label="Позиции Bybit Demo" hidden><div class="toolbar"><h2>Позиции Bybit Demo</h2></div>
 <p class="muted">Открытые позиции USDT Linear из аккаунта Bybit Demo.</p>
 <button id="demoPositionsRefresh">Обновить позиции</button>
 <label>Позиция <select id="demoPositionSelect" disabled><option value="">Выберите позицию</option></select></label>
@@ -55,46 +204,14 @@
 <p id="demoExitStatus" role="status"></p>
 <p id="demoExitError" role="status"></p>
 </section>
-</dialog><dialog id="replayDialog" style="width:min(920px,94vw);max-height:92dvh;background:#171620;color:#eee;border:1px solid #474052;border-radius:12px">
-<div class="toolbar"><h2>Исторический повтор</h2><form method="dialog"><button>Закрыть повтор</button></form></div>
-<p id="replaySource" class="muted"></p>
-<div id="replaySetup">
-<div class="toolbar">
-<label>ESPORTSUSDT Linear <select id="replayLinearInterval"><option value="1">1 мин</option><option value="5" selected>5 мин</option><option value="15">15 мин</option></select></label>
-<button id="replayLoadLinear">Загрузить 14 дней ESPORTSUSDT</button>
-<label>Или импортировать JSON <input id="replayImportLinear" type="file" accept=".json,application/json"></label>
-</div>
-<label>Старт показа <input id="replayStartTime" type="datetime-local"></label>
-<button id="replayBegin">Начать повтор</button>
-<button id="replayDemo">Запустить демо</button>
-<div class="toolbar">
-<label><input id="replayBreakEven" type="checkbox"> Безубыток после закрытия свечи на +1R</label>
-<label>Лимит позиции, мин <input id="replayTimeLimit" type="number" min="0" max="1440" step="1" value="0"></label>
-</div>
-<p class="muted">0 минут — без лимита. Стоп и цель проверяются до закрытия по времени.</p>
-</div>
-<section id="replayRun" hidden>
-<canvas id="replayChart" width="800" height="250" style="width:100%;height:auto" role="img" aria-label="График открытых исторических свечей"></canvas>
-<div class="toolbar">
-<label>Стоп, USDT <input id="replayStop" type="number" min="0" step="any"></label>
-<label>Цель, USDT <input id="replayTarget" type="number" min="0" step="any"></label>
-<button id="replayLong">Войти в лонг</button><button id="replayShort">Войти в шорт</button>
-</div>
-<div class="toolbar">
-<button id="replayStep">Следующая свеча</button>
-<button id="replayFast">Перемотать до выхода</button>
-</div>
-<p id="replayBalance"></p>
-<p id="replayIndicators" class="muted" aria-label="Индикаторы показанных свечей"></p>
-<div class="scan-scroll"><table><caption>Журнал повтора</caption><thead><tr><th>Время выхода</th><th>Причина</th><th>P/L, USDT</th><th>P/L, R</th><th>В пользу, R</th></tr></thead><tbody id="replayJournal"></tbody></table></div>
 </section>
-<p id="replayStatus" role="status" aria-live="polite"></p>
-</dialog><script type="module">
-import {downloadLinearResearchHistory, validateEsportsReplay} from "./trading/history-download.mjs";
+</main>
+<script type="module">
+import {downloadLinearResearchHistory, validateLinearReplay, listReplayContracts} from "./trading/history-download.mjs";
 import { rsi, ema, technical, strength, marketRegime, structure, volumeSummary, divergences } from "./trading/analytics.mjs";
 import { setupTrade, strategies, warmup } from "./trading/strategies.mjs";
 import { evaluate, walkForward, advance } from "./trading/backtest.mjs";
-import { createManualReplay } from "./trading/manual-replay.mjs";
+import { createManualReplay, randomReplayStart } from "./trading/manual-replay.mjs";
 import { createPaper, defaults } from "./trading/paper.mjs";
 import { structureEvents } from "./trading/structure-events.mjs";
 import { getOrderFlow, summarizeBook } from "./trading/order-flow.mjs";
@@ -112,8 +229,29 @@ const $=id=>document.getElementById(id);let candles=[],closedSnapshot=[],seq=0;
 const intervalCodes={'1m':'1','5m':'5','15m':'15','1h':'60','4h':'240','1d':'D'};
 const intervalMs=value=>value==='D'?86400000:Number(value)*60000;
 const closed=(rows,code,cutoff)=>closedAt(rows,intervalMs(code),cutoff);
+const workspaceButtons=[...document.querySelectorAll('.workspace-nav button')];
+let activeWorkspace='marketView';
+function showWorkspace(id){
+  if(activeWorkspace===id)return;
+  $(activeWorkspace).hidden=true;
+  $(id).hidden=false;
+  activeWorkspace=id;
+  $('marketControls').hidden=id==='replayDialog'||id==='demoPositionsDialog';
+  $('refresh').hidden=id!=='marketView';
+  for(const button of workspaceButtons){
+    if(button.getAttribute('aria-controls')===id)button.setAttribute('aria-current','true');
+    else button.removeAttribute('aria-current');
+  }
+  window.scrollTo(0,0);
+  if(id==='marketView')draw();
+  if(id==='replayDialog'&&replay&&!$('replayRun').hidden)renderReplay($('replayStatus').textContent);
+}
+for(const [button,view] of [['openMarket','marketView'],['openPaper','paperView'],['openResearch','researchView']]){
+  $(button).onclick=()=>showWorkspace(view);
+}
+$('osc').closest('details').addEventListener('toggle',event=>{if(event.target.open)drawOsc();});
 const closedCandles=()=>closedSnapshot;
-function draw(){const c=$('chart'),w=c.clientWidth,h=c.clientHeight,d=devicePixelRatio||1;c.width=w*d;c.height=h*d;const x=c.getContext('2d');x.scale(d,d);if(!candles.length)return;const lo=Math.min(...candles.map(a=>a[3])),hi=Math.max(...candles.map(a=>a[2])),range=hi-lo||1,pad=65,step=(w-pad-8)/candles.length,y=v=>12+(hi-v)/range*(h-40);x.font='11px system-ui';for(let i=0;i<=5;i++){let v=lo+range*i/5,yy=y(v);x.strokeStyle='#302c40';x.beginPath();x.moveTo(0,yy);x.lineTo(w-pad,yy);x.stroke();x.fillStyle='#aaa4ba';x.fillText(Number(v.toPrecision(6)).toString(),w-pad+4,yy+4)}candles.forEach((a,i)=>{const xx=4+(i+.5)*step;x.strokeStyle=x.fillStyle=a[4]>=a[1]?'#43d6a2':'#f07185';x.beginPath();x.moveTo(xx,y(a[2]));x.lineTo(xx,y(a[3]));x.stroke();x.fillRect(xx-step*.32,Math.min(y(a[1]),y(a[4])),Math.max(1,step*.64),Math.max(1,Math.abs(y(a[1])-y(a[4]))))});
+function draw(){const c=$('chart'),w=c.clientWidth,h=c.clientHeight,d=devicePixelRatio||1;if(!w||!h)return;c.width=w*d;c.height=h*d;const x=c.getContext('2d');x.scale(d,d);if(!candles.length)return;const lo=Math.min(...candles.map(a=>a[3])),hi=Math.max(...candles.map(a=>a[2])),range=hi-lo||1,pad=65,step=(w-pad-8)/candles.length,y=v=>12+(hi-v)/range*(h-40);x.font='11px system-ui';for(let i=0;i<=5;i++){let v=lo+range*i/5,yy=y(v);x.strokeStyle='#302c40';x.beginPath();x.moveTo(0,yy);x.lineTo(w-pad,yy);x.stroke();x.fillStyle='#aaa4ba';x.fillText(Number(v.toPrecision(6)).toString(),w-pad+4,yy+4)}candles.forEach((a,i)=>{const xx=4+(i+.5)*step;x.strokeStyle=x.fillStyle=a[4]>=a[1]?'#43d6a2':'#f07185';x.beginPath();x.moveTo(xx,y(a[2]));x.lineTo(xx,y(a[3]));x.stroke();x.fillRect(xx-step*.32,Math.min(y(a[1]),y(a[4])),Math.max(1,step*.64),Math.max(1,Math.abs(y(a[1])-y(a[4]))))});
   const closes=closedCandles().map(row=>row[4]);
   for(const [period,color] of [[20,'#43d6a2'],[50,'#65c9f3'],[100,'#b69cf4'],[200,'#f3d567']]){
     x.strokeStyle=color;
@@ -204,7 +342,7 @@ for(const s of pairs.slice(3))$('symbol').add(new Option(s,s));
 function renderScan(){const body=$('scanRows');body.replaceChildren();const key=$('sort').value;for(const a of [...scanData].sort((a,b)=>(b[key]??-1)-(a[key]??-1))){const tr=body.insertRow(),b=document.createElement('button');b.textContent=a.s;b.onclick=()=>{$('symbol').value=a.s;$('symbol').dispatchEvent(new Event('change'))};tr.insertCell().append(b);for(const v of [a.label,a.vol==null?'—':a.vol.toFixed(2),a.low,a.high])tr.insertCell().textContent=typeof v==='number'?v.toLocaleString('ru-RU',{maximumSignificantDigits:7}):v??'—'}}
 async function scanMarket(){const btn=$('scan');btn.disabled=true;scanData=[];renderScan();const t=$('interval').value,interval=({'1m':'1','5m':'5','15m':'15','1h':'60','4h':'240','1d':'D'}[t]);let done=0,errors=0;try{for(let i=0;i<pairs.length;i+=2){await Promise.all(pairs.slice(i,i+2).map(async s=>{try{const cutoff=Date.now();const {list}=await fetchCandles({symbol:s,interval});const rows=closed(normalizeBybitCandles(list),interval,cutoff);validateSnapshot(rows,intervalMs(interval),cutoff);const m=technical(rows),price=rows.at(-1)[4],recent=rows.slice(-20);if(price<=0||!Number.isFinite(m.atr))throw Error('Data');scanData.push({s,label:m.trend,vol:m.atr/price*100,trend:Math.abs(m.e20-m.e50)/price*100,low:Math.min(...recent.map(a=>a[3])),high:Math.max(...recent.map(a=>a[2]))})}catch{errors++;scanData.push({s,label:'Нет данных'})}finally{done++;$('scanStatus').textContent=t+' · '+done+'/'+pairs.length;renderScan()}}))}}finally{btn.disabled=false;$('scanStatus').textContent=t+' · Получено '+(done-errors)+'/'+pairs.length+' · ошибок: '+errors}}
 $('scan').onclick=scanMarket;$('sort').onchange=renderScan;
-function drawOsc(){const c=$('osc'),w=c.clientWidth,h=c.clientHeight,d=devicePixelRatio||1;c.width=w*d;c.height=h*d;const ctx=c.getContext('2d');ctx.scale(d,d);const rows=closedCandles(),{values,signals}=divergences(rows),x=i=>8+i*(w-65)/Math.max(1,candles.length-1),y=v=>8+(100-v)*(h-16)/100;for(const v of [30,50,70]){ctx.strokeStyle='#51466d';ctx.beginPath();ctx.moveTo(0,y(v));ctx.lineTo(w-45,y(v));ctx.stroke();ctx.fillStyle='#aaa4ba';ctx.fillText(v,w-35,y(v))}ctx.strokeStyle='#bca5ff';ctx.beginPath();let started=false;values.forEach((v,i)=>{if(v===null)return;if(started)ctx.lineTo(x(i),y(v));else{ctx.moveTo(x(i),y(v));started=true}});ctx.stroke();for(const s of signals){ctx.fillStyle=s.sign===1?'#43d6a2':'#f07185';ctx.beginPath();ctx.arc(x(s.confirmed),y(values[s.confirmed]),4,0,Math.PI*2);ctx.fill()}const last=signals.at(-1);$('divStatus').textContent=!rows.length?'Нет данных':last?'Последняя подтверждённая дивергенция: '+(last.sign===1?'бычья':'медвежья')+' · '+new Date(rows[last.confirmed][0]).toLocaleString('ru-RU')+' · подтверждение через 2 свечи.':'Подтверждённых дивергенций нет.'}
+function drawOsc(){const c=$('osc'),w=c.clientWidth,h=c.clientHeight,d=devicePixelRatio||1;if(!w||!h)return;c.width=w*d;c.height=h*d;const ctx=c.getContext('2d');ctx.scale(d,d);const rows=closedCandles(),{values,signals}=divergences(rows),x=i=>8+i*(w-65)/Math.max(1,candles.length-1),y=v=>8+(100-v)*(h-16)/100;for(const v of [30,50,70]){ctx.strokeStyle='#51466d';ctx.beginPath();ctx.moveTo(0,y(v));ctx.lineTo(w-45,y(v));ctx.stroke();ctx.fillStyle='#aaa4ba';ctx.fillText(v,w-35,y(v))}ctx.strokeStyle='#bca5ff';ctx.beginPath();let started=false;values.forEach((v,i)=>{if(v===null)return;if(started)ctx.lineTo(x(i),y(v));else{ctx.moveTo(x(i),y(v));started=true}});ctx.stroke();for(const s of signals){ctx.fillStyle=s.sign===1?'#43d6a2':'#f07185';ctx.beginPath();ctx.arc(x(s.confirmed),y(values[s.confirmed]),4,0,Math.PI*2);ctx.fill()}const last=signals.at(-1);$('divStatus').textContent=!rows.length?'Нет данных':last?'Последняя подтверждённая дивергенция: '+(last.sign===1?'бычья':'медвежья')+' · '+new Date(rows[last.confirmed][0]).toLocaleString('ru-RU')+' · подтверждение через 2 свечи.':'Подтверждённых дивергенций нет.'}
 const originalDraw=draw;draw=function(){originalDraw();drawOsc()};window.addEventListener('resize',drawOsc);
 
 $('mtf').onclick=async()=>{const b=$('mtf'),out=$('mtfResult'),s=$('symbol').value;b.disabled=true;out.textContent='Анализ '+s;try{const results=await Promise.all(['1','5','15','60','240'].map(async t=>{try{const cutoff=Date.now();const {list}=await fetchCandles({symbol:s,interval:t});const rows=closed(normalizeBybitCandles(list),t,cutoff);validateSnapshot(rows,intervalMs(t),cutoff);const m=technical(rows);return {t,trend:m.trend,rsi:rsi(rows.map(a=>a[4])),signals:divergences(rows).signals.filter(x=>x.confirmed===rows.length-1)}}catch{return {t,error:true}}}));const hour=results[3],five=results[1],fifteen=results[2];const aligned=!hour.error&&!five.error&&!fifteen.error&&hour.trend!=='Нейтральный'&&hour.trend===five.trend&&hour.trend===fifteen.trend;out.style.whiteSpace='pre-line';out.textContent=s+'\n'+results.map(a=>a.t+'m: '+(a.error?'нет данных':a.trend+' · RSI '+a.rsi.toFixed(1)+(a.signals.length?' · дивергенция':''))).join('\n')+'\n'+(aligned?'Тренды 5m, 15m и 1h согласованы.':'Нет подтверждения согласованного тренда.')+' Не является приказом на сделку.'}finally{b.disabled=false}};
@@ -334,7 +472,7 @@ if(location.hostname==='127.0.0.1'){
   $('demoExitConfirm').onchange=()=>showDemoExit(demoExitView);
   $('demoExitArm').onclick=()=>changeDemoExit('arm');
   $('demoExitCancel').onclick=()=>changeDemoExit('cancel');
-  setInterval(()=>{if($('demoPositionsDialog').open)loadDemoExit();},3000);
+  setInterval(()=>{if(!$('demoPositionsDialog').hidden)loadDemoExit();},3000);
   $('demoPositionSelect').onchange=()=>{
     const position=demoPositions.find(item=>item.id===$('demoPositionSelect').value);
     $('demoPositionDetails').textContent=position
@@ -373,7 +511,7 @@ if(location.hostname==='127.0.0.1'){
     }finally{refresh.disabled=false;}
   }
   $('openDemoPositions').onclick=()=>{
-    $('demoPositionsDialog').showModal();
+    showWorkspace('demoPositionsDialog');
     refreshDemoPositions();
     loadDemoExit();
   };
@@ -381,15 +519,23 @@ if(location.hostname==='127.0.0.1'){
 }
 
 let replay;
+let replaySymbol;
 let replayHistory;
 let replayDownload;
+let replayCatalogue;
 function renderReplay(note=''){
-  const {rows,state,journal,ended,canEnter,pending}=replay.view();
-  const canvas=$('replayChart'),ctx=canvas.getContext('2d');
-  ctx.clearRect(0,0,canvas.width,canvas.height);
-  const low=Math.min(...rows.map(row=>row[3])), high=Math.max(...rows.map(row=>row[2]));
-  const y=price=>12+(high-price)/(high-low||1)*(canvas.height-24);
-  const step=(canvas.width-72)/rows.length;
+  const {rows,state,journal,summary,ended,canEnter,pending,exitQueued,pump,exitPlan,riskEstimate,comparison,comparisonSummary}=replay.view();
+  const canvas=$('replayChart');
+  const width=canvas.clientWidth,height=canvas.clientHeight,ratio=devicePixelRatio||1;
+  canvas.width=Math.max(1,Math.round(width*ratio));
+  canvas.height=Math.max(1,Math.round(height*ratio));
+  const ctx=canvas.getContext('2d');
+  ctx.scale(ratio,ratio);
+  const activeStop=exitPlan?state.position.stop:null;
+  const low=Math.min(...rows.map(row=>row[3]),activeStop??Infinity);
+  const high=Math.max(...rows.map(row=>row[2]),activeStop??-Infinity);
+  const y=price=>12+(high-price)/(high-low||1)*(height-24);
+  const step=(width-72)/rows.length;
   rows.forEach(([,open,max,min,close],index)=>{
     const x=(index+.5)*step;
     ctx.fillStyle=ctx.strokeStyle=close>=open?'#43d6a2':'#f07185';
@@ -406,6 +552,19 @@ function renderReplay(note=''){
     });
     ctx.stroke();
   }
+  if(activeStop!==null){
+    const stopY=y(activeStop);
+    ctx.save();
+    ctx.strokeStyle=ctx.fillStyle=exitPlan.trailingActive?'#f3d567':'#f07185';
+    ctx.setLineDash([6,4]);
+    ctx.beginPath();
+    ctx.moveTo(0,stopY);
+    ctx.lineTo(width-72,stopY);
+    ctx.stroke();
+    ctx.font='12px system-ui';
+    ctx.fillText(String(Number(activeStop.toPrecision(6))),width-68,stopY+4);
+    ctx.restore();
+  }
   const indicators=extendedIndicators(rows);
   const number=value=>Number.isFinite(value)?Number(value.toPrecision(6)):'—';
   const values=(...data)=>data.map(number).join(' / ');
@@ -416,13 +575,51 @@ function renderReplay(note=''){
     'RSI 6/12/24 '+values(indicators.rsi6,indicators.rsi12,indicators.rsi24)
   ].join(' · ');
   const price=rows.at(-1)[4];
-  ctx.fillStyle='#eee';ctx.font='13px system-ui';ctx.fillText(String(Number(price.toPrecision(7))),canvas.width-68,y(price));
+  ctx.fillStyle='#eee';ctx.font='13px system-ui';ctx.fillText(String(Number(price.toPrecision(7))),width-68,y(price));
+  $('replayStopLabel').hidden=$('replayTargetLabel').hidden=$('replayShort').hidden=pump;
   $('replayLong').disabled=$('replayShort').disabled=!canEnter;
+  $('replayExit').disabled=ended||exitQueued||!state.position;
+  $('replayCancelOrder').hidden=!pending&&!exitQueued;
+  $('replayCancelOrder').textContent=exitQueued?'Отменить ручной выход':'Отменить вход';
   $('replayStep').disabled=ended;
   $('replayFast').disabled=ended||(!pending&&!state.position);
+  $('replayExport').disabled=!journal.length;
+  $('replayExport').hidden=!journal.length;
+  $('replayExit').hidden=!state.position;
+  $('replayFast').hidden=!pending&&!state.position;
   $('replayBalance').textContent=`${new Date(rows.at(-1)[0]).toLocaleString('ru-RU')} · закрытие ${price} · средства ${money(state.equity)} USDT · `+
-    (state.position?`${(state.position.side??'long').toUpperCase()} от ${Number(state.position.entry.toPrecision(7))} · стоп ${number(state.position.stop)} · цель ${number(state.position.target)}`:
+    (state.position?`${(state.position.side??'long').toUpperCase()} от ${Number(state.position.entry.toPrecision(7))} · стоп ${number(state.position.stop)}${exitQueued?' · ручной выход запланирован':exitPlan?(exitPlan.timeoutPending?' · выход на следующем открытии':
+        exitPlan.trailingActive?' · трейлинг активен':` · до выхода по таймеру ${exitPlan.minutesRemaining} мин`):
+        ` · цель ${number(state.position.target)}`}`:
       pending?'Вход запланирован':'Позиции нет');
+  $('replayRisk').hidden=!riskEstimate;
+  if(riskEstimate){
+    const {estimated,qty,notional,stop,lossAtStop}=riskEstimate;
+    $('replayRisk').textContent=`${estimated?'Оценка по видимой цене':'Размер при исполнении'} · ${number(qty)} ед. · номинал ${money(notional)} USDT · начальный стоп ${number(stop)} · риск при начальном стопе ≈ ${money(lossAtStop)} USDT`;
+  }
+  $('replayComparison').hidden=!comparison?.manual;
+  $('replayComparisonFast').hidden=!comparison?.canAdvance;
+  if(comparisonSummary){
+    const {completed,pending,manualPnl,automaticPnl,difference}=comparisonSummary;
+    $('replayComparisonSummary').textContent=completed?
+      `Сравнено сделок: ${completed} · вручную ${money(manualPnl)} USDT · автоматически ${money(automaticPnl)} USDT · разница ${money(difference)} USDT`:
+      'Завершённых сравнений пока нет.';
+    if(pending)$('replayComparisonSummary').textContent+=` · ожидают автоматического выхода: ${pending}`;
+  }
+
+  if(comparison?.manual){
+    const {manual,automatic}=comparison;
+    $('replayComparisonResult').textContent=automatic?
+      `Ручное решение: ${money(manual.pnl)} USDT · автоматический выход (${automatic.reason}): ${money(automatic.pnl)} USDT · ручной минус автоматический: ${money(manual.pnl-automatic.pnl)} USDT`:
+      `Ручное решение: ${money(manual.pnl)} USDT · ${ended?'история закончилась до автоматического выхода':'автоматическая позиция ещё открыта'}`;
+  }
+  const {closedTrades,closedPnl,winRate,openPnl}=summary;
+  $('replayJournalLabel').textContent=closedTrades?
+    `Журнал реплея · ${closedTrades} · ${money(closedPnl)} USDT`:'Журнал реплея';
+  $('replayTradeSummary').textContent=[
+    closedTrades?`Закрытые сделки: ${money(closedPnl)} USDT · прибыльных ${rate(winRate)}`:'Закрытых сделок пока нет.',
+    openPnl===null?'':`Открытая позиция по последней цене: ${money(openPnl)} USDT`,
+  ].filter(Boolean).join(' · ');
   $('replayStatus').textContent=note;
   $('replayJournal').replaceChildren();
   for(const item of journal.slice(-10).reverse()){
@@ -433,37 +630,139 @@ function renderReplay(note=''){
   }
 }
 
-function startReplay(rows,duration,time,note,fundingEvents){
-  if(!$('replayTimeLimit').reportValidity()||$('replayTimeLimit').value==='')return;
+window.addEventListener('resize',()=>{
+  if(replay&&activeWorkspace==='replayDialog'&&!$('replayRun').hidden)renderReplay($('replayStatus').textContent);
+});
+
+function startReplay(rows,duration,time,note,fundingEvents,symbol){
+  const pump=$('replayPumpExit').checked;
+  if(!pump&&(!$('replayTimeLimit').reportValidity()||$('replayTimeLimit').value===''))return;
   const breakEven=$('replayBreakEven').checked;
   const maxHoldMinutes=Number($('replayTimeLimit').value);
-  replay=createManualReplay(rows,duration,time,config(),{fundingEvents,breakEven,maxHoldMinutes});
-  $('replaySource').textContent+=(breakEven?' · Безубыток +1R':' · Фиксированный стоп')+
+  for (const id of replayAccountFields) {
+    const field=$(id);
+    if (!field.checkValidity()) {
+      if (id==='replayFee'||id==='replaySlippage') $('replayCosts').open=true;
+      field.reportValidity();
+      $('replayStatus').textContent='Проверьте депозит, риск и издержки реплея.';
+      return;
+    }
+  }
+  saveReplayPreferences();
+  const settings={...config(),balance:Number($('replayInitialBalance').value),risk:percent('replayRiskPercent'),
+    fee:percent('replayFee'),slippage:percent('replaySlippage')};
+  replay=createManualReplay(rows,duration,time,settings,{fundingEvents,breakEven,maxHoldMinutes:pump?0:maxHoldMinutes,pump});
+  replaySymbol=symbol;
+  const exitLabel=pump?'Pump Pullback · Лонг':(breakEven?'Безубыток +1R':'Фиксированный стоп')+
     (maxHoldMinutes?` · Лимит ${maxHoldMinutes} мин`:'');
+  $('replaySource').textContent=`${symbol??'История'} · ${duration/60000} мин · ${exitLabel}`;
   $('replaySetup').hidden=true;
   $('replayRun').hidden=false;
+  $('replaySetupBack').hidden=false;
+  window.scrollTo(0,0);
   renderReplay(note);
 }
 
+const replayPreferencesKey='trading.replay.preferences.v1';
+const replayAccountFields=['replayInitialBalance','replayRiskPercent','replayFee','replaySlippage'];
+const replayPreferenceFields=[
+  'replayLinearSymbol','replayLinearInterval','replayPumpExit',...replayAccountFields,
+  'replayBreakEven','replayTimeLimit',
+];
+
+function validReplayPreference(field,value){
+  if(field.type==='checkbox')return typeof value==='boolean';
+  if(typeof value!=='string'||value.trim()==='')return false;
+  if(field.id==='replayLinearSymbol')return /^[A-Z0-9]+USDT$/.test(value);
+  if(field.tagName==='SELECT')return [...field.options].some(option=>option.value===value);
+  const input=field.cloneNode();
+  input.value=value;
+  return input.value!==''&&input.checkValidity();
+}
+
+function restoreReplayPreferences(){
+  let preferences;
+  try { preferences=JSON.parse(localStorage.getItem(replayPreferencesKey)); } catch {}
+  for(const id of replayPreferenceFields){
+    const field=$(id), value=preferences?.[id];
+    if(!validReplayPreference(field,value))continue;
+    if(field.type==='checkbox')field.checked=value;
+    else field.value=value;
+  }
+  $('replayExitSettings').hidden=$('replayPumpExit').checked;
+}
+
+function saveReplayPreferences(){
+  const preferences={};
+  for(const id of replayPreferenceFields){
+    const field=$(id);
+    const value=field.type==='checkbox'?field.checked:
+      id==='replayLinearSymbol'?field.value.trim().toUpperCase():field.value;
+    if(validReplayPreference(field,value))preferences[id]=value;
+  }
+  try { localStorage.setItem(replayPreferencesKey,JSON.stringify(preferences)); } catch {}
+}
+for(const id of replayPreferenceFields)$(id).addEventListener('change',saveReplayPreferences);
+
+function useReplayAccountDefaults(){
+  for(const id of replayAccountFields)$(id).value=$(id).defaultValue;
+}
+$('replayResetAccount').onclick=()=>{
+  useReplayAccountDefaults();
+  saveReplayPreferences();
+  $('replayStatus').textContent='Депозит, риск и издержки возвращены к значениям по умолчанию.';
+};
+$('replayPumpPreset').onclick=()=>{
+  useReplayAccountDefaults();
+  $('replayPumpExit').checked=true;
+  $('replayExitSettings').hidden=true;
+  saveReplayPreferences();
+  $('replayStatus').textContent='Установлен профиль Pump Pullback: 50 USDT, риск 1%.';
+};
+
+let replayPrepared=false;
 $('openReplay').onclick=()=>{
-  replay=null;
+  showWorkspace('replayDialog');
+  if(replayPrepared)return;
+  replayPrepared=true;
+  restoreReplayPreferences();
   replayHistory=historyCache?.key===historyKey()
-    ?{rows:historyCache.rows,duration:intervalMs(intervalCodes[$('interval').value])}:null;
+    ?{rows:historyCache.rows,duration:intervalMs(intervalCodes[$('interval').value]),symbol:$('symbol').value}:null;
   $('replaySetup').hidden=false;
   $('replayRun').hidden=true;
-  $('replayBegin').disabled=!replayHistory;
+  $('replayRandom').disabled=$('replayBegin').disabled=!replayHistory;
+  $('replaySaveHistory').disabled=true;
   $('replayStop').value=$('replayTarget').value=$('replayImportLinear').value='';
   $('replaySource').textContent=replayHistory
     ? `${$('symbol').value} · ${$('interval').value} · ${new Date(replayHistory.rows[0][0]).toLocaleString('ru-RU')} — ${new Date(replayHistory.rows.at(-1)[0]).toLocaleString('ru-RU')}`
-    : 'Для своего периода загрузите историю в разделе бэктеста. Демо доступно сразу.';
+    : 'Выберите пару и период, импортируйте JSON или запустите демо.';
   $('replayStatus').textContent='';
-  $('replayDialog').showModal();
+  if(!$('replayHistoryTo').value){
+    const end=Math.floor(Date.now()/3600000)*3600000;
+    $('replayHistoryTo').value=new Date(end).toISOString().slice(0,16);
+    $('replayHistoryFrom').value=new Date(end-14*86400000).toISOString().slice(0,16);
+  }
 };
-
-$('replayDialog').addEventListener('close',()=>replayDownload?.abort());
+$('replayPumpExit').onchange=()=>{
+  $('replayExitSettings').hidden=$('replayPumpExit').checked;
+};
+$('replaySetupBack').onclick=()=>{
+  $('replaySetup').hidden=false;
+  $('replayRun').hidden=true;
+  $('replaySetupBack').hidden=true;
+  const history=replayHistory;
+  if(history) $('replaySource').textContent=`${history.symbol} · ${history.duration/60000} мин · `+
+    `${new Date(history.rows[0][0]).toLocaleString('ru-RU')} — ${new Date(history.rows.at(-1)[0]).toLocaleString('ru-RU')}`;
+  $('replayStatus').textContent='';
+  window.scrollTo(0,0);
+};
 function showLinearReplayHistory(data){
-  replayHistory=validateEsportsReplay(data);
-  $('replaySource').textContent=`ESPORTSUSDT · Bybit Linear · ${data.interval} · ${new Date(data.start).toLocaleString('ru-RU')} — ${new Date(data.end).toLocaleString('ru-RU')}`;
+  replayHistory=validateLinearReplay(data);
+  const localStart=new Date(data.rows[Math.min(50,data.rows.length-1)][0]);
+  const localTime=new Date(localStart.getTime()-localStart.getTimezoneOffset()*60000);
+  $('replayStartTime').value=localTime.toISOString().slice(0,16);
+  $('replaySaveHistory').disabled=false;
+  $('replaySource').textContent=`${replayHistory.symbol} · Bybit Linear · ${data.interval} · ${new Date(data.start).toLocaleString('ru-RU')} — ${new Date(data.end).toLocaleString('ru-RU')}`;
   $('replayStatus').textContent='Данные проверены. Выберите дату старта внутри периода.';
 }
 $('replayImportLinear').onchange=async()=>{
@@ -471,38 +770,108 @@ $('replayImportLinear').onchange=async()=>{
   const file=input.files[0];
   if(!file)return;
   try{
-    if(file.size>16*1024*1024)throw Error('Размер файла превышает 16 МБ.');
+    if(file.size>48*1024*1024)throw Error('Размер файла превышает 48 МБ.');
     const data=JSON.parse(await file.text());
-    if(!$('replayDialog').open||input.files[0]!==file)return;
+    if($('replayDialog').hidden||input.files[0]!==file||replayDownload)return;
     showLinearReplayHistory(data);
-    $('replayBegin').disabled=false;
-  }catch(error){$('replayStatus').textContent='Импорт отменён · '+error.message;}
+    $('replayRandom').disabled=$('replayBegin').disabled=false;
+  }catch(error){
+    if(!$('replayDialog').hidden&&input.files[0]===file&&!replayDownload)
+      $('replayStatus').textContent='Импорт отменён · '+error.message;
+  }
 };
-$('replayLoadLinear').onclick=async()=>{
+$('replaySaveHistory').onclick=()=>{
+  const archive=replayHistory?.archive;
+  if(!archive)return;
+  const startDay=new Date(archive.start).toISOString().slice(0,10);
+  const endDay=new Date(archive.end).toISOString().slice(0,10);
+  const blob=new Blob([JSON.stringify(archive)],{type:'application/json'});
+  const url=URL.createObjectURL(blob);
+  const anchor=document.createElement('a');
+  anchor.href=url;
+  anchor.download=`bybit-${archive.symbol}-${archive.interval}-${startDay}-${endDay}.json`;
+  anchor.click();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+};
+
+const replayFetcher=(url,options)=>fetch(url,{
+  ...options,signal:AbortSignal.any([options.signal,AbortSignal.timeout(20000)]),
+});
+
+$('replayCatalogue').onclick=async()=>{
+  if(replayCatalogue)return;
   const controller=new AbortController();
-  replayDownload=controller;
-  const intervalMinutes=Number($('replayLinearInterval').value);
-  $('replayLoadLinear').disabled=$('replayImportLinear').disabled=$('replayLinearInterval').disabled=$('replayDemo').disabled=$('replayBegin').disabled=true;
-  $('replayStatus').textContent='Запрашиваем историю ESPORTSUSDT.';
+  replayCatalogue=controller;
+  $('replayCatalogue').disabled=true;
   try{
+    const contracts=await listReplayContracts({signal:controller.signal,fetcher:replayFetcher});
+    controller.signal.throwIfAborted();
+    $('replayContracts').replaceChildren(...contracts.map(({symbol})=>new Option(symbol,symbol)));
+    if(!replayDownload)$('replayStatus').textContent=`Доступно контрактов: ${contracts.length}. Введите начало символа.`;
+  }catch(error){
+    if(!controller.signal.aborted&&!replayDownload)$('replayStatus').textContent=error.message;
+  }finally{
+    replayCatalogue=null;
+    $('replayCatalogue').disabled=false;
+  }
+};
+
+$('replayCancelLinear').onclick=()=>replayDownload?.abort();
+for(const id of ['replayLinearSymbol','replayHistoryFrom','replayHistoryTo','replayLinearInterval']){
+  $(id).onchange=()=>{
+    replayDownload?.abort();
+    replayHistory=null;
+    $('replayImportLinear').value='';
+    $('replaySaveHistory').disabled=true;
+    $('replayRandom').disabled=$('replayBegin').disabled=true;
+    $('replaySource').textContent='Загрузите историю для выбранных параметров.';
+  };
+}
+
+$('replayLoadLinear').onclick=async()=>{
+  if(replayDownload)return;
+  const controller=new AbortController();
+  const symbol=$('replayLinearSymbol').value.trim().toUpperCase();
+  const intervalMinutes=Number($('replayLinearInterval').value);
+  const start=Date.parse($('replayHistoryFrom').value+'Z');
+  const end=Date.parse($('replayHistoryTo').value+'Z');
+  const duration=intervalMinutes*60000;
+  if(!Number.isFinite(start)||!Number.isFinite(end)||start%duration||end%duration||
+      end-start<2*duration||end-start>90*86400000||end>Date.now()){
+    $('replayStatus').textContent='Выберите период до 90 дней с границами на сетке выбранного таймфрейма (UTC).';
+    return;
+  }
+  replayDownload=controller;
+  replayHistory=null;
+  $('replayImportLinear').value='';
+  $('replaySaveHistory').disabled=true;
+  $('replaySource').textContent='';
+  $('replayLoadLinear').disabled=$('replayImportLinear').disabled=$('replayDemo').disabled=$('replayRandom').disabled=$('replayBegin').disabled=true;
+  $('replayCancelLinear').disabled=false;
+  $('replayStatus').textContent=`Проверяем контракт ${symbol}.`;
+  try{
+    const [contract]=await listReplayContracts({symbol,signal:controller.signal,fetcher:replayFetcher});
+    if(!contract)throw Error('Активный бессрочный USDT-контракт не найден.');
+    if(start<contract.launchTime)throw Error('Начало периода предшествует запуску контракта.');
     const data=await downloadLinearResearchHistory({
-      symbol:'ESPORTSUSDT',days:14,intervalMinutes,signal:controller.signal,
-      fetcher:(url,options)=>fetch(url,{...options,signal:AbortSignal.any([controller.signal,AbortSignal.timeout(20000)])}),
+      symbol,start,end,intervalMinutes,fundingIntervalMinutes:contract.fundingIntervalMinutes,
+      signal:controller.signal,fetcher:replayFetcher,
       onProgress:(stage,count,total)=>{
-        $('replayStatus').textContent=stage==='funding'?'Проверяем ставки финансирования.':
+        if(controller.signal.aborted)return;
+        $('replayStatus').textContent=stage==='funding'? 'Проверяем ставки финансирования.':
           `${stage==='candles'?'Торговые свечи':'Mark Price'} · ${count} / ${total}`;
       }
     });
     controller.signal.throwIfAborted();
     showLinearReplayHistory(data);
   }catch(error){
-    if(!controller.signal.aborted)$('replayStatus').textContent='История недоступна · '+error.message+'. Можно импортировать JSON.';
+    if(!$('replayDialog').hidden)$('replayStatus').textContent=controller.signal.aborted?'Загрузка отменена.':
+      'История недоступна · '+error.message+'. Можно импортировать JSON.';
   }finally{
-    if(replayDownload===controller){
-      replayDownload=null;
-      $('replayLoadLinear').disabled=$('replayImportLinear').disabled=$('replayLinearInterval').disabled=$('replayDemo').disabled=false;
-      $('replayBegin').disabled=!replayHistory;
-    }
+    replayDownload=null;
+    $('replayLoadLinear').disabled=$('replayImportLinear').disabled=$('replayDemo').disabled=false;
+    $('replayCancelLinear').disabled=true;
+    $('replayRandom').disabled=$('replayBegin').disabled=!replayHistory;
   }
 };
 
@@ -513,7 +882,18 @@ $('replayBegin').onclick=()=>{
     const first=rows.find(([time])=>time+duration>start)?.[0];
     const visible=rows.findIndex(([time])=>time===first)-1;
     if(!Number.isFinite(start)||visible<0)throw Error('Выберите дату внутри загруженной истории.');
-    startReplay(rows,duration,rows[visible][0],'Будущие свечи скрыты.',fundingEvents);
+    startReplay(rows,duration,rows[visible][0],'Будущие свечи скрыты.',fundingEvents,replayHistory.symbol);
+  }catch(error){$('replayStatus').textContent=error.message;}
+};
+
+$('replayRandom').onclick=()=>{
+  try{
+    if(!replayHistory)return;
+    const {rows,duration,fundingEvents,symbol}=replayHistory;
+    const pump=$('replayPumpExit').checked;
+    const maxHoldMinutes=pump?0:Number($('replayTimeLimit').value);
+    const time=randomReplayStart(rows,duration,{pump,maxHoldMinutes});
+    startReplay(rows,duration,time,'Случайный старт. Будущие свечи скрыты.',fundingEvents,symbol);
   }catch(error){$('replayStatus').textContent=error.message;}
 };
 
@@ -521,11 +901,13 @@ $('replayDemo').onclick=()=>{
   try{
     const duration=60000,start=Date.UTC(2026,0,1);
     const rows=Array.from({length:64},(_,i)=>[start+i*duration,100,101,99,100,100]);
-    rows[61]=[start+61*duration,100,103,99,102,100];
+    const pump=$('replayPumpExit').checked;
+    rows[61]=pump?[start+61*duration,100,106,99,105,100]:[start+61*duration,100,103,99,102,100];
+    if(pump)rows[62]=[start+62*duration,105,105,101,102,100];
     $('replaySource').textContent='Демо · вымышленные свечи · 1 минута';
     $('replayStop').value='98';
     $('replayTarget').value='102';
-    startReplay(rows,duration,rows[59][0],'Нажмите «Войти в лонг», затем «Перемотать до выхода». Для шорта поменяйте стоп и цель местами.');
+    startReplay(rows,duration,rows[59][0],pump?'Нажмите «Войти в лонг», затем «Перемотать до выхода».':'Нажмите «Войти в лонг», затем «Перемотать до выхода». Для шорта поменяйте стоп и цель местами.',undefined,'DEMO');
   }catch(error){$('replayStatus').textContent=error.message;}
 };
 
@@ -537,6 +919,51 @@ for(const [id,side] of [['replayLong','long'],['replayShort','short']]){
     }catch(error){$('replayStatus').textContent=error.message;}
   };
 }
+$('replayExport').onclick=()=>{
+  if(!replay || !replay.view().journal.length)return;
+  try{
+    const blob=new Blob(['\uFEFF',replay.journalCsv(replaySymbol)],{type:'text/csv;charset=utf-8'});
+    const url=URL.createObjectURL(blob),anchor=document.createElement('a');
+    anchor.href=url;
+    anchor.download='replay-'+replaySymbol.replaceAll('/','-')+'.csv';
+    anchor.click();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+  }catch(error){$('replayStatus').textContent=error.message;}
+};
+
+$('replayComparisonFast').onclick=()=>{
+  const result=replay.runToComparisonExit();
+  if (result==='exit') renderReplay('Автоматический выход рассчитан.');
+  else if (result==='end') renderReplay('История закончилась до автоматического выхода.');
+};
+
+$('replayCancelOrder').onclick=()=>{
+  const cancelled=replay?.cancelQueuedOrder();
+  if(cancelled)renderReplay(cancelled==='entry'?'Вход отменён.':'Ручной выход отменён. Сценарий выхода продолжает действовать.');
+};
+
+$('replayExit').onclick=()=>{
+  try{
+    replay.queueExit();
+    renderReplay('Ручной выход запланирован на открытии следующей свечи.');
+  }catch(error){$('replayStatus').textContent=error.message;}
+};
+document.addEventListener('keydown',event=>{
+  if(activeWorkspace!=='replayDialog'||!replay||$('replayRun').hidden||event.defaultPrevented||
+      event.repeat||event.isComposing||event.altKey||event.ctrlKey||event.metaKey||
+      event.target.closest?.('input,select,textarea,[contenteditable]:not([contenteditable="false"])'))return;
+  let button;
+  if(event.key==='ArrowRight'){
+    button=event.shiftKey?
+      ($('replayFast').hidden?$('replayComparisonFast'):$('replayFast')):$('replayStep');
+  }else if(event.key==='Escape'&&!event.shiftKey){
+    button=$('replayCancelOrder');
+  }
+  if(!button||button.disabled||button.hidden||button.closest('[hidden]'))return;
+  event.preventDefault();
+  button.click();
+});
+
 for(const [id,action] of [['replayStep','step'],['replayFast','runToExit']]){
   $(id).onclick=()=>{
     const result=replay[action]();

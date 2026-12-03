@@ -1,0 +1,40 @@
+name: Bybit impulse research
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: Number of days (30 or 90)
+        type: choice
+        options: ['30', '90']
+        default: '90'
+      end:
+        description: UTC end aligned to the hour (empty for latest closed H1)
+        type: string
+        required: false
+permissions:
+  contents: read
+jobs:
+  research:
+    timeout-minutes: 45
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test
+      - name: Fetch public Bybit history
+        env:
+          RESEARCH_END: ${{ inputs.end }}
+          RESEARCH_DAYS: ${{ inputs.days }}
+        run: |
+          end="${RESEARCH_END:-$(date -u +%Y-%m-%dT%H:00:00Z)}"
+          node scripts/download-pump-history.mjs pump-data "$end" "$RESEARCH_DAYS"
+          node scripts/download-pump-windows.mjs pump-data
+          node scripts/enrich-pump-history.mjs pump-data
+      - run: node scripts/research-pump-pullback.mjs pump-data pump-results
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bybit-pump-research
+          path: pump-results/
+          if-no-files-found: error
