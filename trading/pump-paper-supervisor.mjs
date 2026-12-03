@@ -22,7 +22,9 @@ export function createPumpSupervisor({path,initial,getQuotes,clock=Date.now,scan
    const existing=state.positions.map(p=>p.symbol);
    const marks=existing.length?await getQuotes(existing):{};
    let funded=state;
+   let fundingError=state.fundingError??null;
    if(getFunding&&existing.length){
+    try{
     const end=clock();
     const events=await Promise.all(state.positions.map(async p=>{
      const entry=[...state.journal].reverse().find(e=>e.type==='entry'&&e.symbol===p.symbol);
@@ -32,9 +34,11 @@ export function createPumpSupervisor({path,initial,getQuotes,clock=Date.now,scan
     }));
     funded=settlePumpFunding(state,events.flat(),{now:end});
     funded.positions=funded.positions.map(p=>({...p,fundingCheckedThrough:end}));
+    fundingError=null;
+    }catch(error){fundingError=String(error.message??error);}
    }
-   const managed={...executePumpPaper(funded,{accepted:[]},marks,{now:clock()}),scanError:state.scanError??null};
-   if(!batch||managed.halted)return managed;
+   const managed={...executePumpPaper(funded,{accepted:[]},marks,{now:clock()}),scanError:state.scanError??null,fundingError};
+   if(!batch||managed.halted||fundingError)return managed;
    if(batch.error)return {...managed,scanError:batch.error};
    try{
     const quotes=symbols.length?await getQuotes(symbols):{};
