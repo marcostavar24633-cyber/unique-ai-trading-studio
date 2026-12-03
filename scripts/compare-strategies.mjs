@@ -118,8 +118,18 @@ for (const symbol of ['BTCUSDT','ETHUSDT','SOLUSDT']) {
   };
   lossDiagnostics[symbol]=results.map(({strategy,windows})=>{
    const groups=new Map();
+   const sameBar=[];
+   const ambiguousStops=[];
+   let targetRewardNotAboveStopRisk=0;
    for(const window of windows) {
     for(const trade of window.journal) {
+     const [ ,open,high,low]=rows[(trade.exitTime-rows[0][0])/duration];
+     if(trade.exitTime===trade.entryTime) sameBar.push(trade);
+     if(trade.reason==='Стоп'&&open>trade.stop&&open<trade.target&&low<=trade.stop&&high>=trade.target) {
+      ambiguousStops.push(trade);
+     }
+     const netAt=price=>price*trade.qty*(1-config.slippage)*(1-config.fee);
+     if(netAt(trade.target)-trade.cost<=trade.cost-netAt(trade.stop)) targetRewardNotAboveStopRisk++;
      const regime=entryRegime(trade.entryTime);
      const key=JSON.stringify([trade.reason,regime]);
      if(!groups.has(key)) groups.set(key,{reason:trade.reason,regime,trades:[]});
@@ -127,7 +137,11 @@ for (const symbol of ['BTCUSDT','ETHUSDT','SOLUSDT']) {
     }
     delete window.journal;
    }
-   return {strategy,groups:[...groups.values()].map(({reason,regime,trades})=>{
+   return {strategy,execution:{
+    sameBarExits:sameBar.length,sameBarNetProfit:tradeMetrics(sameBar).netProfit,
+    ambiguousStops:ambiguousStops.length,ambiguousStopNetProfit:tradeMetrics(ambiguousStops).netProfit,
+    targetRewardNotAboveStopRisk,
+   },groups:[...groups.values()].map(({reason,regime,trades})=>{
     const {netProfit,winRate}=tradeMetrics(trades);
     return {reason,regime,closedTrades:trades.length,netProfit,winRate};
    })};
