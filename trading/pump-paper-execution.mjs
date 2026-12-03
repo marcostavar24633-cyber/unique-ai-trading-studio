@@ -32,7 +32,7 @@ export function executePumpPaper(state,plan,quotes,{now,fee=.00055,slippage=.000
   const fill=p.mark*(1-slippage),exitFee=fill*p.qty*fee;
   const pnl=(fill-p.entry)*p.qty-exitFee;
   wallet+=pnl;
-  journal.push({type:'exit',symbol:p.symbol,time:now,fill,reason,net:pnl-p.entryFee});
+  journal.push({type:'exit',symbol:p.symbol,time:now,fill,reason,fundingNet:p.fundingNet??0,net:pnl-p.entryFee+(p.fundingNet??0)});
   positions.splice(i,1);
  }
  for(const s of plan.accepted){
