@@ -61,7 +61,7 @@ export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=
           if(!full)return;
           msg.data=full;msg.type='snapshot';bookLast=Date.now();
           if(candleLast!==null)attempt=0;
-        }catch{lost('invalid orderbook sequence or levels');return;}
+        }catch(error){const detail=error instanceof Error?error.message:'';const allowed=['invalid book metadata','snapshot required','out of order book','invalid book side','invalid level','zero snapshot level','empty or crossed book'];lost('invalid orderbook sequence or levels'+(allowed.includes(detail)?': '+detail:''));return;}
       }
       if(msg.topic===topics[2]) {
         if(!Array.isArray(msg.data)||!msg.data.length||msg.data.some(c=>!validKline(c,interval))){lost('invalid kline payload');return;}
