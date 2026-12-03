@@ -82,7 +82,8 @@ const config = {
 const output=[];
 const filteredMarkets=[];
 const slowerSignalMarkets=[];
-let rejectedEntries=0;
+const filtered15mMarkets=[];
+let rejectedEntries=0,rejected15mEntries=0;
 const rewardExceedsRisk=({qty,target,stop,cost})=>{
  const netAt=price=>price*qty*(1-config.slippage)*(1-config.fee);
  return netAt(target)-cost>cost-netAt(stop);
@@ -92,6 +93,28 @@ const costScenarios = process.env.HISTORY_COMPARE_COSTS === '1' ? [
  {name:'slippage-only', config:{...config,fee:0}, markets:[]},
  {name:'no-costs', config:{...config,fee:0,slippage:0}, markets:[]},
 ] : [];
+function compareFilteredMarket(rows,results,signal15m=false) {
+  let rejectedEntries=0;
+  const filtered=compareFixedStrategies(rows,config,{signal15m,approveEntry:order=>{
+   const approved=rewardExceedsRisk(order);
+   if(!approved) rejectedEntries++;
+   return approved;
+  }});
+  const compared=filtered.map(({strategy,windows},strategyIndex)=>({
+   strategy,windows:windows.map((window,windowIndex)=>{
+    const baseline=results[strategyIndex].windows[windowIndex];
+    return {
+     ...window,
+     from:new Date(rows[window.start][0]).toISOString(),
+     through:new Date(rows[window.end-1][0]+duration).toISOString(),
+     equityDeltaVsBaseline:window.equity-baseline.equity,
+     equityDeltaVsCash:window.equity-config.balance,
+    };
+   }),
+  }));
+  return {rejectedEntries,results:compared};
+}
+
 const count=Number(process.env.HISTORY_CANDLES ?? 1000);
 if(!Number.isSafeInteger(count)||count<1000||count>25920) throw Error('Invalid history length');
 if (process.env.HISTORY_SOURCE && process.env.HISTORY_SOURCE !== 'bybit') throw Error('Only Bybit is permitted');
@@ -177,24 +200,14 @@ for (const symbol of ['BTCUSDT','ETHUSDT','SOLUSDT']) {
   slowerSignalMarkets.push({symbol,results:compareFixedStrategies(rows,config,{signal15m:true})});
  }
  if(compareRewardRisk) {
-  const filtered=compareFixedStrategies(rows,config,{approveEntry:order=>{
-   const approved=rewardExceedsRisk(order);
-   if(!approved) rejectedEntries++;
-   return approved;
-  }});
-  const compared=filtered.map(({strategy,windows},strategyIndex)=>({
-   strategy,windows:windows.map((window,windowIndex)=>{
-    const baseline=results[strategyIndex].windows[windowIndex];
-    return {
-     ...window,
-     from:new Date(rows[window.start][0]).toISOString(),
-     through:new Date(rows[window.end-1][0]+duration).toISOString(),
-     equityDeltaVsBaseline:window.equity-baseline.equity,
-     equityDeltaVsCash:window.equity-config.balance,
-    };
-   }),
-  }));
-  filteredMarkets.push({symbol,results:compared});
+  const market=compareFilteredMarket(rows,results);
+  rejectedEntries+=market.rejectedEntries;
+  filteredMarkets.push({symbol,results:market.results});
+  if(compareSignalIntervals) {
+   const slower=compareFilteredMarket(rows,slowerSignalMarkets.at(-1).results,true);
+   rejected15mEntries+=slower.rejectedEntries;
+   filtered15mMarkets.push({symbol,results:slower.results});
+  }
  }
  for (const scenario of costScenarios) {
   scenario.markets.push({results:compareFixedStrategies(rows,scenario.config)});
@@ -216,5 +229,8 @@ console.log(JSON.stringify({
  }} : {}),
  ...(compareRewardRisk ? {rewardRiskFilter:{
   rejectedEntries,summary:summarize(filteredMarkets,config.balance),output:filteredMarkets,
+  ...(compareSignalIntervals ? {signals15m:{
+   rejectedEntries:rejected15mEntries,summary:summarize(filtered15mMarkets,config.balance),output:filtered15mMarkets,
+  }} : {}),
  }} : {}),
 },null,2));
