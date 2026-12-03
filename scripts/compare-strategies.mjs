@@ -36,21 +36,26 @@ function summarize(output,balance) {
   for (const {strategy,windows} of market.results) {
    const summary = summaries.get(strategy) ?? {
     strategy, windows:0, positiveWindows:0, drawdownHaltedWindows:0,
-    closedTrades:0, equityChangeSum:0, worstDrawdown:0,
+    closedTrades:0, activeWindows:0, wins:0, realizedNetProfit:0, equityChangeSum:0, worstDrawdown:0,
    };
    for (const window of windows) {
     summary.windows++;
     if(window.equity>balance) summary.positiveWindows++;
     if(window.halted) summary.drawdownHaltedWindows++;
     summary.closedTrades+=window.trades;
+    if(window.trades>0) summary.activeWindows++;
+    summary.wins+=window.wins;
+    summary.realizedNetProfit+=window.metrics.netProfit;
     summary.equityChangeSum+=window.equity-balance;
     summary.worstDrawdown=Math.max(summary.worstDrawdown,window.maxDrawdown);
    }
    summaries.set(strategy,summary);
   }
  }
- return [...summaries.values()].map(({equityChangeSum,...row}) => ({
+ return [...summaries.values()].map(({equityChangeSum,wins,...row}) => ({
   ...row, meanEquityChange:equityChangeSum/row.windows,
+  netProfitPerTrade:row.closedTrades ? row.realizedNetProfit/row.closedTrades : null,
+  winRate:row.closedTrades ? wins/row.closedTrades : null,
  }));
 }
 
