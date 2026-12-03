@@ -14,14 +14,13 @@ export function createPumpSupervisor({path,initial,getQuotes,clock=Date.now,scan
    .then(result=>{ready={scan:result.scan};},error=>{ready={error:String(error.message??error)};})
    .finally(()=>{pending=null;});
  }
- async function tick(){
+ async function tick(batch){
   const result=await withPaperCheckpoint(path,initial,async state=>{
-   const batch=ready;
    const symbols=[...new Set([...state.positions.map(p=>p.symbol),...(batch?.scan?.signals??[]).map(s=>s.symbol)])];
    // Existing positions are always managed even if candidate quotes fail.
    const existing=state.positions.map(p=>p.symbol);
    const marks=existing.length?await getQuotes(existing):{};
-   const managed=executePumpPaper(state,{accepted:[]},marks,{now:clock()});
+   const managed={...executePumpPaper(state,{accepted:[]},marks,{now:clock()}),scanError:state.scanError??null};
    if(!batch||managed.halted)return managed;
    if(batch.error)return {...managed,scanError:batch.error};
    try{
@@ -39,7 +38,7 @@ export function createPumpSupervisor({path,initial,getQuotes,clock=Date.now,scan
  }
  return {discover,async tick(){
   const observed=ready;
-  const result=await tick();
+  const result=await tick(observed);
   if(ready===observed)ready=null;
   return result;
  },async drain(){await pending;}};
