@@ -153,6 +153,11 @@ async function main(args, waiting = false) {
       throw new Error('Контрольные суммы или версия архива не совпадают');
     }
     const archived = JSON.parse(reportBytes);
+    const accountFields = [
+      'equity', 'cash', 'position', 'trades', 'lastClosedTrade', 'realizedNetProfit', 'fees',
+      'realizedTradeMetrics', 'observedTradePerformance', 'maxDrawdown', 'dailyHalted',
+      'weeklyHalted', 'drawdownHalted', 'killSwitch',
+    ];
     if (!reached72Hours || !isDeepStrictEqual(manifest.observation, report.continuousObservation) ||
         !isDeepStrictEqual(archived?.continuousObservation, report.continuousObservation) ||
         !isDeepStrictEqual(archived?.journal, journal) ||
@@ -160,6 +165,8 @@ async function main(args, waiting = false) {
         archived.interval !== report.interval || archived.strategy !== report.strategy) {
       throw new Error('Отчёт архива расходится с контрольной точкой');
     }
+    const mismatchedField = accountFields.find(key => !isDeepStrictEqual(archived[key], report[key]));
+    if (mismatchedField) throw new Error(`Отчёт архива расходится с контрольной точкой: ${mismatchedField}`);
     console.log(JSON.stringify({verified:true, observation:manifest.observation, runnerCommit:manifest.runnerCommit}, null, 2));
     return;
   }

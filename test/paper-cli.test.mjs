@@ -78,6 +78,11 @@ test('72-hour acceptance distinguishes missing, short and complete observations'
   manifest.sha256['report.json'] = createHash('sha256').update(changedReport).digest('hex');
   await writeFile(join(archivePath, 'manifest.json'), JSON.stringify(manifest));
   await assert.rejects(verify(), error => error.code === 1 && /расходится/.test(error.stderr));
+  const changedEquity = JSON.stringify({ ...JSON.parse(archivedReport), equity: 51 });
+  await writeFile(join(archivePath, 'report.json'), changedEquity);
+  manifest.sha256['report.json'] = createHash('sha256').update(changedEquity).digest('hex');
+  await writeFile(join(archivePath, 'manifest.json'), JSON.stringify(manifest));
+  await assert.rejects(verify(), error => error.code === 1 && /расходится.*equity/.test(error.stderr));
   await writeFile(path, '{}');
   await assert.rejects(run(), { code: 1 });
 });
