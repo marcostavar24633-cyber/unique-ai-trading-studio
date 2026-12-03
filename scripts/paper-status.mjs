@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, open, rename, rm, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createPaper } from '../trading/paper.mjs';
@@ -10,6 +10,15 @@ import { realizedExecutionCosts, tradeMetrics } from '../trading/trade-metrics.m
 import { paperJournalCsv } from '../trading/paper-journal.mjs';
 
 const sha256 = contents => createHash('sha256').update(contents).digest('hex');
+
+async function syncDirectory(path) {
+  const directory = await open(path, constants.O_RDONLY | constants.O_DIRECTORY);
+  try {
+    await directory.sync();
+  } finally {
+    await directory.close();
+  }
+}
 
 async function readRegularFile(path) {
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -148,7 +157,7 @@ async function main(args, waiting = false) {
       return;
     }
     const root = resolve(archiveRoot);
-    await mkdir(root, { recursive: true, mode: 0o700 });
+    const firstCreated = await mkdir(root, { recursive: true, mode: 0o700 });
     const staging = await mkdtemp(join(root, '.paper-72h-'));
     const checkpointHash = sha256(checkpointBytes);
     const destination = join(root, 'paper-72h-' + checkpointHash);
@@ -160,9 +169,11 @@ async function main(args, waiting = false) {
       sha256: { 'checkpoint.json': checkpointHash, 'report.json': sha256(reportBytes) },
     };
     try {
-      await writeFile(join(staging, 'checkpoint.json'), checkpointBytes, { mode: 0o600 });
-      await writeFile(join(staging, 'report.json'), reportBytes, { mode: 0o600 });
-      await writeFile(join(staging, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n', { mode: 0o600 });
+      const fileOptions = { mode: 0o600, flush: true };
+      await writeFile(join(staging, 'checkpoint.json'), checkpointBytes, fileOptions);
+      await writeFile(join(staging, 'report.json'), reportBytes, fileOptions);
+      await writeFile(join(staging, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n', fileOptions);
+      await syncDirectory(staging);
       await rename(staging, destination);
     } catch (error) {
       await rm(staging, { recursive: true, force: true });
@@ -172,6 +183,14 @@ async function main(args, waiting = false) {
       const existing = await verifyArchiveFiles(destination, archivedCheckpoint, report, journal);
       if (runnerCommit !== null && existing.runnerCommit !== runnerCommit) {
         throw new Error('Архив содержит другой SHA runner');
+      }
+    }
+    await syncDirectory(root);
+    if (firstCreated) {
+      const existingParent = dirname(firstCreated);
+      for (let parent = dirname(root); ; parent = dirname(parent)) {
+        await syncDirectory(parent);
+        if (parent === existingParent) break;
       }
     }
     console.log(destination);
