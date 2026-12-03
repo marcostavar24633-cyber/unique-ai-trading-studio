@@ -64,6 +64,7 @@ const interval = '5m';
 const duration = 300_000;
 const diagnoseLosses = process.env.HISTORY_DIAGNOSE_LOSSES === '1';
 const compareRewardRisk = process.env.HISTORY_COMPARE_REWARD_RISK === '1';
+const compareSignalIntervals = process.env.HISTORY_COMPARE_SIGNAL_INTERVALS === '1';
 const lossDiagnostics = {};
 const dataset = process.argv[3] ? JSON.parse(await readFile(process.argv[3],'utf8')) : null;
 if (process.argv[3] && (dataset?.source !== source || dataset.interval !== interval)) throw Error('Invalid dataset metadata');
@@ -80,6 +81,7 @@ const config = {
 };
 const output=[];
 const filteredMarkets=[];
+const slowerSignalMarkets=[];
 let rejectedEntries=0;
 const rewardExceedsRisk=({qty,target,stop,cost})=>{
  const netAt=price=>price*qty*(1-config.slippage)*(1-config.fee);
@@ -171,6 +173,9 @@ for (const symbol of ['BTCUSDT','ETHUSDT','SOLUSDT']) {
   });
  }
  output.push({symbol,first:rows[0][0],last:rows.at(-1)[0],results});
+ if(compareSignalIntervals) {
+  slowerSignalMarkets.push({symbol,results:compareFixedStrategies(rows,config,{signal15m:true})});
+ }
  if(compareRewardRisk) {
   const filtered=compareFixedStrategies(rows,config,{approveEntry:order=>{
    const approved=rewardExceedsRisk(order);
@@ -206,6 +211,9 @@ console.log(JSON.stringify({
  end,count,source,input:dataset?'file':'public API',fingerprints,config,summary,output,
  ...(costSensitivity.length ? {costSensitivity} : {}),
  ...(diagnoseLosses ? {lossDiagnostics} : {}),
+ ...(compareSignalIntervals ? {signalIntervalComparison:{
+  signalMinutes:15,executionMinutes:5,summary:summarize(slowerSignalMarkets,config.balance),output:slowerSignalMarkets,
+ }} : {}),
  ...(compareRewardRisk ? {rewardRiskFilter:{
   rejectedEntries,summary:summarize(filteredMarkets,config.balance),output:filteredMarkets,
  }} : {}),
