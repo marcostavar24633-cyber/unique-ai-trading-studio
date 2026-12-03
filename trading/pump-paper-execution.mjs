@@ -45,5 +45,5 @@ export function executePumpPaper(state,plan,quotes,{now,fee=.00055,slippage=.000
   positions.push({symbol:s.symbol,side:'long',entry,mark,qty:s.qty,high:entry,entryFee});
   journal.push({type:'entry',symbol:s.symbol,time:now,signalTime:s.signalTime,fill:entry,qty:s.qty,fee:entryFee});
  }
- return {wallet,positions,journal,rejected,lastTime:now,halted:!!state.halted||marginExit||wallet<=0,mode:'paper-only'};
+ return {...state,wallet,positions,journal,rejected,lastTime:now,halted:!!state.halted||marginExit||wallet<=0,mode:'paper-only'};
 }
