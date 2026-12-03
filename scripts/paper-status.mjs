@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, open, rename, rm, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createPaper } from '../trading/paper.mjs';
 import { advanceForward, entryDecisions, nextForwardTime } from '../trading/forward.mjs';
 import { realizedExecutionCosts, tradeMetrics } from '../trading/trade-metrics.mjs';
@@ -20,7 +21,12 @@ async function readRegularFile(path) {
   }
 }
 
-async function main(args) {
+async function main(args, waiting = false) {
+  if (args[0] === '--watch-archive') {
+    const archiveArgs = ['--archive', ...args.slice(1)];
+    while (await main(archiveArgs, true) === 2) await delay(60_000);
+    return;
+  }
   const archive = args[0] === '--archive';
   const verifyArchive = args[0] === '--verify-archive';
   const includeJournal = args[0] === '--journal' || archive;
@@ -111,6 +117,7 @@ async function main(args) {
   };
   if (archive) {
     if (!reached72Hours) {
+      if (waiting) return 2;
       console.error('Нет подтверждённого 72-часового интервала');
       process.exitCode = 2;
       return;

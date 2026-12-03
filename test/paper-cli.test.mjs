@@ -52,6 +52,22 @@ test('72-hour acceptance distinguishes missing, short and complete observations'
   for (const [file, contents] of [['checkpoint.json', archivedCheckpoint], ['report.json', archivedReport]]) {
     assert.equal(manifest.sha256[file], createHash('sha256').update(contents).digest('hex'));
   }
+  const preload = join(dir, 'archive-after-wait.mjs');
+  await writeFile(preload, `
+    import timers from 'node:timers/promises';
+    import { syncBuiltinESMExports } from 'node:module';
+    import { writeFile } from 'node:fs/promises';
+    timers.setTimeout = async ms => {
+      if (ms !== 60_000) throw Error('Unexpected archive polling interval');
+      await writeFile(${JSON.stringify(path)}, ${JSON.stringify(JSON.stringify(state))});
+    };
+    syncBuiltinESMExports();
+  `);
+  state.continuousObservation.firstOpen += barMs;
+  await writeFile(path, JSON.stringify(state));
+  const watched = await exec(process.execPath, ['--import', preload, 'scripts/paper-status.mjs', '--watch-archive', path, archiveRoot], {timeout:3000});
+  const watchedReport = JSON.parse(await readFile(join(watched.stdout.trim(), 'report.json'), 'utf8'));
+  assert.equal(watchedReport.continuousObservation.reached72Hours, true);
   const verify = () => exec(process.execPath, ['scripts/paper-status.mjs', '--verify-archive', archivePath]);
   assert.deepEqual(JSON.parse((await verify()).stdout), {
     verified: true, observation: manifest.observation, runnerCommit,
