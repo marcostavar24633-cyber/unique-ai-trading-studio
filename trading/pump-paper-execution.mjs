@@ -1,3 +1,4 @@
+import {stressCrossMargin} from './cross-margin-stress.mjs';
 import {crossMarginSnapshot} from './cross-margin-research.mjs';
 
 // Virtual fills only, using explicitly supplied timestamped quotes.
@@ -41,8 +42,15 @@ export function executePumpPaper(state,plan,quotes,{now,fee=.00055,slippage=.000
    !Number.isFinite(s.qty)||s.qty<=0){rejected.push({symbol:s.symbol,reason:'entry-blocked'});continue;}
   const mark=quote(s.symbol),entry=mark*(1+slippage),entryFee=entry*s.qty*fee;
   if(snapshot().available<entry*s.qty/5+2*entryFee||wallet<entryFee){rejected.push({symbol:s.symbol,reason:'margin'});continue;}
+  const candidate={symbol:s.symbol,side:'long',entry,mark,qty:s.qty,high:entry,entryFee};
+  const risk=stressCrossMargin({wallet:wallet-entryFee,positions:[...positions,candidate],fee,leverage:5},{shocks:[.1]});
+  const current=snapshot();
+  if(risk.baseline.liquidatable||risk.worst.liquidatable||current.equity<=0||
+     (current.equity-risk.worst.equity)/current.equity>.2){
+   rejected.push({symbol:s.symbol,reason:'execution-stress'});continue;
+  }
   wallet-=entryFee;
-  positions.push({symbol:s.symbol,side:'long',entry,mark,qty:s.qty,high:entry,entryFee});
+  positions.push(candidate);
   journal.push({type:'entry',symbol:s.symbol,time:now,signalTime:s.signalTime,fill:entry,qty:s.qty,fee:entryFee});
  }
  return {...state,wallet,positions,journal,rejected,lastTime:now,halted:!!state.halted||marginExit||wallet<=0,mode:'paper-only'};
