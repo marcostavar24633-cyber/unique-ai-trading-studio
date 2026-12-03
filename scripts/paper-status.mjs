@@ -2,7 +2,7 @@ import { open } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { createPaper } from '../trading/paper.mjs';
 import { advanceForward, nextForwardTime } from '../trading/forward.mjs';
-import { tradeMetrics } from '../trading/trade-metrics.mjs';
+import { realizedExecutionCosts, tradeMetrics } from '../trading/trade-metrics.mjs';
 import { paperJournalCsv } from '../trading/paper-journal.mjs';
 
 async function main(args) {
@@ -61,10 +61,13 @@ async function main(args) {
     processedDataFreshness: backlog > 0 ? 'behind' : state.lastTime === null ? 'waiting_for_first_bar' : 'up_to_date',
     continuousObservation: validObservation ? { from: iso(observed.firstOpen), through: iso(observationEnd),
       durationMs: observedMs, reached72Hours } : null,
-    observedTradePerformance: observedTrades ? { closedTrades: observedTrades.length, ...tradeMetrics(observedTrades) } : null,
+    observedTradePerformance: observedTrades ? {
+      closedTrades: observedTrades.length, ...tradeMetrics(observedTrades),
+      components: realizedExecutionCosts(observedTrades, state.config),
+    } : null,
     equity: account.equity, cash: account.cash, position: account.position,
     trades: account.trades, lastClosedTrade, realizedNetProfit: metrics.netProfit, fees: account.fees,
-    realizedTradeMetrics: metrics,
+    realizedTradeMetrics: { ...metrics, components: realizedExecutionCosts(journal, state.config) },
     maxDrawdown: account.maxDrawdown, dailyHalted: account.dailyHalted,
     weeklyHalted: account.weeklyHalted, drawdownHalted: account.halted,
     killSwitch: account.killSwitch,

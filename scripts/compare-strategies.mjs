@@ -3,7 +3,7 @@ import { defaults } from '../trading/paper.mjs';
 import { normalizeBybitCandles, validateSnapshot } from '../trading/candles.mjs';
 import { classifyRegime } from '../trading/market-regime.mjs';
 import { lookback } from '../trading/strategies.mjs';
-import { executionComponents, tradeMetrics } from '../trading/trade-metrics.mjs';
+import { realizedExecutionCosts, tradeMetrics } from '../trading/trade-metrics.mjs';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -188,15 +188,7 @@ for (const symbol of ['BTCUSDT','ETHUSDT','SOLUSDT']) {
     targetRewardNotAboveStopRisk,
    },groups:[...groups.values()].map(({reason,regime,trades})=>{
     const {netProfit,winRate}=tradeMetrics(trades);
-    const components={grossPnl:0,fees:0,slippage:0,grossPositiveNetNonPositive:0};
-    for (const trade of trades) {
-     const {grossPnl,fees,slippage}=executionComponents(trade,config);
-     components.grossPnl+=grossPnl;
-     components.fees+=fees;
-     components.slippage+=slippage;
-     if(grossPnl>0&&trade.pnl<=0) components.grossPositiveNetNonPositive++;
-    }
-    return {reason,regime,closedTrades:trades.length,netProfit,winRate,components};
+    return {reason,regime,closedTrades:trades.length,netProfit,winRate,components:realizedExecutionCosts(trades,config)};
    })};
   });
  }

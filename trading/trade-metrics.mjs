@@ -32,3 +32,15 @@ export function executionComponents({qty, entry, exitPrice, side}, {fee, slippag
     slippage: qty * (rawEntry + rawExit) * slippage,
   };
 }
+
+export function realizedExecutionCosts(journal, config) {
+  const totals = {grossPnl:0, fees:0, slippage:0, grossPositiveNetNonPositive:0};
+  for (const trade of journal) {
+    const components = executionComponents(trade, config);
+    totals.grossPnl += components.grossPnl;
+    totals.fees += components.fees;
+    totals.slippage += components.slippage;
+    if (components.grossPnl > 0 && trade.pnl <= 0) totals.grossPositiveNetNonPositive++;
+  }
+  return totals;
+}
