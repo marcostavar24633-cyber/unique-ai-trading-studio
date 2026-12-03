@@ -64,6 +64,11 @@ const interval = '5m';
 const duration = 300_000;
 const diagnoseLosses = process.env.HISTORY_DIAGNOSE_LOSSES === '1';
 const compareRewardRisk = process.env.HISTORY_COMPARE_REWARD_RISK === '1';
+const rewardRiskSetting = process.env.HISTORY_MIN_REWARD_RISK;
+const minRewardRisk = Number(rewardRiskSetting ?? 1);
+if (!Number.isFinite(minRewardRisk) || minRewardRisk <= 0 || (rewardRiskSetting !== undefined && !compareRewardRisk)) {
+ throw new RangeError('HISTORY_MIN_REWARD_RISK requires a positive ratio and HISTORY_COMPARE_REWARD_RISK=1');
+}
 const compareSignalIntervals = process.env.HISTORY_COMPARE_SIGNAL_INTERVALS === '1';
 const lossDiagnostics = {};
 const dataset = process.argv[3] ? JSON.parse(await readFile(process.argv[3],'utf8')) : null;
@@ -84,9 +89,9 @@ const filteredMarkets=[];
 const slowerSignalMarkets=[];
 const filtered15mMarkets=[];
 let rejectedEntries=0,rejected15mEntries=0;
-const rewardExceedsRisk=({qty,target,stop,cost})=>{
+const rewardExceedsRisk=({qty,target,stop,cost},ratio=1)=>{
  const netAt=price=>price*qty*(1-config.slippage)*(1-config.fee);
- return netAt(target)-cost>cost-netAt(stop);
+ return netAt(target)-cost>ratio*(cost-netAt(stop));
 };
 const costScenarios = process.env.HISTORY_COMPARE_COSTS === '1' ? [
  {name:'fees-only', config:{...config,slippage:0}, markets:[]},
@@ -96,7 +101,7 @@ const costScenarios = process.env.HISTORY_COMPARE_COSTS === '1' ? [
 function compareFilteredMarket(rows,results,signal15m=false) {
   let rejectedEntries=0;
   const filtered=compareFixedStrategies(rows,config,{signal15m,approveEntry:order=>{
-   const approved=rewardExceedsRisk(order);
+   const approved=rewardExceedsRisk(order,minRewardRisk);
    if(!approved) rejectedEntries++;
    return approved;
   }});
@@ -228,6 +233,7 @@ console.log(JSON.stringify({
   signalMinutes:15,executionMinutes:5,summary:summarize(slowerSignalMarkets,config.balance),output:slowerSignalMarkets,
  }} : {}),
  ...(compareRewardRisk ? {rewardRiskFilter:{
+  minRewardRisk,
   rejectedEntries,summary:summarize(filteredMarkets,config.balance),output:filteredMarkets,
   ...(compareSignalIntervals ? {signals15m:{
    rejectedEntries:rejected15mEntries,summary:summarize(filtered15mMarkets,config.balance),output:filtered15mMarkets,
