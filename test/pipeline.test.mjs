@@ -145,4 +145,9 @@ test('fixed comparison evaluates eight strategies on identical independent windo
   const rerun = compareFixedStrategies(changed, settings);
   assert.deepEqual(rerun.map(r=>r.windows.slice(0,2)),results.map(r=>r.windows.slice(0,2)));
   assert.throws(()=>compareFixedStrategies(bars.slice(0,149),settings),RangeError);
+  let evaluated = 0;
+  const filtered = compareFixedStrategies(bars, settings, { approveEntry() { evaluated++; return false; } });
+  assert.ok(evaluated > 0);
+  assert.deepEqual(filtered.map(r=>r.windows.map(w=>[w.start,w.end])), results.map(r=>r.windows.map(w=>[w.start,w.end])));
+  assert.ok(filtered.every(r=>r.windows.every(w=>w.trades===0 && w.equity===settings.balance)));
 });

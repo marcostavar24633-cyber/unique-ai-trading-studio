@@ -58,6 +58,7 @@ const source = 'Bybit Spot';
 const interval = '5m';
 const duration = 300_000;
 const diagnoseLosses = process.env.HISTORY_DIAGNOSE_LOSSES === '1';
+const compareRewardRisk = process.env.HISTORY_COMPARE_REWARD_RISK === '1';
 const lossDiagnostics = {};
 const dataset = process.argv[3] ? JSON.parse(await readFile(process.argv[3],'utf8')) : null;
 if (process.argv[3] && (dataset?.source !== source || dataset.interval !== interval)) throw Error('Invalid dataset metadata');
@@ -69,6 +70,12 @@ if (!Number.isSafeInteger(end) || end <= 0 || end >= Date.now() || (end + 1) % d
 }
 const config = {...defaults,balance:50};
 const output=[];
+const filteredMarkets=[];
+let rejectedEntries=0;
+const rewardExceedsRisk=({qty,target,stop,cost})=>{
+ const netAt=price=>price*qty*(1-config.slippage)*(1-config.fee);
+ return netAt(target)-cost>cost-netAt(stop);
+};
 const costScenarios = process.env.HISTORY_COMPARE_COSTS === '1' ? [
  {name:'fees-only', config:{...config,slippage:0}, markets:[]},
  {name:'slippage-only', config:{...config,fee:0}, markets:[]},
@@ -128,8 +135,7 @@ for (const symbol of ['BTCUSDT','ETHUSDT','SOLUSDT']) {
      if(trade.reason==='Стоп'&&open>trade.stop&&open<trade.target&&low<=trade.stop&&high>=trade.target) {
       ambiguousStops.push(trade);
      }
-     const netAt=price=>price*trade.qty*(1-config.slippage)*(1-config.fee);
-     if(netAt(trade.target)-trade.cost<=trade.cost-netAt(trade.stop)) targetRewardNotAboveStopRisk++;
+     if(!rewardExceedsRisk(trade)) targetRewardNotAboveStopRisk++;
      const regime=entryRegime(trade.entryTime);
      const key=JSON.stringify([trade.reason,regime]);
      if(!groups.has(key)) groups.set(key,{reason:trade.reason,regime,trades:[]});
@@ -148,6 +154,14 @@ for (const symbol of ['BTCUSDT','ETHUSDT','SOLUSDT']) {
   });
  }
  output.push({symbol,first:rows[0][0],last:rows.at(-1)[0],results});
+ if(compareRewardRisk) {
+  const filtered=compareFixedStrategies(rows,config,{approveEntry:order=>{
+   const approved=rewardExceedsRisk(order);
+   if(!approved) rejectedEntries++;
+   return approved;
+  }});
+  filteredMarkets.push({symbol,results:filtered});
+ }
  for (const scenario of costScenarios) {
   scenario.markets.push({results:compareFixedStrategies(rows,scenario.config)});
  }
@@ -163,4 +177,7 @@ console.log(JSON.stringify({
  end,count,source,input:dataset?'file':'public API',fingerprints,config,summary,output,
  ...(costSensitivity.length ? {costSensitivity} : {}),
  ...(diagnoseLosses ? {lossDiagnostics} : {}),
+ ...(compareRewardRisk ? {rewardRiskFilter:{
+  rejectedEntries,summary:summarize(filteredMarkets,config.balance),output:filteredMarkets,
+ }} : {}),
 },null,2));
