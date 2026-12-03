@@ -1,0 +1,14 @@
+{
+  "level": 0.382,
+  "startingBalance": 50,
+  "allocation": 0.25,
+  "exposure": 0.5,
+  "maxPositions": 1,
+  "sl": 0.03,
+  "activation": 0.05,
+  "distance": 0.03,
+  "activationTimeout": 10800000,
+  "riskPerTrade": 0.01,
+  "maxEntriesPerDay": 1,
+  "logRejectedEntries": true
+}

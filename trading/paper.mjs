@@ -1,3 +1,4 @@
+import {trailAfterClose} from './pump-pullback.mjs';
 import { protectiveStop } from './protective-stop.mjs';
 import { isolatedMargin } from './margin.mjs';
 import { fundingCashflow } from './funding.mjs';
@@ -42,7 +43,7 @@ function validateCheckpoint(state) {
   }
 }
 
-export function createPaper(config = defaults, checkpoint, {approveEntry = () => true, allowShort = false, futuresMargin = false, maintenanceRate = .005, protectiveStops = false} = {}) {
+export function createPaper(config = defaults, checkpoint, {approveEntry = () => true, allowShort = false, futuresMargin = false, maintenanceRate = .005, protectiveStops = false, pumpExit = null} = {}) {
   if (typeof protectiveStops !== 'boolean' && protectiveStops !== 'breakEven') throw new TypeError('Invalid protective stop policy');
   if (typeof approveEntry !== 'function') throw new TypeError('Invalid entry approval policy');
   config = { dailyLoss: defaults.dailyLoss, weeklyLoss: defaults.weeklyLoss, ...config };
@@ -100,7 +101,7 @@ export function createPaper(config = defaults, checkpoint, {approveEntry = () =>
     return equity;
   }
 
-  function step([time, open, high, low, close], signal, fundingEvent) {
+  function step([time, open, high, low, close], signal, fundingEvent, {manualExit=false}={}) {
     if (time <= lastTime) throw new RangeError('Свеча уже обработана');
     if (fundingEvent !== undefined && (fundingEvent.time !== time || !Number.isFinite(fundingEvent.rate) || !Number.isFinite(fundingEvent.markPrice) || fundingEvent.markPrice <= 0)) throw new RangeError('Invalid opening funding event');
     // Carry prior closing equity into each new period so opening gaps count toward its loss.
@@ -122,7 +123,7 @@ export function createPaper(config = defaults, checkpoint, {approveEntry = () =>
       entryDecision = order ? 'approvalRejected' : 'invalidOrder';
       // Evaluate the proposed order using opening equity, not the future candle close.
       if (order && approveEntry(Object.freeze({...order, time, equity:cash})) === true) {
-        position = { ...order, entryTime: time, ...(protectiveStops ? {initialStop:order.stop} : {}) };
+        position = { ...order, entryTime: time, ...(protectiveStops || pumpExit ? {initialStop:order.stop} : {}) };
         cash = Math.max(0, cash - order.cost);
         fees += order.qty * order.entry * fee;
         entryDecision = 'entered';
@@ -131,6 +132,8 @@ export function createPaper(config = defaults, checkpoint, {approveEntry = () =>
     if (position) {
       const m = futuresMargin ? margin(position, open) : null;
       if (m?.liquidatable) exit(time, open, 'Ликвидация с гэпом');
+      else if (manualExit) exit(time,open,'Ручной выход');
+      else if (pumpExit && position.timeoutPending) exit(time,open,'Таймер активации');
       else if (position.side === 'short') {
         if (open >= position.stop) exit(time, open, 'Стоп с гэпом');
         else if (open <= position.target) exit(time, position.target, 'Цель');
@@ -140,8 +143,14 @@ export function createPaper(config = defaults, checkpoint, {approveEntry = () =>
       } else if (open <= position.stop) exit(time, open, 'Стоп с гэпом');
       else if (open >= position.target) exit(time, position.target, 'Цель');
       else if (m && m.liquidationPrice > 0 && low <= m.liquidationPrice && m.liquidationPrice >= position.stop) exit(time, m.liquidationPrice, 'Ликвидация');
-      else if (low <= position.stop) exit(time, position.stop, 'Стоп');
+      else if (low <= position.stop) exit(time, position.stop, pumpExit && position.stop>position.initialStop?'Трейлинг-стоп':'Стоп');
       else if (high >= position.target) exit(time, position.target, 'Цель');
+    }
+    if (position && pumpExit) {
+      const updated=trailAfterClose({...position,peak:position.peak??position.entry},high,pumpExit);
+      Object.assign(position,updated);
+      position.timeoutPending=time+pumpExit.duration-position.entryTime>=pumpExit.activationTimeout &&
+        position.peak<position.entry*(1+pumpExit.activation);
     }
     if (position && protectiveStops) {
       position.initialStop ??= position.stop;
