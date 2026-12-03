@@ -1,18 +1,18 @@
-import {runPersistentPumpCycle} from '../trading/pump-paper-cycle.mjs';
+import {createPumpSupervisor} from '../trading/pump-paper-supervisor.mjs';
 import {createPumpQuoteProvider} from '../trading/pump-quotes.mjs';
 import {setTimeout as sleep} from 'node:timers/promises';
 const path=process.env.PUMP_STATE_PATH;
 if(!path||process.env.PAPER_ONLY!=='1')throw new Error('Set PUMP_STATE_PATH and PAPER_ONLY=1');
 const initial={wallet:1000,positions:[],journal:[],lastTime:0,mode:'paper-only'};
 const getQuotes=createPumpQuoteProvider();
-let stopping=false,lastScan=-1;
+const supervisor=createPumpSupervisor({path,initial,getQuotes});
+let stopping=false;
 process.on('SIGINT',()=>{stopping=true;});
 process.on('SIGTERM',()=>{stopping=true;});
 while(!stopping){
- const bucket=Math.floor(Date.now()/300000),scanEnabled=bucket!==lastScan;
- if(scanEnabled)lastScan=bucket;
+ supervisor.discover();
  try{
-  const state=await runPersistentPumpCycle(path,initial,{getQuotes,scanEnabled});
+  const state=await supervisor.tick();
   console.log(JSON.stringify({time:new Date().toISOString(),mode:state.mode,wallet:state.wallet,
    positions:state.positions.length,events:state.journal.length,halted:state.halted,scanError:state.scanError??null}));
   if(state.halted){process.exitCode=2;break;}
