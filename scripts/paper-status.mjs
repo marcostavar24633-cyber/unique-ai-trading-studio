@@ -2,34 +2,42 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, open, rename, rm, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { createPaper } from '../trading/paper.mjs';
 import { advanceForward, nextForwardTime } from '../trading/forward.mjs';
 import { realizedExecutionCosts, tradeMetrics } from '../trading/trade-metrics.mjs';
 import { paperJournalCsv } from '../trading/paper-journal.mjs';
 
+const sha256 = contents => createHash('sha256').update(contents).digest('hex');
+
+async function readRegularFile(path) {
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    if (!(await file.stat()).isFile()) throw new Error('Состояние должно храниться в обычном файле');
+    return await file.readFile();
+  } finally {
+    await file.close();
+  }
+}
+
 async function main(args) {
   const archive = args[0] === '--archive';
+  const verifyArchive = args[0] === '--verify-archive';
   const includeJournal = args[0] === '--journal' || archive;
   const journalCsv = args[0] === '--journal-csv';
   const require72Hours = args[0] === '--require-72h';
-  const [path, ...extra] = includeJournal || journalCsv || require72Hours ? args.slice(1) : args;
+  const [path, ...extra] = includeJournal || journalCsv || require72Hours || verifyArchive ? args.slice(1) : args;
   if (!path || path.startsWith('-') || (archive ? extra.length < 1 || extra.length > 2 : extra.length > 0)) {
     if (archive) throw new Error('Укажите путь: node scripts/paper-status.mjs --archive state.json archive-directory [runner-commit]');
+    if (verifyArchive) throw new Error('Укажите путь: node scripts/paper-status.mjs --verify-archive archive-directory');
     throw new Error('Укажите путь: node scripts/paper-status.mjs [--journal|--journal-csv|--require-72h] /path/to/state.json');
   }
   const [archiveRoot, runnerCommit = null] = extra;
   if (archive && runnerCommit !== null && !/^[a-f0-9]{40}$/.test(runnerCommit)) {
     throw new Error('Укажите полный SHA коммита запущенного runner');
   }
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  let state, checkpointBytes;
-  try {
-    if (!(await file.stat()).isFile()) throw new Error('Состояние должно храниться в обычном файле');
-    checkpointBytes = await file.readFile();
-    state = JSON.parse(checkpointBytes.toString('utf8'));
-  } finally {
-    await file.close();
-  }
+  const checkpointBytes = await readRegularFile(verifyArchive ? join(path, 'checkpoint.json') : path);
+  const state = JSON.parse(checkpointBytes.toString('utf8'));
   if (state?.symbol !== 'ETHUSDT' || state.interval !== '5') throw new Error('Файл состояния должен содержать сессию ETHUSDT 5m');
   if (state.config?.balance !== 50) throw new Error('Начальный баланс сессии должен быть 50 USDT');
   advanceForward(state, [], state.startedAt);
@@ -105,7 +113,6 @@ async function main(args) {
     const staging = await mkdtemp(join(root, '.paper-72h-'));
     const destination = join(root, basename(staging).slice(1));
     const reportBytes = JSON.stringify(report, null, 2) + '\n';
-    const sha256 = contents => createHash('sha256').update(contents).digest('hex');
     const manifest = {
       version: 1,
       runnerCommit,
@@ -122,6 +129,24 @@ async function main(args) {
       throw error;
     }
     console.log(destination);
+    return;
+  }
+  if (verifyArchive) {
+    const manifest = JSON.parse(await readRegularFile(join(path, 'manifest.json')));
+    const reportBytes = await readRegularFile(join(path, 'report.json'));
+    if (manifest?.version !== 1 || manifest.sha256?.['checkpoint.json'] !== sha256(checkpointBytes) ||
+        manifest.sha256?.['report.json'] !== sha256(reportBytes)) {
+      throw new Error('Контрольные суммы или версия архива не совпадают');
+    }
+    const archived = JSON.parse(reportBytes);
+    if (!reached72Hours || !isDeepStrictEqual(manifest.observation, report.continuousObservation) ||
+        !isDeepStrictEqual(archived?.continuousObservation, report.continuousObservation) ||
+        !isDeepStrictEqual(archived?.journal, journal) ||
+        archived?.mode !== report.mode || archived.symbol !== report.symbol ||
+        archived.interval !== report.interval || archived.strategy !== report.strategy) {
+      throw new Error('Отчёт архива расходится с контрольной точкой');
+    }
+    console.log(JSON.stringify({verified:true, observation:manifest.observation, runnerCommit:manifest.runnerCommit}, null, 2));
     return;
   }
   console.log(JSON.stringify(report, null, 2));

@@ -52,6 +52,16 @@ test('72-hour acceptance distinguishes missing, short and complete observations'
   for (const [file, contents] of [['checkpoint.json', archivedCheckpoint], ['report.json', archivedReport]]) {
     assert.equal(manifest.sha256[file], createHash('sha256').update(contents).digest('hex'));
   }
+  const verify = () => exec(process.execPath, ['scripts/paper-status.mjs', '--verify-archive', archivePath]);
+  assert.deepEqual(JSON.parse((await verify()).stdout), {
+    verified: true, observation: manifest.observation, runnerCommit,
+  });
+  const changedReport = JSON.stringify({ ...JSON.parse(archivedReport), journal: [{ pnl: 1 }] });
+  await writeFile(join(archivePath, 'report.json'), changedReport);
+  await assert.rejects(verify(), error => error.code === 1 && /Контрольные суммы/.test(error.stderr));
+  manifest.sha256['report.json'] = createHash('sha256').update(changedReport).digest('hex');
+  await writeFile(join(archivePath, 'manifest.json'), JSON.stringify(manifest));
+  await assert.rejects(verify(), error => error.code === 1 && /расходится/.test(error.stderr));
   await writeFile(path, '{}');
   await assert.rejects(run(), { code: 1 });
 });
