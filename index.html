@@ -19,6 +19,7 @@
 <button id="paperManualShort" disabled>Запланировать шорт</button>
 <button id="paperManualCancel" disabled>Отменить вход</button>
 <p class="muted">Виртуальное исполнение по свечам Bybit Spot. Шорт моделируется. Цена входа берётся с открытия следующей новой свечи.</p></div>
+<button id="openDemoPositions" hidden>Позиции Bybit Demo</button>
 <button id="openReplay">Исторический повтор</button>
 <p id="paperStatus" class="muted" role="status">10 000 USDT · виртуальный счёт с восстановлением в этой вкладке</p>
 <div class="toolbar"><button id="paperJournalCsv" disabled>Скачать журнал CSV</button><button id="paperReportJson" disabled>Скачать отчёт JSON</button></div>
@@ -37,7 +38,28 @@
 <p id="derivativeResult" class="muted" role="status">Данные фьючерсов не загружены. Отдельно от Spot.</p>
 <button id="liquidationToggle">Включить поток ликвидаций Linear</button>
 <p id="liquidationResult" class="muted" role="status">Поток ликвидаций выключен.</p>
-<h2>AI Intelligence</h2><p class="muted">Модуль ИИ пока не подключён. Сигналы не генерируются.</p></section></aside><section class="panel" id="scanner"><h2>Market Scanner PRO</h2><h3>Корреляция и относительная сила · Spot</h3><button id="matrixRefresh">Рассчитать матрицу</button><p id="matrixStatus" role="status">Используется выбранный таймфрейм, 20 закрытых периодов.</p><div id="matrixOutput" class="scan-scroll"></div><div class="toolbar"><button id="scan">Сканировать рынок</button><label>Сортировка <select id="sort"><option value="vol">Волатильность</option><option value="trend">Сила тренда</option></select></label><span id="scanStatus" role="status">Готов к запуску</span></div><p class="muted">Bybit Spot · ATR в % цены · диапазон 20 закрытых свечей.</p><div class="scan-scroll"><table><thead><tr><th>Пара</th><th>Тренд</th><th>ATR %</th><th>Поддержка</th><th>Сопротивление</th></tr></thead><tbody id="scanRows"></tbody></table></div></section><section class="panel" style="grid-column:1/-1"><h2>История Bybit Linear</h2><p>90 дней · BTC, ETH, SOL · торговые свечи и Mark Price за 5 минут, ставки финансирования.</p><button id="historyDownload">Загрузить историю Bybit</button> <button id="historyCancel" disabled>Отмена</button><progress id="historyProgress" max="155520" value="0" style="width:100%"></progress><p id="historyStatus" role="status" aria-live="polite">Ожидание загрузки</p></section></main><dialog id="replayDialog" style="width:min(920px,94vw);max-height:92dvh;background:#171620;color:#eee;border:1px solid #474052;border-radius:12px">
+<h2>AI Intelligence</h2><p class="muted">Модуль ИИ пока не подключён. Сигналы не генерируются.</p></section></aside><section class="panel" id="scanner"><h2>Market Scanner PRO</h2><h3>Корреляция и относительная сила · Spot</h3><button id="matrixRefresh">Рассчитать матрицу</button><p id="matrixStatus" role="status">Используется выбранный таймфрейм, 20 закрытых периодов.</p><div id="matrixOutput" class="scan-scroll"></div><div class="toolbar"><button id="scan">Сканировать рынок</button><label>Сортировка <select id="sort"><option value="vol">Волатильность</option><option value="trend">Сила тренда</option></select></label><span id="scanStatus" role="status">Готов к запуску</span></div><p class="muted">Bybit Spot · ATR в % цены · диапазон 20 закрытых свечей.</p><div class="scan-scroll"><table><thead><tr><th>Пара</th><th>Тренд</th><th>ATR %</th><th>Поддержка</th><th>Сопротивление</th></tr></thead><tbody id="scanRows"></tbody></table></div></section><section class="panel" style="grid-column:1/-1"><h2>История Bybit Linear</h2><p>90 дней · BTC, ETH, SOL · торговые свечи и Mark Price за 5 минут, ставки финансирования.</p><button id="historyDownload">Загрузить историю Bybit</button> <button id="historyCancel" disabled>Отмена</button><progress id="historyProgress" max="155520" value="0" style="width:100%"></progress><p id="historyStatus" role="status" aria-live="polite">Ожидание загрузки</p></section></main><dialog id="demoPositionsDialog" style="width:min(650px,94vw);background:#171620;color:#eee;border:1px solid #474052;border-radius:12px">
+<div class="toolbar"><h2>Позиции Bybit Demo</h2><form method="dialog"><button>Закрыть</button></form></div>
+<p class="muted">Открытые позиции USDT Linear из аккаунта Bybit Demo.</p>
+<button id="demoPositionsRefresh">Обновить позиции</button>
+<label>Позиция <select id="demoPositionSelect" disabled><option value="">Выберите позицию</option></select></label>
+<p id="demoPositionDetails"></p>
+<p id="demoPositionsStatus" role="status"></p>
+<section id="demoExitPanel" hidden>
+<h3>Сценарий выхода Demo</h3>
+<p>При срабатывании условий сервер отправляет рыночную заявку на сокращение выбранной виртуальной позиции.</p>
+<div class="toolbar">
+<label>Стоп, USDT <input id="demoExitStop" type="number" min="0" step="any"></label>
+<label>Цель, USDT <input id="demoExitTarget" type="number" min="0" step="any"></label>
+<label>Лимит, мин <input id="demoExitMinutes" type="number" min="0" max="1440" step="1" value="0"></label>
+</div>
+<label><input id="demoExitConfirm" type="checkbox"> Разрешаю выход из этой позиции в Bybit Demo</label>
+<button id="demoExitArm" disabled>Запустить сопровождение</button>
+<button id="demoExitCancel" disabled>Отменить сценарий</button>
+<p id="demoExitStatus" role="status"></p>
+<p id="demoExitError" role="status"></p>
+</section>
+</dialog><dialog id="replayDialog" style="width:min(920px,94vw);max-height:92dvh;background:#171620;color:#eee;border:1px solid #474052;border-radius:12px">
 <div class="toolbar"><h2>Исторический повтор</h2><form method="dialog"><button>Закрыть повтор</button></form></div>
 <p id="replaySource" class="muted"></p>
 <div id="replaySetup">
@@ -382,6 +404,118 @@ $('backtest').onclick = () => {
     out.textContent = error.message;
   }
 };
+
+if(location.hostname==='127.0.0.1'){
+  $('openDemoPositions').hidden=false;
+  let demoPositions=[];
+  let demoExitState;
+  let demoExitUpdating=false;
+  let demoExitRevision=0;
+  function showDemoExit(data){
+    demoExitState=data.state;
+    $('demoExitPanel').hidden=!data.enabled;
+    const active=['watching','submitted'].includes(demoExitState?.status);
+    $('demoExitArm').disabled=!data.enabled||active||!$('demoPositionSelect').value||
+      !$('demoExitConfirm').checked||demoExitUpdating;
+    $('demoExitCancel').disabled=demoExitState?.status!=='watching'||demoExitUpdating;
+    const state=demoExitState;
+    const labels={
+      watching:'Сопровождение включено',submitted:'Сверяем заявку с Bybit Demo',
+      settled:'Обработка заявки завершена',cancelled:'Сценарий отменён',
+      'position-changed':'Позиция закрыта или изменилась. Сценарий остановлен'
+    };
+    $('demoExitStatus').textContent=[
+      state?`${state.position.symbol} · ${labels[state.status]}`:'Сценарий не запущен.',
+      state?.status==='watching'?`стоп ${state.stop} · цель ${state.target} · объём ${state.position.size}`:'',
+      state?.reason||'',
+      state?.status==='submitted'?`ID заявки ${state.orderLinkId}`:'',
+      data.lookup?.status==='not-found'?'Заявка пока не найдена в оперативных данных и истории Bybit. Повторный выход заблокирован.':
+        data.lookup?`${data.lookup.status} · исполнено ${data.lookup.filled}`:'',
+      state?.order?.source==='history'?'Исполнение подтверждено по истории Bybit.':'',
+      state?.order?`${state.order.status} · исполнено ${state.order.filled} · осталось ${state.remaining}`:'',
+      data.warning
+    ].filter(Boolean).join(' · ');
+  }
+  let demoExitView={enabled:false,state:null,warning:''};
+  async function loadDemoExit(){
+    if(demoExitUpdating)return;
+    const revision=++demoExitRevision;
+    try{
+      const response=await fetch('/api/demo/exit',{credentials:'omit',cache:'no-store'});
+      if(!response.ok)return;
+      const data=await response.json();
+      if(demoExitUpdating||revision!==demoExitRevision)return;
+      demoExitView=data;
+      showDemoExit(data);
+    }catch{}
+  }
+  async function changeDemoExit(action){
+    if(demoExitUpdating)return;
+    demoExitUpdating=true;
+    demoExitRevision++;
+    showDemoExit(demoExitView);
+    $('demoExitError').textContent='';
+    const positionId=$('demoPositionSelect').value;
+    const expected=demoPositions.find(item=>item.id===positionId);
+    try{
+      const response=await fetch('/api/demo/exit',{method:'POST',credentials:'omit',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action,positionId,expected,stop:Number($('demoExitStop').value),
+          target:Number($('demoExitTarget').value),minutes:Number($('demoExitMinutes').value)})});
+      const data=await response.json();
+      if(!response.ok)throw Error(data.error);
+      demoExitView=data;
+      $('demoExitConfirm').checked=false;
+    }catch(error){$('demoExitError').textContent=error.message;}
+    finally{demoExitUpdating=false;showDemoExit(demoExitView);}
+  }
+  $('demoExitConfirm').onchange=()=>showDemoExit(demoExitView);
+  $('demoExitArm').onclick=()=>changeDemoExit('arm');
+  $('demoExitCancel').onclick=()=>changeDemoExit('cancel');
+  setInterval(()=>{if($('demoPositionsDialog').open)loadDemoExit();},3000);
+  $('demoPositionSelect').onchange=()=>{
+    const position=demoPositions.find(item=>item.id===$('demoPositionSelect').value);
+    $('demoPositionDetails').textContent=position
+      ?`${position.symbol} · ${position.side==='long'?'Лонг':'Шорт'} · объём ${position.size} · вход ${position.entryPrice}`
+      :'';
+    $('demoExitConfirm').checked=false;
+    showDemoExit(demoExitView);
+  };
+  async function refreshDemoPositions(){
+    const refresh=$('demoPositionsRefresh'),select=$('demoPositionSelect'),status=$('demoPositionsStatus');
+    const previous=select.value;
+    refresh.disabled=true;
+    select.disabled=true;
+    demoPositions=[];
+    select.replaceChildren(new Option('Выберите позицию',''));
+    $('demoPositionDetails').textContent='';
+    $('demoExitConfirm').checked=false;
+    showDemoExit(demoExitView);
+    status.textContent='Запрашиваем позиции.';
+    try{
+      const response=await fetch('/api/demo/positions',{credentials:'omit',cache:'no-store'});
+      const data=await response.json();
+      if(!response.ok)throw Error(data.error);
+      if(!Array.isArray(data.positions))throw Error('Некорректный ответ локального сервера.');
+      demoPositions=data.positions;
+      for(const position of demoPositions){
+        select.add(new Option(position.symbol+' · '+(position.side==='long'?'Лонг':'Шорт'),position.id));
+      }
+      if(demoPositions.some(item=>item.id===previous))select.value=previous;
+      select.disabled=!demoPositions.length;
+      select.onchange();
+      status.textContent=demoPositions.length?'Позиции обновлены.':'Открытых позиций нет.';
+    }catch(error){
+      status.textContent=error instanceof SyntaxError
+        ?'Для чтения позиций запустите локальный сервер Demo.':error.message;
+    }finally{refresh.disabled=false;}
+  }
+  $('openDemoPositions').onclick=()=>{
+    $('demoPositionsDialog').showModal();
+    refreshDemoPositions();
+    loadDemoExit();
+  };
+  $('demoPositionsRefresh').onclick=refreshDemoPositions;
+}
 
 let replay;
 let replayHistory;

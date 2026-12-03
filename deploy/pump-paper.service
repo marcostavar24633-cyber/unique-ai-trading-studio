@@ -1,0 +1,30 @@
+[Unit]
+Description=Pump Correction paper-only research runner
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=pump-paper
+StateDirectoryMode=0700
+WorkingDirectory=/opt/unique-ai-trading-studio
+Environment=PAPER_ONLY=1
+Environment=PUMP_STATE_PATH=/var/lib/pump-paper/state.json
+ExecStart=/usr/bin/node /opt/unique-ai-trading-studio/scripts/run-pump-paper.mjs
+Restart=on-failure
+RestartPreventExitStatus=1 2
+RestartSec=30
+TimeoutStopSec=30
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -82,3 +82,22 @@ test('snapshot rejects stale, missing, duplicate and insufficient closed candles
   assert.throws(() => validateSnapshot(rows.filter((_, i) => i !== 20), 60000, cutoff, 49), /Пропуски/);
   assert.throws(() => validateSnapshot([...rows.slice(0, 49), rows[48]], 60000, cutoff), RangeError);
 });
+
+test('a Worker blocked by browser CORS or an unavailable route falls back to Bybit Spot', async () => {
+  for (const status of [null, 403, 404]) {
+    const calls = [];
+    const candles = createMarketClient(async url => {
+      calls.push(url.pathname);
+      if (url.pathname === '/api/klines') {
+        if (status === null) throw new TypeError('Failed to fetch');
+        return Response.json({ error: 'Worker unavailable' }, {status});
+      }
+      return Response.json({retCode:0,result:{list:[['1','10','12','9','11','1']]}});
+    });
+    const first = await candles({symbol:'BTCUSDT',interval:'15'});
+    await candles({symbol:'BTCUSDT',interval:'15'});
+    assert.match(first.source, /напрямую/);
+    assert.equal(first.list.length, 1);
+    assert.deepEqual(calls, ['/api/klines','/v5/market/kline','/v5/market/kline']);
+  }
+});

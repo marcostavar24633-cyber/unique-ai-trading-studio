@@ -17,8 +17,14 @@ export function createMarketClient(request = fetch, { now = Date.now, recoveryMs
     let source = 'Bybit Spot напрямую';
     let result;
     if (!useDirect || now() >= retryWorkerAt) {
-      result = await get(workerUrl, params, timeout);
-      if (result.response.status === 502 && result.data?.upstreamStatus === 403) {
+      try {
+        result = await get(workerUrl, params, timeout);
+      } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+      }
+      const status = result?.response.status;
+      if (!result || status === 403 || status === 404 ||
+          (status === 502 && result.data?.upstreamStatus === 403)) {
         useDirect = true;
         retryWorkerAt = now() + recoveryMs;
       } else {
