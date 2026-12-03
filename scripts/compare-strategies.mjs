@@ -68,7 +68,11 @@ const end = Number(process.argv[2] ?? 1796083199999);
 if (!Number.isSafeInteger(end) || end <= 0 || end >= Date.now() || (end + 1) % duration !== 0) {
  throw new RangeError('Historical end must be the last millisecond of a closed 5m candle');
 }
-const config = {...defaults,balance:50};
+const stressCosts = process.env.HISTORY_STRESS_COSTS === '1';
+const config = {
+ ...defaults,balance:50,
+ ...(stressCosts ? {fee:2*defaults.fee,slippage:3*defaults.slippage} : {}),
+};
 const output=[];
 const filteredMarkets=[];
 let rejectedEntries=0;
