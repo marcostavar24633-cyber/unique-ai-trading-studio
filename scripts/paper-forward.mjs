@@ -110,7 +110,15 @@ async function requestCandles(first, last, signal) {
     category: 'spot', symbol, interval: '5', limit: String(requestLimit),
     start: String(first), end: String(last),
   });
-  const response = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]), redirect: 'error' });
+  const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(12_000)]);
+  const options = { signal: requestSignal, redirect: 'error' };
+  let response = await fetch(url, options);
+  if ([500, 502, 503, 504].includes(response.status) && !response.headers.has('retry-after')) {
+    log(`Bybit Spot: HTTP ${response.status}, повтор запроса свечей`, true);
+    await response.body?.cancel();
+    await delay(500, undefined, { signal: requestSignal });
+    response = await fetch(url, options);
+  }
   if (!response.ok) throw new Error(`Bybit Spot: HTTP ${response.status}`);
   const data = await response.json();
   if (data?.retCode !== 0 || data.result?.symbol !== symbol || data.result?.category !== 'spot' ||

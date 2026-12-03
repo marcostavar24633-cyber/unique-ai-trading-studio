@@ -214,19 +214,31 @@ test('runner restarts after REST failure and persists a protective exit exactly 
       .reverse().map(row => row.map(String));
     await writeFile(preload, `
       Date.now = () => ${403 * duration + 1000};
+      let attempts = 0;
       globalThis.fetch = async url => {
-        if (${JSON.stringify(mode)} === 'failure') return new Response(null, {status:503});
+        attempts++;
+        if (${JSON.stringify(mode)} === 'failure') {
+          console.error('mock attempt ' + attempts);
+          return new Response(null, {status:503});
+        }
+        if (${JSON.stringify(mode)} === 'retry-later') return new Response(null, {status:503,headers:{'retry-after':'90'}});
         if (${JSON.stringify(mode)} === 'no-request') throw new Error('Unexpected candle request');
         if (url.searchParams.get('start') !== '${102 * duration}' || url.searchParams.get('end') !== '${402 * duration}') {
           throw new Error('Unexpected recovery range');
         }
+        if (${JSON.stringify(mode)} === 'recovery' && attempts === 1) return new Response(null, {status:503});
+        if (${JSON.stringify(mode)} === 'recovery' && attempts !== 2) throw new Error('Unexpected recovery attempt');
         return Response.json({retCode:0,time:Date.now(),result:{symbol:'ETHUSDT',category:'spot',list:${JSON.stringify(list)}}});
       };
     `);
     return exec(process.execPath, ['--import', preload, 'scripts/paper-forward.mjs', '--once', path]);
   };
 
-  await assert.rejects(run('failure'), error => error.code === 1 && /HTTP 503/.test(error.stderr));
+  await assert.rejects(run('failure'), error => error.code === 1 && /HTTP 503/.test(error.stderr) &&
+    /mock attempt 2/.test(error.stderr) && !/mock attempt 3/.test(error.stderr));
+  assert.equal(await readFile(path, 'utf8'), saved);
+  await assert.rejects(run('retry-later'), error => error.code === 1 && /HTTP 503/.test(error.stderr) &&
+    !/повтор запроса/.test(error.stderr));
   assert.equal(await readFile(path, 'utf8'), saved);
   await assert.rejects(run('incomplete'), error => error.code === 1 && /непрерывная история/.test(error.stderr));
   assert.equal(await readFile(path, 'utf8'), saved);
