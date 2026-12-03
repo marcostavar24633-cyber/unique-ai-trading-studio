@@ -1,0 +1,14 @@
+[Unit]
+Description=Archive completed Treding Paper Trading observation
+Wants=treding-paper.service
+After=treding-paper.service
+
+[Service]
+Type=exec
+WorkingDirectory=%h/unique-ai-trading-studio
+StateDirectory=treding-paper
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/bin/env node scripts/paper-status.mjs --watch-archive %S/treding-paper/eth50.json %S/treding-paper/archives $TREDING_RUNNER_COMMIT
+Restart=on-failure
+RestartSec=30s
