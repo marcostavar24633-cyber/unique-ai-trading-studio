@@ -1,10 +1,11 @@
+import {settlePumpFunding} from './pump-funding.mjs';
 import {runPumpCycle} from './pump-pipeline.mjs';
 import {withPaperCheckpoint} from './pump-paper-store.mjs';
 import {executePumpPaper} from './pump-paper-execution.mjs';
 import {planPumpEntries} from './pump-portfolio-gate.mjs';
 
 // Discovery never holds the account lock. Re-evaluate risk against current marks.
-export function createPumpSupervisor({path,initial,getQuotes,clock=Date.now,scanner}){
+export function createPumpSupervisor({path,initial,getQuotes,clock=Date.now,scanner,getFunding}){
  let pending=null,ready=null,lastBucket=-1;
  function discover(){
   const bucket=Math.floor(clock()/300000);
@@ -20,7 +21,19 @@ export function createPumpSupervisor({path,initial,getQuotes,clock=Date.now,scan
    // Existing positions are always managed even if candidate quotes fail.
    const existing=state.positions.map(p=>p.symbol);
    const marks=existing.length?await getQuotes(existing):{};
-   const managed={...executePumpPaper(state,{accepted:[]},marks,{now:clock()}),scanError:state.scanError??null};
+   let funded=state;
+   if(getFunding&&existing.length){
+    const end=clock();
+    const events=await Promise.all(state.positions.map(async p=>{
+     const entry=[...state.journal].reverse().find(e=>e.type==='entry'&&e.symbol===p.symbol);
+     if(!entry)throw new Error('Missing funding entry provenance');
+     const start=p.fundingCheckedThrough??entry.time;
+     return start<end?getFunding(p.symbol,start,end):[];
+    }));
+    funded=settlePumpFunding(state,events.flat(),{now:end});
+    funded.positions=funded.positions.map(p=>({...p,fundingCheckedThrough:end}));
+   }
+   const managed={...executePumpPaper(funded,{accepted:[]},marks,{now:clock()}),scanError:state.scanError??null};
    if(!batch||managed.halted)return managed;
    if(batch.error)return {...managed,scanError:batch.error};
    try{
