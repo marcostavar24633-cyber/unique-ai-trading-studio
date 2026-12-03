@@ -326,6 +326,7 @@ test('a REST retry preserves continuous live observation only when it succeeds',
     import {syncBuiltinESMExports} from 'node:module';
     import assert from 'node:assert/strict';
     const duration=300000, start=400*duration, next=403*duration;
+    const end=start+(Number(process.env.PAPER_MOCK_WATCHED_BARS)+1)*duration;
     let now=start,socket,sequence=0,attempt=0;
     Date.now=()=>now;
     globalThis.WebSocket=class {
@@ -342,8 +343,8 @@ test('a REST retry preserves continuous live observation only when it succeeds',
     }
     timers.setTimeout=async(ms)=>{
      const deadline=now+ms;
-     while(now<deadline){now=Math.min(now+1000,deadline);publish();}
-     if(ms===60000&&now>=next+120000)process.emit('SIGTERM');
+     while(now<deadline){now=Math.min(now+4000,deadline);publish();}
+     if(ms===60000&&now>=end+120000)process.emit('SIGTERM');
     };
     syncBuiltinESMExports();
     globalThis.fetch=async url=>{
@@ -354,10 +355,13 @@ test('a REST retry preserves continuous live observation only when it succeeds',
      return Response.json({retCode:0,time:now,result:{symbol:'ETHUSDT',category:'spot',list}});
     };
   `);
-  const run = async failures => {
-    const path = join(dir, 'paper-' + failures + '.json');
+  const run = async (failures, watchedBars = 2) => {
+    const path = join(dir, `paper-${failures}-${watchedBars}.json`);
     await exec(process.execPath, ['--import', preload, 'scripts/paper-forward.mjs', path], {
-      env: { ...process.env, PAPER_MOCK_FAILURES: String(failures) }, timeout: 5000,
+      env: {
+        ...process.env, PAPER_MOCK_FAILURES: String(failures), PAPER_MOCK_WATCHED_BARS: String(watchedBars),
+      },
+      timeout: 30_000,
     });
     return JSON.parse(await readFile(path, 'utf8'));
   };
@@ -371,4 +375,14 @@ test('a REST retry preserves continuous live observation only when it succeeds',
   assert.equal(exhausted.continuousObservation, undefined);
   assert.equal(exhausted.lastEntryObservation.source, 'unconfirmed');
   assert.equal(exhausted.lastEntryObservation.blocked, 1);
+  const complete = await run(1, 864);
+  const durationMs = complete.continuousObservation.lastOpen - complete.continuousObservation.firstOpen + 300_000;
+  assert.equal(durationMs, 72 * 3_600_000);
+  const { stdout } = await exec(process.execPath, [
+    'scripts/paper-status.mjs', '--watch-archive', join(dir, 'paper-1-864.json'), join(dir, 'archives'),
+  ], {timeout:3000});
+  const { stdout: verified } = await exec(process.execPath, [
+    'scripts/paper-status.mjs', '--verify-archive', stdout.trim(),
+  ]);
+  assert.equal(JSON.parse(verified).observation.durationMs, durationMs);
 });
