@@ -1,3 +1,4 @@
+import {recordPumpEquity} from './pump-equity.mjs';
 import {readFile,open,rename,unlink} from 'node:fs/promises';
 import {createHash,randomUUID} from 'node:crypto';
 const digest=s=>createHash('sha256').update(s).digest('hex');
@@ -18,7 +19,7 @@ export async function withPaperCheckpoint(path,initial,cycle){
     throw new Error('Corrupt paper checkpoint');
    state=validate(JSON.parse(envelope.payload));
   }catch(e){if(e.code!=='ENOENT')throw e;state=validate(structuredClone(initial));}
-  const next=validate(await cycle(structuredClone(state)));
+  const next=validate(recordPumpEquity(validate(await cycle(structuredClone(state)))));
   if(next.lastTime<=state.lastTime||(state.halted&&!next.halted))throw new Error('Checkpoint regression');
   const payload=JSON.stringify(next);
   temp=path+'.'+randomUUID()+'.tmp';
