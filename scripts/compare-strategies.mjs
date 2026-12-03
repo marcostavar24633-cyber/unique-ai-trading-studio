@@ -160,7 +160,19 @@ for (const symbol of ['BTCUSDT','ETHUSDT','SOLUSDT']) {
    if(!approved) rejectedEntries++;
    return approved;
   }});
-  filteredMarkets.push({symbol,results:filtered});
+  const compared=filtered.map(({strategy,windows},strategyIndex)=>({
+   strategy,windows:windows.map((window,windowIndex)=>{
+    const baseline=results[strategyIndex].windows[windowIndex];
+    return {
+     ...window,
+     from:new Date(rows[window.start][0]).toISOString(),
+     through:new Date(rows[window.end-1][0]+duration).toISOString(),
+     equityDeltaVsBaseline:window.equity-baseline.equity,
+     equityDeltaVsCash:window.equity-config.balance,
+    };
+   }),
+  }));
+  filteredMarkets.push({symbol,results:compared});
  }
  for (const scenario of costScenarios) {
   scenario.markets.push({results:compareFixedStrategies(rows,scenario.config)});
