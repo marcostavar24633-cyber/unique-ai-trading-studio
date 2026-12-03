@@ -4,7 +4,7 @@ import { constants } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { createPaper } from '../trading/paper.mjs';
-import { advanceForward, nextForwardTime } from '../trading/forward.mjs';
+import { advanceForward, entryDecisions, nextForwardTime } from '../trading/forward.mjs';
 import { realizedExecutionCosts, tradeMetrics } from '../trading/trade-metrics.mjs';
 import { paperJournalCsv } from '../trading/paper-journal.mjs';
 
@@ -78,6 +78,12 @@ async function main(args) {
     Number.isSafeInteger(entryObservation.blocked) && entryObservation.blocked >= 0 &&
     entryObservation.blocked <= (entryObservation.lastOpen - entryObservation.firstOpen) / barMs + 1 &&
     ['rest_only','catch_up','unconfirmed','observed'].includes(entryObservation.source);
+  const decisions = entryObservation?.decisions;
+  const validDecisions = validEntryObservation && decisions &&
+    entryDecisions.every(key => Number.isSafeInteger(decisions[key]) && decisions[key] >= 0) &&
+    decisions.marketDataBlocked === entryObservation.blocked &&
+    entryDecisions.reduce((sum,key) => sum + decisions[key], 0) ===
+      (entryObservation.lastOpen - entryObservation.firstOpen) / barMs + 1;
   const report = {
     mode: 'paper', symbol: state.symbol, strategy: state.strategy, interval: state.interval,
     startedAt: iso(state.startedAt), lastBarOpen: state.lastTime === null ? null : iso(state.lastTime),
@@ -89,6 +95,7 @@ async function main(args) {
     lastEntryObservation: validEntryObservation ? {
       from: iso(entryObservation.firstOpen), through: iso(entryObservation.lastOpen + barMs),
       blockedBars: entryObservation.blocked, source: entryObservation.source,
+      ...(validDecisions ? {decisions:Object.fromEntries(entryDecisions.map(key=>[key,decisions[key]]))} : {}),
     } : null,
     observedTradePerformance: observedTrades ? {
       closedTrades: observedTrades.length, ...tradeMetrics(observedTrades),

@@ -237,6 +237,7 @@ test('runner restarts after REST failure and persists a protective exit exactly 
     through: new Date(403 * duration).toISOString(),
     blockedBars: 1,
     source: 'rest_only',
+    decisions: {marketDataBlocked:1,accountBlocked:0,noSignal:0,invalidOrder:0,approvalRejected:0,entered:0},
   });
   recovered.continuousObservation = {
     runId: 'continued-run', gateSince: trade.entryTime, firstOpen: trade.entryTime, lastOpen: trade.exitTime,

@@ -5,7 +5,7 @@ import { lstat, mkdir, mkdtemp, open, realpath, rename, rm } from 'node:fs/promi
 import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { normalizeBybitCandles } from '../trading/candles.mjs';
-import { advanceForward, createForward, nextForwardTime } from '../trading/forward.mjs';
+import { advanceForward, createForward, entryDecisions, nextForwardTime } from '../trading/forward.mjs';
 import { createPaper } from '../trading/paper.mjs';
 import { lookback } from '../trading/strategies.mjs';
 import { connectBybitMarket } from '../trading/bybit-ws.mjs';
@@ -162,15 +162,15 @@ async function poll(statePath, signal, observation) {
     if (signal.aborted) return;
     state = await inhibitEntries(statePath, state);
     if(signal.aborted)return;
-    let blocked=0;
-    state = advanceForward(state, rows, last + duration, {entryAllowed(time){
-      const allowed=observation?.allows(time)===true;
-      if(!allowed)blocked++;
-      return allowed;
-    }});
+    const decisions = Object.fromEntries(entryDecisions.map(key => [key, 0]));
+    state = advanceForward(state, rows, last + duration, {
+      entryAllowed: time => observation?.allows(time) === true,
+      onEntryDecision: decision => { decisions[decision]++; },
+    });
+    const blocked = decisions.marketDataBlocked;
     const source = !observation ? 'rest_only' : next !== latest ? 'catch_up' : blocked ? 'unconfirmed' : 'observed';
     const previous = state.continuousObservation;
-    state.lastEntryObservation = {firstOpen:next,lastOpen:last,blocked,source};
+    state.lastEntryObservation = {firstOpen:next,lastOpen:last,blocked,source,decisions};
     if(source==='observed'){
       const gateSince=observation.observedSince();
       const extendsWindow=previous?.runId===observation.runId&&previous.gateSince===gateSince&&

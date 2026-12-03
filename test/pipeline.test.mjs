@@ -108,8 +108,15 @@ test('NO TRADE blocks a known entry but still processes the candle', () => {
   rows[50][4] += 1;
   rows[51] = [51, 153, 154, 152, 153, 10];
   const blocked = createPaper(settings), control = createPaper(settings);
-  advance(blocked, rows, 51, 'base', {allowEntry:false});
-  advance(control, rows, 51, 'base');
+  assert.equal(advance(blocked, rows, 51, 'base', {allowEntry:false}), 'marketDataBlocked');
+  assert.equal(advance(control, rows, 51, 'base'), 'entered');
+  const halted = createPaper(settings);
+  halted.setKillSwitch(true);
+  assert.equal(advance(halted, rows, 51, 'base'), 'accountBlocked');
+  assert.equal(advance(createPaper(settings), rows, 49, 'base'), 'noSignal');
+  const rejected = createPaper(settings, undefined, {approveEntry: () => false});
+  assert.equal(advance(rejected, rows, 51, 'base'), 'approvalRejected');
+  assert.equal(advance(createPaper({...settings,slippage:.05}), rows, 51, 'base'), 'invalidOrder');
   assert.equal(blocked.snapshot().position, null);
   assert.equal(blocked.snapshot().trades, 0);
   assert.equal(blocked.save().lastTime, 51);

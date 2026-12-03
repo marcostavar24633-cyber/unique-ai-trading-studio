@@ -6,10 +6,14 @@ import { lookback, setupTrade, strategies, warmup } from './strategies.mjs';
 export function advance(engine, rows, index, strategy, {allowEntry = true, signalHistory} = {}) {
   const end = signalHistory ? signalHistory.closeIndices.get(rows[index][0]) : index;
   const candles = signalHistory?.candles ?? rows;
-  const signal = allowEntry === true && end >= warmup && engine.canEnter(rows[index][0])
+  const canEnter = allowEntry === true && end !== undefined && engine.canEnter(rows[index][0]);
+  const signal = canEnter
     ? setupTrade(candles.slice(Math.max(0, end - lookback), end), strategy)
     : null;
-  engine.step(rows[index], signal);
+  const decision = engine.step(rows[index], signal);
+  if (allowEntry !== true) return 'marketDataBlocked';
+  if (end === undefined) return 'noSignal';
+  return signal ? decision : canEnter ? 'noSignal' : 'accountBlocked';
 }
 
 function run(rows, config, strategy, start, end, { includeJournal = false, approveEntry, signalHistory } = {}) {
