@@ -22,3 +22,13 @@ export function tradeMetrics(journal) {
     averageWin: winners ? profit / winners : null, averageLoss: losers ? -loss / losers : null,
     profitFactor: loss ? profit / loss : null, longestLossStreak };
 }
+export function executionComponents({qty, entry, exitPrice, side}, {fee, slippage}) {
+  const direction = side === 'short' ? -1 : 1;
+  const rawEntry = entry / (1 + direction * slippage);
+  const rawExit = exitPrice / (1 - direction * slippage);
+  return {
+    grossPnl: direction * qty * (rawExit - rawEntry),
+    fees: qty * (entry + exitPrice) * fee,
+    slippage: qty * (rawEntry + rawExit) * slippage,
+  };
+}
