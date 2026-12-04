@@ -45,6 +45,9 @@ test('older or conflicting checkpoints cannot overwrite current state',linux,asy
   advance(engine,time);
   const current=engine.save();
   await store.save(current);
+  const {ino}=await stat(f.path);
+  await store.save(structuredClone(current));
+  assert.equal((await stat(f.path)).ino,ino);
   await assert.rejects(store.save(initial),/regression/);
   const different=createPortfolioPaper(config);
   different.step({time,bars:{BTCUSDT:[time,100,101,99,100,10]}});
@@ -53,6 +56,7 @@ test('older or conflicting checkpoints cannot overwrite current state',linux,asy
   engine.setKillSwitch(true);
   await store.save(engine.save());
   assert.equal((await store.load()).killSwitch,true);
+  assert.notEqual((await stat(f.path)).ino,ino);
 });
 test('corrupt state is rejected without silent reset or overwrite',linux,async t=>{
   const f=await fixture(t),store=await f.open();

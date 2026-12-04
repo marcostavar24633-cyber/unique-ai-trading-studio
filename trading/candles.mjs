@@ -41,3 +41,25 @@ export function validateSnapshot(rows, duration, cutoff, minimum = 50) {
   }
   return rows;
 }
+
+export function fifteenMinuteSignals(rows,duration) {
+ const fifteenMinutes=900000;
+ const candles = [];
+ const closeIndices = new Map();
+ const groupSize=fifteenMinutes/duration;
+ for(let i=0;i<rows.length;i++){
+  const [time,open,high,low,close,volume]=rows[i];
+  if(time%duration!==0||(i>0&&time-rows[i-1][0]!==duration)){
+   throw new RangeError('15-minute signals require contiguous '+duration/60000+'-minute candles');
+  }
+  if(time%fifteenMinutes!==0||i+groupSize>rows.length)continue;
+  const group=rows.slice(i,i+groupSize);
+  candles.push([
+   time,open,Math.max(...group.map(row=>row[2])),Math.min(...group.map(row=>row[3])),
+   group.at(-1)[4],group.reduce((sum,row)=>sum+row[5],0)
+  ]);
+  closeIndices.set(time+fifteenMinutes,candles.length);
+ }
+ validateHistory(candles);
+ return {candles,closeIndices};
+}

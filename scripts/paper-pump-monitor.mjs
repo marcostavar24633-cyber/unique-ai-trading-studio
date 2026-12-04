@@ -45,7 +45,7 @@ async function scanSymbols(symbols,hours){
       const symbol=symbols[index++];
       try{
         const rows=await candles('kline',symbol,60,hours[0]-49*HOUR,hours.at(-1));
-        for(const e of detectImpulses(rows,hours[0]-DAY)){
+        for(const e of detectImpulses(rows,hours[0]-DAY,false,variant.minTurnover)){
           if(e.time>=hours[0])found.push({...e,symbol,mode:'H1',bars:[],marks:[],funding:[]});
         }
       }catch(error){
@@ -109,7 +109,7 @@ async function advance(previous, cutoff){
     event.marks.push(...marks);
     event.funding.push(...rates);
     if(!event.candidate){
-      const signal=confirmPullback(event,event.bars,variant.level);
+      const signal=confirmPullback(event,event.bars,variant.level,variant.retest);
       // A missed confirmation is never backfilled as a paper entry.
       if(!data.entriesPaused && signal?.signalTime===cutoff-STEP){
         const tiers=await request('risk-limit',{symbol:event.symbol});

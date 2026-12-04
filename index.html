@@ -35,6 +35,9 @@
 #replayChart{height:clamp(170px,35vh,350px)!important}
 #paperManualControls{flex-basis:100%}
 #paperStatus,#btResult{overflow-wrap:anywhere}
+.replay-exit-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px}
+.replay-exit-columns ul{margin:0;padding-left:1.2em}
+.replay-exit-columns li+li{margin-top:8px}
 #replayRun .scan-scroll table{width:100%;border-collapse:collapse}
 #replayRun th,#replayRun td{text-align:left;padding:6px}
 #replayStatus:empty{display:none}
@@ -56,6 +59,7 @@
   <div class="app-title"><h1>Unique AI Trading</h1><span id="status" role="status">Загрузка рынка…</span></div>
   <nav class="workspace-nav" aria-label="Разделы терминала">
     <button id="openMarket" type="button" aria-controls="marketView" aria-current="true">Рынок</button>
+    <a href="./grid.html">Фьючерсная сетка</a>
     <button id="openPaper" type="button" aria-controls="paperView" aria-label="Бумажная торговля">Симулятор</button>
     <button id="openReplay" type="button" aria-controls="replayDialog">Реплей</button>
     <button id="openResearch" type="button" aria-controls="researchView">Анализ</button>
@@ -63,7 +67,9 @@
   </nav>
 </header>
 <main id="workspace">
-  <div id="marketControls" class="toolbar" aria-label="Рынок и таймфрейм"><label>Актив <select id="symbol"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option></select></label><label>Таймфрейм <select id="interval"><option>1m</option><option>5m</option><option selected>15m</option><option>1h</option><option>4h</option><option>1d</option></select></label><button id="refresh">Обновить</button></div>
+  <div id="marketControls" class="toolbar" aria-label="Рынок и таймфрейм"><label>Рынок <select id="marketCategory"><option value="spot">Spot</option><option value="linear">Фьючерсы (USDT)</option></select></label><label>Поиск пары <input id="spotSearch" type="search" autocomplete="off" placeholder="Например, TON или USDC"></label><label>Сортировка <select id="marketSort"><option value="name">По названию</option><option value="turnover">Оборот 24 ч ↓</option><option value="gainers">Рост 24 ч ↓</option><option value="losers">Падение 24 ч ↓</option></select></label><label>Актив <select id="symbol"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option></select></label><label>Таймфрейм <select id="interval"><option>1m</option><option>5m</option><option selected>15m</option><option>1h</option><option>4h</option><option>1d</option></select></label><button id="refresh">Обновить</button></div>
+<p id="spotCatalogStatus" class="muted" role="status"></p>
+<p id="marketTickerStatus" class="muted"></p>
   <section id="marketView" class="workspace-view" aria-label="Рынок">
     <div class="panel market-chart"><div id="price">—</div><p class="muted" aria-label="Легенда EMA"><span style="color:#43d6a2">EMA 20</span> · <span style="color:#65c9f3">EMA 50</span> · <span style="color:#b69cf4">EMA 100</span> · <span style="color:#f3d567">EMA 200</span></p><canvas id="chart" role="img" aria-label="График японских свечей"></canvas><p class="muted" id="source">Загрузка котировок Bybit Spot…</p></div>
     <div class="workspace-grid">
@@ -74,11 +80,12 @@
       <details class="panel disclosure"><summary>Структура рынка и объём</summary><p id="smc" class="muted">—</p>
 <details><summary>Равные экстремумы и заполнение FVG</summary><p class="muted">Уровень требует точного совпадения цен. Экстремум подтверждается двумя закрытыми свечами справа.</p><ul id="structureEvents"></ul></details><h2>Объём</h2><p id="volumeAnalysis" class="muted">—</p><h2>Дивергенции RSI</h2><canvas id="osc" role="img" aria-label="RSI и подтверждённые дивергенции"></canvas><p id="divStatus" class="muted"></p></details>
       <details class="panel disclosure"><summary>Стакан, деривативы и другие таймфреймы</summary><h2>Мультитаймфреймовый анализ</h2><button id="mtf">Проверить 1m / 5m / 15m / 1h / 4h</button><p id="mtfResult" class="muted" role="status">Ожидание проверки</p><h2>Стакан и сделки</h2>
-<button id="flowRefresh">Запросить снимок Bybit Spot</button>
+<button id="flowRefresh">Запросить снимок стакана и сделок</button>
 <button id="liveFlowToggle">Включить живой поток Bybit</button>
 <p id="liveFlowStatus" class="muted" role="status">Живой поток выключен.</p>
 <p id="liveFlowBook" class="muted"></p>
 <p id="liveFlowTrades" class="muted"></p>
+<p id="liveFootprint" class="muted" style="white-space:pre-line"></p>
 <p id="flowResult" class="muted" role="status">Выберите пару и запросите снимок.</p>
 <h3>Деривативы · Bybit Linear</h3>
 <button id="derivativeRefresh">Обновить Open Interest и Funding Rate</button>
@@ -91,12 +98,15 @@
   <section id="paperView" class="workspace-view" aria-label="Бумажная торговля" hidden>
     <div class="panel"><h2>Бумажная торговля</h2>
 <p id="paperStatus" class="muted" role="status">10 000 USDT · виртуальный счёт с восстановлением в этой вкладке</p>
+<div class="toolbar"><button id="paperJournalCsv" disabled>Скачать журнал CSV</button><button id="paperReportJson" disabled>Скачать отчёт JSON</button></div>
+<p id="paperEventStatus" role="status" class="muted"></p>
+<details><summary>События виртуальной сессии</summary><ol id="paperEvents"></ol></details>
 
       <div class="toolbar"><label>Режим входа <select id="paperMode"><option value="auto">По стратегии</option><option value="manual">Ручной</option></select></label>
 <button id="paperStart">Запустить на новых свечах</button> <button id="paperStop" disabled>Закрыть сессию</button>
 <div id="paperManualControls" hidden>
-<label>Стоп, USDT <input id="paperManualStop" type="number" min="0" step="any"></label>
-<label>Цель, USDT <input id="paperManualTarget" type="number" min="0" step="any"></label>
+<label>Цена стопа <input id="paperManualStop" type="number" min="0" step="any"></label>
+<label>Цена цели <input id="paperManualTarget" type="number" min="0" step="any"></label>
 <button id="paperManualLong" disabled>Запланировать лонг</button>
 <button id="paperManualShort" disabled>Запланировать шорт</button>
 <button id="paperManualCancel" disabled>Отменить вход</button>
@@ -111,13 +121,18 @@
 <label>Лимит просадки (%) <input id="drawdown" type="number" min="0.01" max="100" step="0.01" value="5"></label>
 <p class="muted">Лимиты применяются и к бэктесту. Гэп может увеличить убыток. Просадка считается по закрытиям свечей с учётом исполнения.</p>
 <label>Комиссия за сторону (%) <input id="btFee" type="number" min="0" max="5" step="0.01" value="0.1"></label><br><label>Проскальзывание (%) <input id="btSlip" type="number" min="0" max="5" step="0.01" value="0.05"></label><br></details>
-      <details class="panel disclosure"><summary>Последние сделки</summary><div class="scan-scroll"><table><caption>Последние виртуальные сделки</caption><thead><tr><th>Время выхода</th><th>Причина</th><th>P/L, USDT</th></tr></thead><tbody id="paperJournal"></tbody></table></div></details>
+      <details class="panel disclosure"><summary>Последние сделки</summary><div class="scan-scroll"><table><caption id="paperJournalCaption">Последние виртуальные сделки</caption><thead><tr><th>Время выхода</th><th>Причина</th><th id="paperPnlUnit">P/L, USDT</th></tr></thead><tbody id="paperJournal"></tbody></table></div></details>
     </div>
   </section>
   <section id="replayDialog" class="workspace-view panel" aria-label="Исторический повтор" hidden><div class="toolbar"><h2>Исторический повтор</h2><button id="replaySetupBack" hidden>Новый повтор</button></div>
 <p id="replaySource" class="muted"></p>
 <p id="replayStatus" role="status" aria-live="polite"></p>
 <div id="replaySetup">
+<div id="replayPreviousActions" class="toolbar" hidden>
+<button id="replayResume" type="button">Вернуться к текущему повтору</button>
+<button id="replaySameStart" type="button">Начать с той же свечи</button>
+<button id="replayPreviousExport" type="button" hidden>Скачать предыдущие сделки CSV</button>
+</div>
 <div class="toolbar">
 <label>USDT-контракт <input id="replayLinearSymbol" list="replayContracts" value="ESPORTSUSDT" autocomplete="off"></label>
 <datalist id="replayContracts"></datalist>
@@ -135,19 +150,30 @@
 <button id="replayRandom" disabled>Случайный старт</button>
 <button id="replayDemo">Запустить демо</button>
 <div class="toolbar">
-<label><input id="replayPumpExit" type="checkbox"> Pump Pullback: стоп 3%, трейлинг после +5%, таймер 3 часа</label>
+<label><input id="replayPumpExit" type="checkbox"> Автоматический выход Pump Pullback</label>
 </div>
 <div class="toolbar" aria-label="Счёт реплея">
 <label>Депозит, USDT <input id="replayInitialBalance" type="number" min="0.01" step="0.01" value="50" required></label>
 <label>Риск на сделку, % <input id="replayRiskPercent" type="number" min="0.01" max="5" step="0.01" value="1" required></label>
+<label>Лимит позиции, % <input id="replayExposure" type="number" min="0.01" max="100" step="0.01" placeholder="Из симулятора"></label>
+<label><input id="replayDailyEntry" type="checkbox"> Один исполненный вход в сутки UTC</label>
 </div>
 <div class="toolbar" aria-label="Быстрые настройки реплея">
 <button id="replayPumpPreset" type="button">Pump Pullback · 50 USDT · 1%</button>
+<button id="replayResearchPreset" type="button">Исследование · 50 USDT · лимит 25%</button>
 <button id="replayResetAccount" type="button">Сбросить настройки счёта</button>
 </div>
 <details id="replayCosts" class="disclosure"><summary>Издержки реплея</summary>
 <label>Комиссия за сторону, % <input id="replayFee" type="number" min="0" max="5" step="0.001" value="0.055" required></label>
 <label>Проскальзывание, % <input id="replaySlippage" type="number" min="0" max="5" step="0.01" value="0.05" required></label>
+</details>
+<details id="replayPumpSettings" class="disclosure" hidden><summary>Настройки выхода Pump Pullback</summary>
+<label>Стоп, % <input id="replayPumpStop" type="number" min="0.1" max="25" step="0.1" value="3" required></label>
+<label>Активация трейлинга, % <input id="replayPumpActivation" type="number" min="0.1" max="25" step="0.1" value="5" required></label>
+<label>Отступ трейлинга, % <input id="replayPumpDistance" type="number" min="0.1" max="25" step="0.1" value="3" required></label>
+<label>Таймер активации, мин <input id="replayPumpMinutes" type="number" min="5" max="1440" step="1" value="180" required></label>
+<label>Максимум удержания, мин <input id="replayPumpHold" type="number" min="0" max="1440" step="1" value="0" required></label>
+<p class="muted">0 — без жёсткого лимита. При положительном значении позиция закрывается по закрытию свечи после истечения лимита, даже если трейлинг активен.</p>
 </details>
 <details id="replayExitSettings" class="disclosure"><summary>Настройки ручного сценария</summary>
 <label><input id="replayBreakEven" type="checkbox"> Безубыток после закрытия свечи на +1R</label>
@@ -163,11 +189,13 @@
 <button id="replayLong">Войти в лонг</button><button id="replayShort">Войти в шорт</button>
 <button id="replayExit">Закрыть вручную</button>
 <button id="replayCancelOrder" aria-keyshortcuts="Escape" title="Отмена заявки · Esc" hidden>Отменить заявку</button>
+<button id="replayNextDay" type="button" hidden>К следующему дню UTC</button>
 <button id="replayStep" aria-keyshortcuts="ArrowRight" title="Следующая свеча · →">Следующая свеча</button>
 <button id="replayFast" aria-keyshortcuts="Shift+ArrowRight" title="До выхода · Shift + →">Перемотать до выхода</button>
 <button id="replayExport" disabled>Скачать сделки CSV</button>
 </div>
 <canvas id="replayChart" width="800" height="250" style="width:100%;height:auto" role="img" aria-label="График открытых исторических свечей"></canvas>
+<p id="replayTradeMarkers" class="muted" hidden>● Вход · ◇ Выход</p>
 <p id="replayBalance"></p>
 <p id="replayRisk" class="muted" hidden></p>
 <div id="replayComparison" hidden>
@@ -175,8 +203,69 @@
 <p id="replayComparisonSummary" class="muted"></p>
 <button id="replayComparisonFast" aria-keyshortcuts="Shift+ArrowRight" title="До автоматического выхода · Shift + →">Перемотать до автоматического выхода</button>
 </div>
+<section id="replayRunComparison" hidden aria-label="Сравнение повторов">
+<p id="replayBaselineResult"></p>
+<p id="replayCurrentResult"></p>
+<p id="replayRunDifference" class="muted" role="status"></p>
+<details id="replayExitDetails" class="disclosure">
+<summary>Последние выходы по прогонам</summary>
+<div class="replay-exit-columns">
+<section aria-labelledby="replayPreviousExitsLabel">
+<h3 id="replayPreviousExitsLabel">Предыдущий прогон</h3>
+<ul id="replayPreviousExits"></ul>
+</section>
+<section aria-labelledby="replayCurrentExitsLabel">
+<h3 id="replayCurrentExitsLabel">Текущий прогон</h3>
+<ul id="replayCurrentExits"></ul>
+</section>
+</div>
+<p class="muted">До пяти выходов по каждому прогону. Полный список доступен в CSV.</p>
+</details>
+<div class="toolbar">
+<button id="replayRunComparisonExport" type="button">Скачать сравнение CSV</button>
+<button id="replayComparisonTradesExport" type="button">Скачать сделки обоих прогонов CSV</button>
+</div>
+</section>
 <details class="disclosure"><summary>Индикаторы реплея</summary><p id="replayIndicators" class="muted"></p></details>
-<details class="disclosure"><summary id="replayJournalLabel">Журнал реплея</summary><p id="replayTradeSummary" class="muted"></p><div class="scan-scroll"><table aria-label="Журнал повтора"><thead><tr><th>Время выхода</th><th>Причина</th><th>P/L, USDT</th><th>P/L, R</th><th>В пользу, R</th></tr></thead><tbody id="replayJournal"></tbody></table></div></details>
+<details class="disclosure">
+<summary id="replayJournalLabel">Журнал реплея</summary>
+<p id="replayTradeSummary" class="muted"></p>
+<details id="replayDailyJournal" class="disclosure" hidden>
+<summary>Дневной журнал UTC</summary>
+<ul id="replayDailyRows"></ul>
+<button id="replayDailyExport" type="button">Скачать дневной журнал CSV</button>
+</details>
+<div id="replayJournalFilters" class="toolbar" hidden>
+<label>Результат <select id="replayJournalResult">
+<option value="">Все сделки</option><option value="profit">Прибыль</option>
+<option value="loss">Убыток</option><option value="flat">Ровно ноль</option>
+</select></label>
+<label>Причина выхода <select id="replayJournalReason"><option value="">Все причины</option></select></label>
+<button id="replayFilteredExport" type="button" hidden>Скачать выборку CSV</button>
+</div>
+<p id="replayJournalFilterStatus" class="muted" role="status" hidden></p>
+<div class="scan-scroll"><table aria-label="Журнал повтора"><thead><tr><th>Время выхода</th><th>Причина</th><th>P/L, USDT</th><th>P/L, R</th><th>В пользу, R</th></tr></thead><tbody id="replayJournal"></tbody></table></div>
+<div id="replayJournalPages" class="toolbar" role="group" aria-label="Страницы журнала" hidden>
+<button id="replayJournalNewer" type="button">Более новые</button>
+<span id="replayJournalRange" role="status"></span>
+<button id="replayJournalOlder" type="button">Более ранние</button>
+</div>
+<section id="replayTradeReview" hidden aria-label="Разбор сделки">
+<p id="replayTradeReviewSummary" role="status"></p>
+<div id="replayReviewPair" hidden aria-label="Сравнение выходов по одному входу">
+<p id="replayReviewPairPrevious"></p>
+<p id="replayReviewPairCurrent"></p>
+<p id="replayReviewPairDifference" class="muted"></p>
+</div>
+<div class="toolbar">
+<button id="replayReviewEntry" type="button" hidden>К свечам входа</button>
+<button id="replayReviewExit" type="button" hidden>К свечам выхода</button>
+<button id="replayReviewOtherRun" type="button" hidden>Тот же вход в другом прогоне</button>
+<button id="replayReviewClose" type="button">Закрыть разбор</button>
+</div>
+<canvas id="replayReviewChart" width="800" height="250" style="width:100%;height:auto" role="img" aria-label="Свечи закрытой сделки. Круг обозначает вход, ромб — выход, пунктир — начальный стоп."></canvas>
+</section>
+</details>
 </section>
 </section>
   <section id="researchView" class="workspace-view" aria-label="Исследования" hidden>
@@ -209,10 +298,13 @@
 <script type="module">
 import {downloadLinearResearchHistory, validateLinearReplay, listReplayContracts} from "./trading/history-download.mjs";
 import { rsi, ema, technical, strength, marketRegime, structure, volumeSummary, divergences } from "./trading/analytics.mjs";
-import { setupTrade, strategies, warmup } from "./trading/strategies.mjs";
+import { strategies, warmup } from "./trading/strategies.mjs";
+import { scoreSignal } from "./trading/signal-score.mjs";
 import { evaluate, walkForward, advance } from "./trading/backtest.mjs";
 import { createManualReplay, randomReplayStart } from "./trading/manual-replay.mjs";
 import { createPaper, defaults } from "./trading/paper.mjs";
+import { paperJournalCsv } from "./trading/paper-journal.mjs";
+import { tradeMetrics } from "./trading/trade-metrics.mjs";
 import { structureEvents } from "./trading/structure-events.mjs";
 import { getOrderFlow, summarizeBook } from "./trading/order-flow.mjs";
 import { marketMatrix } from "./trading/market-matrix.mjs";
@@ -224,11 +316,18 @@ import { createLiveEntryGate } from "./trading/live-entry-gate.mjs";
 import { extendedIndicators } from "./trading/indicators.mjs";
 import { closedAt, normalizeBybitCandles, validateHistory, validateSnapshot } from "./trading/candles.mjs";
 import { createMarketClient } from "./trading/market.mjs";
-const fetchCandles = createMarketClient();
-const $=id=>document.getElementById(id);let candles=[],closedSnapshot=[],seq=0;
+import { listMarketTickers, turnoverInUsdt } from "./trading/market-tickers.mjs";
+import { isSpotSymbol, listSpotMarkets } from "./trading/spot-catalog.mjs";
+const fetchCandles = createMarketClient(fetch, { useWorker: symbol => referencePairs.includes(symbol) });
+const $=id=>document.getElementById(id);
+const selectedCategory = () => $('marketCategory').value;
+const marketLabel = category => category === 'linear' ? 'Bybit Linear' : 'Bybit Spot';
+const marketKey = (category, symbol, period) => [category, symbol, period].join(':');
+let candles=[],closedSnapshot=[],snapshotMarket='',seq=0;
 const intervalCodes={'1m':'1','5m':'5','15m':'15','1h':'60','4h':'240','1d':'D'};
 const intervalMs=value=>value==='D'?86400000:Number(value)*60000;
 const closed=(rows,code,cutoff)=>closedAt(rows,intervalMs(code),cutoff);
+const closedCandleEnd=(cutoff,duration)=>String(Math.floor(cutoff/duration)*duration-1);
 const workspaceButtons=[...document.querySelectorAll('.workspace-nav button')];
 let activeWorkspace='marketView';
 function showWorkspace(id){
@@ -263,7 +362,7 @@ function draw(){const c=$('chart'),w=c.clientWidth,h=c.clientHeight,d=devicePixe
     x.stroke();
   }
 }
-function showTechnical(rows){showExtended(rows);showStructureEvents(rows);$("smc").style.whiteSpace="pre-line";$("smc").textContent=rows.length>=5?structure(rows):"Недостаточно данных";$("volumeAnalysis").textContent=volumeSummary(rows);$("regime").textContent=marketRegime(rows);const extra=strength(rows);for(const k of ["adx","force","mfi"])$(k).textContent=Number.isFinite(extra[k])?extra[k].toLocaleString("ru-RU",{maximumFractionDigits:2}):"—";const t=technical(rows);for(const k of ['e20','e50','m','signal','atr'])$(k).textContent=Number.isFinite(t[k])?t[k].toLocaleString('ru-RU',{maximumFractionDigits:4}):'—';$('trend').textContent=t.trend}
+function showTechnical(rows){showExtended(rows);showStructureEvents(rows);$("smc").style.whiteSpace="pre-line";$("smc").textContent=rows.length>=5?structure(rows,time=>new Date(time+intervalMs(intervalCodes[$('interval').value])).toLocaleString('ru-RU')):"Недостаточно данных";$("volumeAnalysis").textContent=volumeSummary(rows);$("regime").textContent=marketRegime(rows);const extra=strength(rows);for(const k of ["adx","force","mfi"])$(k).textContent=Number.isFinite(extra[k])?extra[k].toLocaleString("ru-RU",{maximumFractionDigits:2}):"—";const t=technical(rows);for(const k of ['e20','e50','m','signal','atr'])$(k).textContent=Number.isFinite(t[k])?t[k].toLocaleString('ru-RU',{maximumFractionDigits:4}):'—';$('trend').textContent=t.trend}
 
 function showStructureEvents(rows) {
   const output = $('structureEvents');
@@ -274,8 +373,11 @@ function showStructureEvents(rows) {
   const date = time => new Date(time + duration).toLocaleString('ru-RU');
   const status = { open: 'открыт', partial: 'частично заполнен', filled: 'заполнен' };
   const labels = [
-    ...levels.slice(-3).reverse().map(level =>
-      `${level.side === 'high' ? 'Равные максимумы' : 'Равные минимумы'} · ${number(level.price)} · подтверждение ${date(level.confirmedAt)}`),
+    ...levels.slice(-3).reverse().map(level => {
+      const {resolution}=level;
+      const state=resolution ? `${resolution.type === 'sweep' ? 'захват ликвидности' : 'пробой уровня'} · ${date(resolution.time)}` : 'уровень активен';
+      return `${level.side === 'high' ? 'Равные максимумы' : 'Равные минимумы'} · ${number(level.price)} · подтверждение ${date(level.confirmedAt)} · ${state}`;
+    }),
     ...gaps.slice(-3).reverse().map(gap =>
       `${gap.direction === 'bullish' ? 'Бычий' : 'Медвежий'} FVG · ${number(gap.lower)}–${number(gap.upper)} · ${status[gap.status]} · ${date(gap.filledAt ?? gap.touchedAt ?? gap.formedAt)}`),
   ];
@@ -334,36 +436,303 @@ function showExtended(rows) {
 }
 $('vwapAnchor').onchange = () => showExtended(closedCandles());
 
-async function load(){const id=++seq,s=$('symbol').value,t=$('interval').value, cutoff=Date.now();$('status').textContent='Загрузка '+s;try{const {list,source}=await fetchCandles({symbol:s,interval:intervalCodes[t],limit:'301'});const rows=normalizeBybitCandles(list);if(rows.length<16)throw Error('Недостаточно данных');if(id!==seq)return;candles=rows;closedSnapshot=validateSnapshot(closed(rows,intervalCodes[t],cutoff),intervalMs(intervalCodes[t]),cutoff);$('source').textContent=source+' · обновление каждые 30 секунд.';showTechnical(closedCandles());updatePaper(s,t);$('price').textContent=s+' · '+rows.at(-1)[4].toLocaleString('ru-RU',{maximumFractionDigits:4});$('rsi').textContent=rsi(closedCandles().map(a=>a[4]))?.toFixed(1)??"—";$('status').textContent='Получено '+new Date().toLocaleTimeString('ru-RU');draw()}catch(e){if(id!==seq)return;candles=[];closedSnapshot=[];$('source').textContent='Котировки недоступны';showTechnical([]);draw();if(paper?.active)renderPaper('Котировки недоступны. Ожидаем обновления.');$('price').textContent='—';$('rsi').textContent='—';$('status').textContent='NO TRADE · Данные недоступны: '+e.message}}
+async function load(){const id=++seq,s=$('symbol').value,t=$('interval').value, category=selectedCategory(), cutoff=Date.now();$('status').textContent='Загрузка '+s;try{const {list,source}=await fetchCandles({category,symbol:s,interval:intervalCodes[t],limit:'301'});const rows=normalizeBybitCandles(list);if(rows.length<16)throw Error('Недостаточно данных');if(id!==seq)return;candles=rows;closedSnapshot=validateSnapshot(closed(rows,intervalCodes[t],cutoff),intervalMs(intervalCodes[t]),cutoff);snapshotMarket=marketKey(category,s,t);$('source').textContent=source+' · обновление каждые 30 секунд.';showTechnical(closedCandles());if(category==='spot')updatePaper(s,t);$('price').textContent=s+' · '+rows.at(-1)[4].toLocaleString('ru-RU',{maximumSignificantDigits:8});$('rsi').textContent=rsi(closedCandles().map(a=>a[4]))?.toFixed(1)??"—";$('status').textContent='Получено '+new Date().toLocaleTimeString('ru-RU');draw()}catch(e){if(id!==seq)return;candles=[];closedSnapshot=[];$('source').textContent='Котировки недоступны';showTechnical([]);draw();if(category==='spot'&&paper?.active&&paper.symbol===s&&paper.period===t)markPaperDataUnavailable('Котировки недоступны. Ожидаем обновления.');$('price').textContent='—';$('rsi').textContent='—';$('status').textContent='NO TRADE · Данные недоступны: '+e.message}}
 $('symbol').onchange=$('interval').onchange=()=>{candles=[];closedSnapshot=[];showTechnical([]);draw();$('price').textContent=$('rsi').textContent='—';load()};$('refresh').onclick=load;window.addEventListener('resize',draw);
 
-const pairs=['BTCUSDT','ETHUSDT','SOLUSDT','XRPUSDT','DOGEUSDT','ADAUSDT','AVAXUSDT','LINKUSDT','DOTUSDT','LTCUSDT'];let scanData=[];
-for(const s of pairs.slice(3))$('symbol').add(new Option(s,s));
-function renderScan(){const body=$('scanRows');body.replaceChildren();const key=$('sort').value;for(const a of [...scanData].sort((a,b)=>(b[key]??-1)-(a[key]??-1))){const tr=body.insertRow(),b=document.createElement('button');b.textContent=a.s;b.onclick=()=>{$('symbol').value=a.s;$('symbol').dispatchEvent(new Event('change'))};tr.insertCell().append(b);for(const v of [a.label,a.vol==null?'—':a.vol.toFixed(2),a.low,a.high])tr.insertCell().textContent=typeof v==='number'?v.toLocaleString('ru-RU',{maximumSignificantDigits:7}):v??'—'}}
-async function scanMarket(){const btn=$('scan');btn.disabled=true;scanData=[];renderScan();const t=$('interval').value,interval=({'1m':'1','5m':'5','15m':'15','1h':'60','4h':'240','1d':'D'}[t]);let done=0,errors=0;try{for(let i=0;i<pairs.length;i+=2){await Promise.all(pairs.slice(i,i+2).map(async s=>{try{const cutoff=Date.now();const {list}=await fetchCandles({symbol:s,interval});const rows=closed(normalizeBybitCandles(list),interval,cutoff);validateSnapshot(rows,intervalMs(interval),cutoff);const m=technical(rows),price=rows.at(-1)[4],recent=rows.slice(-20);if(price<=0||!Number.isFinite(m.atr))throw Error('Data');scanData.push({s,label:m.trend,vol:m.atr/price*100,trend:Math.abs(m.e20-m.e50)/price*100,low:Math.min(...recent.map(a=>a[3])),high:Math.max(...recent.map(a=>a[2]))})}catch{errors++;scanData.push({s,label:'Нет данных'})}finally{done++;$('scanStatus').textContent=t+' · '+done+'/'+pairs.length;renderScan()}}))}}finally{btn.disabled=false;$('scanStatus').textContent=t+' · Получено '+(done-errors)+'/'+pairs.length+' · ошибок: '+errors}}
-$('scan').onclick=scanMarket;$('sort').onchange=renderScan;
-function drawOsc(){const c=$('osc'),w=c.clientWidth,h=c.clientHeight,d=devicePixelRatio||1;if(!w||!h)return;c.width=w*d;c.height=h*d;const ctx=c.getContext('2d');ctx.scale(d,d);const rows=closedCandles(),{values,signals}=divergences(rows),x=i=>8+i*(w-65)/Math.max(1,candles.length-1),y=v=>8+(100-v)*(h-16)/100;for(const v of [30,50,70]){ctx.strokeStyle='#51466d';ctx.beginPath();ctx.moveTo(0,y(v));ctx.lineTo(w-45,y(v));ctx.stroke();ctx.fillStyle='#aaa4ba';ctx.fillText(v,w-35,y(v))}ctx.strokeStyle='#bca5ff';ctx.beginPath();let started=false;values.forEach((v,i)=>{if(v===null)return;if(started)ctx.lineTo(x(i),y(v));else{ctx.moveTo(x(i),y(v));started=true}});ctx.stroke();for(const s of signals){ctx.fillStyle=s.sign===1?'#43d6a2':'#f07185';ctx.beginPath();ctx.arc(x(s.confirmed),y(values[s.confirmed]),4,0,Math.PI*2);ctx.fill()}const last=signals.at(-1);$('divStatus').textContent=!rows.length?'Нет данных':last?'Последняя подтверждённая дивергенция: '+(last.sign===1?'бычья':'медвежья')+' · '+new Date(rows[last.confirmed][0]).toLocaleString('ru-RU')+' · подтверждение через 2 свечи.':'Подтверждённых дивергенций нет.'}
+const referencePairs = ['BTCUSDT','ETHUSDT','SOLUSDT','XRPUSDT','DOGEUSDT','ADAUSDT','AVAXUSDT','LINKUSDT','DOTUSDT','LTCUSDT'];
+let spotMarkets = new Map(referencePairs.map(symbol => [symbol, {
+  symbol, baseCoin: symbol.slice(0, -4), quoteCoin: 'USDT',
+}]));
+let linearMarkets = new Map([['BTCUSDT', { symbol: 'BTCUSDT', baseCoin: 'BTC', quoteCoin: 'USDT' }]]);
+const marketsFor = category => category === 'linear' ? linearMarkets : spotMarkets;
+let scanData = [];
+const marketUnits = (symbol, category = selectedCategory()) => marketsFor(category).get(symbol) ?? {
+  baseCoin: symbol.endsWith('USDT') ? symbol.slice(0, -4) : 'ед.',
+  quoteCoin: symbol.endsWith('USDT') ? 'USDT' : 'в валюте котировки',
+};
+
+const marketTickers = new Map();
+const tickerLoading = new Set();
+const marketNumber = new Intl.NumberFormat('ru-RU', { maximumSignificantDigits: 5 });
+
+function marketMetrics(symbol, category) {
+  const ticker = marketTickers.get(category)?.get(symbol);
+  return {
+    change: ticker?.change ?? null,
+    turnover: turnoverInUsdt(marketUnits(symbol, category).quoteCoin,
+      ticker?.turnover ?? null, marketTickers.get('spot') ?? new Map()),
+  };
+}
+
+function renderMarketTicker() {
+  const category = selectedCategory();
+  const status = $('marketTickerStatus');
+  if (!marketTickers.has(category)) {
+    status.textContent = tickerLoading.has(category) ? 'Загрузка данных за 24 ч…' : 'Данные за 24 ч недоступны.';
+    return;
+  }
+  const { turnover, change } = marketMetrics($('symbol').value, category);
+  const movement = change === null ? '—' : (change > 0 ? '+' : '') + marketNumber.format(change * 100) + '%';
+  status.textContent = '24 ч · изменение ' + movement + ' · оборот ' +
+    (turnover === null ? '—' : marketNumber.format(turnover) + ' USDT');
+}
+
+function renderMarkets() {
+  const category = selectedCategory();
+  const select = $('symbol');
+  const current = select.value || 'BTCUSDT';
+  const query = $('spotSearch').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const order = $('marketSort').value;
+  const options = [...marketsFor(category).values()]
+    .filter(({ symbol, baseCoin, quoteCoin }) => [symbol, baseCoin, quoteCoin].some(value => value.includes(query)))
+    .map(market => ({ ...market, ...marketMetrics(market.symbol, category) }))
+    .sort((a, b) => {
+      const field = order === 'turnover' ? 'turnover' : 'change';
+      if (order !== 'name' && a[field] !== b[field]) {
+        if (a[field] === null) return 1;
+        if (b[field] === null) return -1;
+        return order === 'losers' ? a[field] - b[field] : b[field] - a[field];
+      }
+      return a.symbol.localeCompare(b.symbol);
+    })
+    .map(({ symbol, baseCoin, quoteCoin }) => new Option(baseCoin + '/' + quoteCoin, symbol));
+  if (!options.some(option => option.value === current)) options.unshift(new Option(current, current));
+  select.replaceChildren(...options);
+  select.value = current;
+  renderMarketTicker();
+}
+$('spotSearch').addEventListener('input', renderMarkets);
+$('marketSort').addEventListener('change', renderMarkets);
+$('symbol').addEventListener('change', renderMarketTicker);
+
+async function refreshMarketTickers() {
+  const category = selectedCategory();
+  if (tickerLoading.has(category)) return;
+  tickerLoading.add(category);
+  renderMarketTicker();
+  try {
+    marketTickers.set(category, await listMarketTickers(category));
+  } catch {
+    marketTickers.delete(category);
+  } finally {
+    tickerLoading.delete(category);
+    if (category === selectedCategory()) renderMarkets();
+  }
+}
+
+const catalogLoading = new Set();
+const loadedCatalogs = new Set();
+function renderCatalogStatus() {
+  const category = selectedCategory();
+  const status = $('spotCatalogStatus');
+  const label = marketLabel(category);
+  if (catalogLoading.has(category)) status.textContent = label + ' · загрузка каталога…';
+  else if (loadedCatalogs.has(category)) status.textContent = label + ' · ' + marketsFor(category).size +
+    (category === 'linear' ? ' бессрочных USDT-контрактов' : ' активных пар');
+  else status.textContent = label + ' · каталог недоступен. Доступно: ' + marketsFor(category).size + '.';
+}
+
+async function refreshMarketCatalog() {
+  const category = selectedCategory();
+  if (catalogLoading.has(category)) return;
+  catalogLoading.add(category);
+  renderCatalogStatus();
+  try {
+    if (category === 'spot') spotMarkets = await listSpotMarkets();
+    else {
+      const contracts = await listReplayContracts({ signal: AbortSignal.timeout(15000) });
+      if (!contracts.length) throw Error('Каталог фьючерсов пуст.');
+      linearMarkets = new Map(contracts.map(({ symbol }) => [symbol, {
+        symbol, baseCoin: symbol.slice(0, -4), quoteCoin: 'USDT',
+      }]));
+    }
+    loadedCatalogs.add(category);
+  } catch {
+    // Keep the last successfully loaded catalog available on a temporary failure.
+  } finally {
+    catalogLoading.delete(category);
+    if (category === selectedCategory()) {
+      renderMarkets();
+      renderCatalogStatus();
+    }
+  }
+}
+
+$('marketCategory').addEventListener('change', () => {
+  const category = selectedCategory();
+  const symbol = $('symbol');
+  const next = marketsFor(category).has(symbol.value) ? symbol.value : 'BTCUSDT';
+  $('spotSearch').value = '';
+  symbol.replaceChildren(new Option(next, next));
+  renderMarkets();
+  renderCatalogStatus();
+  if (!loadedCatalogs.has(category)) refreshMarketCatalog();
+  refreshMarketTickers();
+  symbol.dispatchEvent(new Event('change'));
+  $('paperStart').disabled = category !== 'spot' || !!paper?.active;
+  if (paper?.active && category === 'linear') renderPaper('Вернитесь в Spot, чтобы обработать новые свечи сессии.');
+});
+renderMarkets();
+$('refresh').addEventListener('click', refreshMarketCatalog);
+$('refresh').addEventListener('click', refreshMarketTickers);
+window.addEventListener('online', refreshMarketCatalog);
+window.addEventListener('online', refreshMarketTickers);
+
+function renderScan(){const body=$('scanRows');body.replaceChildren();const key=$('sort').value;for(const a of [...scanData].sort((a,b)=>(b[key]??-1)-(a[key]??-1))){const tr=body.insertRow(),b=document.createElement('button');b.textContent=a.s;b.onclick=()=>{$('spotSearch').value='';renderMarkets();$('symbol').value=a.s;$('symbol').dispatchEvent(new Event('change'))};tr.insertCell().append(b);for(const v of [a.label,a.vol==null?'—':a.vol.toFixed(2),a.low,a.high])tr.insertCell().textContent=typeof v==='number'?v.toLocaleString('ru-RU',{maximumSignificantDigits:7}):v??'—'}}
+const scanButton = $('scan');
+const scanStatus = $('scanStatus');
+let scanGeneration = 0;
+for (const field of ['interval', 'marketCategory']) $(field).addEventListener('change', () => {
+  ++scanGeneration;
+  scanData = [];
+  renderScan();
+  scanButton.disabled = false;
+  scanStatus.textContent = 'Рынок или таймфрейм изменён. Запустите сканирование.';
+});
+async function scanMarket() {
+  const generation = ++scanGeneration;
+  const category = selectedCategory();
+  const pairs = [...new Set([$('symbol').value, ...referencePairs.filter(symbol => marketsFor(category).has(symbol))])];
+  const period = $('interval').value;
+  const interval = intervalCodes[period];
+  const duration = intervalMs(interval);
+  const cutoff = Date.now();
+  const end = closedCandleEnd(cutoff, duration);
+  const snapshot = period + ' · закрытие ' + new Date(Number(end) + 1).toLocaleString('ru-RU');
+  scanButton.disabled = true;
+  scanData = [];
+  renderScan();
+  scanStatus.textContent = snapshot + ' · 0/' + pairs.length;
+  let errors = 0;
+  try {
+    for (let i = 0; i < pairs.length; i += 2) {
+      const batch = await Promise.all(pairs.slice(i, i + 2).map(async symbol => {
+        try {
+          const { list } = await fetchCandles({ category, symbol, interval, end });
+          const rows = validateSnapshot(closed(normalizeBybitCandles(list), interval, cutoff), duration, cutoff);
+          const { trend, e20, e50, atr } = technical(rows);
+          const price = rows.at(-1)[4];
+          const recent = rows.slice(-20);
+          if (!Number.isFinite(atr)) throw new Error('ATR недоступен');
+          return { s: symbol, label: trend, vol: atr / price * 100, trend: Math.abs(e20 - e50) / price * 100,
+            low: Math.min(...recent.map(row => row[3])), high: Math.max(...recent.map(row => row[2])) };
+        } catch {
+          return { s: symbol, label: 'Нет данных' };
+        }
+      }));
+      if (generation !== scanGeneration) return;
+      errors += batch.filter(row => row.vol === undefined).length;
+      scanData.push(...batch);
+      renderScan();
+      scanStatus.textContent = snapshot + ' · ' + scanData.length + '/' + pairs.length;
+    }
+  } finally {
+    if (generation === scanGeneration) {
+      scanButton.disabled = false;
+      scanStatus.textContent = snapshot + ' · Получено ' + (scanData.length - errors) + '/' + pairs.length + ' · ошибок: ' + errors;
+    }
+  }
+}
+scanButton.onclick = scanMarket;
+$('sort').onchange = renderScan;
+function drawOsc(){const c=$('osc'),w=c.clientWidth,h=c.clientHeight,d=devicePixelRatio||1;c.width=w*d;c.height=h*d;const ctx=c.getContext('2d');ctx.scale(d,d);const rows=closedCandles(),{values,signals}=divergences(rows),x=i=>8+i*(w-65)/Math.max(1,candles.length-1),y=v=>8+(100-v)*(h-16)/100;for(const v of [30,50,70]){ctx.strokeStyle='#51466d';ctx.beginPath();ctx.moveTo(0,y(v));ctx.lineTo(w-45,y(v));ctx.stroke();ctx.fillStyle='#aaa4ba';ctx.fillText(v,w-35,y(v))}ctx.strokeStyle='#bca5ff';ctx.beginPath();let started=false;values.forEach((v,i)=>{if(v===null)return;if(started)ctx.lineTo(x(i),y(v));else{ctx.moveTo(x(i),y(v));started=true}});ctx.stroke();for(const s of signals){ctx.fillStyle=s.sign===1?'#43d6a2':'#f07185';ctx.beginPath();ctx.arc(x(s.confirmed),y(values[s.confirmed]),4,0,Math.PI*2);ctx.fill()}const last=signals.at(-1);$('divStatus').textContent=!rows.length?'Нет данных':last?'Последняя подтверждённая дивергенция: '+(last.sign===1?'бычья':'медвежья')+' · '+new Date(rows[last.confirmed][0]).toLocaleString('ru-RU')+' · подтверждение через 2 свечи.':'Подтверждённых дивергенций нет.'}
 const originalDraw=draw;draw=function(){originalDraw();drawOsc()};window.addEventListener('resize',drawOsc);
 
-$('mtf').onclick=async()=>{const b=$('mtf'),out=$('mtfResult'),s=$('symbol').value;b.disabled=true;out.textContent='Анализ '+s;try{const results=await Promise.all(['1','5','15','60','240'].map(async t=>{try{const cutoff=Date.now();const {list}=await fetchCandles({symbol:s,interval:t});const rows=closed(normalizeBybitCandles(list),t,cutoff);validateSnapshot(rows,intervalMs(t),cutoff);const m=technical(rows);return {t,trend:m.trend,rsi:rsi(rows.map(a=>a[4])),signals:divergences(rows).signals.filter(x=>x.confirmed===rows.length-1)}}catch{return {t,error:true}}}));const hour=results[3],five=results[1],fifteen=results[2];const aligned=!hour.error&&!five.error&&!fifteen.error&&hour.trend!=='Нейтральный'&&hour.trend===five.trend&&hour.trend===fifteen.trend;out.style.whiteSpace='pre-line';out.textContent=s+'\n'+results.map(a=>a.t+'m: '+(a.error?'нет данных':a.trend+' · RSI '+a.rsi.toFixed(1)+(a.signals.length?' · дивергенция':''))).join('\n')+'\n'+(aligned?'Тренды 5m, 15m и 1h согласованы.':'Нет подтверждения согласованного тренда.')+' Не является приказом на сделку.'}finally{b.disabled=false}};
+const mtfButton = $('mtf');
+const mtfResult = $('mtfResult');
+mtfResult.style.whiteSpace = 'pre-line';
+let mtfGeneration = 0;
+$('symbol').addEventListener('change', () => {
+  ++mtfGeneration;
+  mtfButton.disabled = false;
+  mtfResult.textContent = 'Запустите анализ выбранной пары.';
+});
+mtfButton.onclick = async () => {
+  const generation = ++mtfGeneration;
+  const category = selectedCategory();
+  const symbol = $('symbol').value;
+  const cutoff = Date.now();
+  mtfButton.disabled = true;
+  mtfResult.textContent = 'Анализ ' + symbol;
+  try {
+    const results = await Promise.all(['1', '5', '15', '60', '240'].map(async interval => {
+      const duration = intervalMs(interval);
+      try {
+        const { list } = await fetchCandles({ category, symbol, interval, end: closedCandleEnd(cutoff, duration) });
+        const rows = validateSnapshot(closed(normalizeBybitCandles(list), interval, cutoff), duration, cutoff);
+        const { trend } = technical(rows);
+        const momentum = rsi(rows.map(row => row[4]));
+        const hasDivergence = divergences(rows).signals.some(signal => signal.confirmed === rows.length - 1);
+        return { interval, trend, momentum, hasDivergence };
+      } catch {
+        return { interval, error: true };
+      }
+    }));
+    if (generation !== mtfGeneration) return;
+    const required = results.slice(1, 4);
+    const trend = required[0].trend;
+    const aligned = trend !== 'Нейтральный' && required.every(result => !result.error && result.trend === trend);
+    const lines = results.map(result => result.interval + 'm: ' + (result.error ? 'нет данных'
+      : result.trend + ' · RSI ' + result.momentum.toFixed(1) + (result.hasDivergence ? ' · дивергенция' : '')));
+    lines.push((aligned ? 'Тренды 5m, 15m и 1h согласованы.' : 'Нет подтверждения согласованного тренда.') + ' Не является приказом на сделку.');
+    mtfResult.textContent = [symbol, ...lines].join('\n');
+  } finally {
+    if (generation === mtfGeneration) mtfButton.disabled = false;
+  }
+};
 
 for (const [key,label] of Object.entries(strategies)) $('strategyType').add(new Option(label,key));
-$('strategy').onclick=()=>{const rows=closedCandles(),out=$('strategyResult');if(rows.length<50){out.textContent='Недостаточно данных';return}const s=setupTrade(rows,$("strategyType").value);out.textContent=s&&s.stop>0?'Учебный сценарий LONG: ориентир входа '+s.price.toPrecision(7)+' · Stop Loss '+s.stop.toPrecision(7)+' · Take Profit '+s.target.toPrecision(7)+' · риск/прибыль 1:2 до расходов. Исполнение виртуальное.':'Нет подходящего сценария LONG по выбранной стратегии.'};
+const strategyResult = $('strategyResult');
+strategyResult.style.whiteSpace = 'pre-line';
+const scoreLabels = {
+  strategySetup: 'Условия стратегии', marketAlignment: 'Рыночный режим',
+  trendStrength: 'Сила тренда', volume: 'Объём', momentum: 'Импульс', moneyFlow: 'Денежный поток',
+};
+const scoreReasons = {
+  CANDLE_DATA_UNAVAILABLE: 'Нет актуальных закрытых свечей.',
+  NO_STRATEGY_SETUP: 'Условия стратегии не выполнены.',
+  INDICATOR_DATA_UNAVAILABLE: 'Недостаточно данных для индикаторов.',
+};
+for (const field of ['symbol', 'interval', 'strategyType']) {
+  $(field).addEventListener('change', () => { strategyResult.textContent = 'Ожидание анализа'; });
+}
+$('strategy').onclick = () => {
+  const symbol = $('symbol').value;
+  const period = $('interval').value;
+  const rows = snapshotMarket === marketKey(selectedCategory(), symbol, period) ? closedCandles() : [];
+  const result = scoreSignal(rows, { duration: intervalMs(intervalCodes[period]), cutoff: Date.now(), strategy: $('strategyType').value });
+  if (result.score === null) {
+    strategyResult.textContent = 'NO TRADE · ' + scoreReasons[result.reasons[0]];
+    return;
+  }
+  const lines = [
+    `Оценка ${result.score}/100 · порог ${result.minimumScore} · закрытие ${new Date(result.asOf).toLocaleString('ru-RU')}`,
+    result.components.map(component => `${scoreLabels[component.name]} ${component.points}/${component.max}`).join(' · '),
+  ];
+  if (result.qualified) {
+    const { price, stop, target } = result.signal;
+    lines.push(`Учебный сценарий LONG · вход ${price.toPrecision(7)} · Stop Loss ${stop.toPrecision(7)} · Take Profit ${target.toPrecision(7)}`);
+  } else {
+    lines.push('NO TRADE · Оценка ниже порога.');
+  }
+  strategyResult.textContent = lines.join('\n');
+};
 
 
 let historyCache=null;
-const historyKey=()=>$('symbol').value+':'+$('interval').value+':'+$('btDays').value;
-$('btHistory').onclick=async()=>{const b=$('btHistory'),out=$('btHistoryStatus'),key=historyKey(),[symbol,period,days]=key.split(':'),interval=({'1m':'1','5m':'5','15m':'15','1h':'60','4h':'240','1d':'D'}[period]),ms=interval==='D'?86400000:Number(interval)*60000,now=Date.now(),start=now-Number(days)*86400000,all=new Map();let end=now;b.disabled=true;historyCache=null;try{for(let page=0;page<Math.ceil(Number(days)*86400000/ms/1000)+3&&end>=start;page++){const {list}=await fetchCandles({symbol,interval,limit:'1000',end:String(end)},15000);const rows=normalizeBybitCandles(list);if(!rows.length)break;for(const a of rows)if(a[0]>=start&&a[0]+ms<=now)all.set(a[0],a);const next=Math.min(...rows.map(a=>a[0]))-1;if(next>=end)throw Error('Пагинация');end=next;out.textContent='Загружено '+all.size+' свечей';if(key!==historyKey())throw Error('Параметры изменились')}const rows=[...all.values()].sort((a,b)=>a[0]-b[0]);if(rows.length<52)throw Error('Мало данных');if(rows[0][0]>Math.ceil(start/ms)*ms||rows.at(-1)[0]!==Math.floor(now/ms)*ms-ms)throw Error('Неполный период истории');if(rows.some((a,i)=>i>0&&a[0]-rows[i-1][0]!==ms))throw Error('Пропуски в истории');historyCache={key,rows};out.textContent='Готово: '+rows.length+' свечей · '+new Date(rows[0][0]).toLocaleString('ru-RU')+' — '+new Date(rows.at(-1)[0]).toLocaleString('ru-RU')+(end>=start?' · неполный период':'')}catch(e){out.textContent='История не загружена: '+e.message}finally{b.disabled=false}};
+const historyKey=()=>marketKey(selectedCategory(),$('symbol').value,$('interval').value)+':'+$('btDays').value;
+$('btHistory').onclick=async()=>{const b=$('btHistory'),out=$('btHistoryStatus'),key=historyKey(),[category,symbol,period,days]=key.split(':'),interval=({'1m':'1','5m':'5','15m':'15','1h':'60','4h':'240','1d':'D'}[period]),ms=interval==='D'?86400000:Number(interval)*60000,now=Date.now(),start=now-Number(days)*86400000,all=new Map();let end=now;b.disabled=true;historyCache=null;try{for(let page=0;page<Math.ceil(Number(days)*86400000/ms/1000)+3&&end>=start;page++){const {list}=await fetchCandles({category,symbol,interval,limit:'1000',end:String(end)},15000);const rows=normalizeBybitCandles(list);if(!rows.length)break;for(const a of rows)if(a[0]>=start&&a[0]+ms<=now)all.set(a[0],a);const next=Math.min(...rows.map(a=>a[0]))-1;if(next>=end)throw Error('Пагинация');end=next;out.textContent='Загружено '+all.size+' свечей';if(key!==historyKey())throw Error('Параметры изменились')}const rows=[...all.values()].sort((a,b)=>a[0]-b[0]);if(rows.length<52)throw Error('Мало данных');if(rows[0][0]>Math.ceil(start/ms)*ms||rows.at(-1)[0]!==Math.floor(now/ms)*ms-ms)throw Error('Неполный период истории');if(rows.some((a,i)=>i>0&&a[0]-rows[i-1][0]!==ms))throw Error('Пропуски в истории');historyCache={key,rows};out.textContent='Готово: '+rows.length+' свечей · '+new Date(rows[0][0]).toLocaleString('ru-RU')+' — '+new Date(rows.at(-1)[0]).toLocaleString('ru-RU')+(end>=start?' · неполный период':'')}catch(e){out.textContent='История не загружена: '+e.message}finally{b.disabled=false}};
 const percent = id => Number($(id).value || NaN) / 100;
 const config = () => ({ ...defaults, fee: percent('btFee'), slippage: percent('btSlip'),
   dailyLoss: percent('dailyLoss'), weeklyLoss: percent('weeklyLoss'), risk: percent('risk'), exposure: percent('exposure'), drawdown: percent('drawdown') });
 const money = value => value.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const rate = value => (value * 100).toFixed(2) + '%';
 function stats(result, balance) {
+  const { quoteCoin } = marketUnits($('symbol').value);
   const m = result.metrics;
-  const amount = value => value === null ? '—' : money(value) + ' USDT';
+  const amount = value => value === null ? '—' : money(value) + ' ' + quoteCoin;
   return [
-    `доходность ${rate(result.equity / balance - 1)} · просадка ${rate(result.maxDrawdown)} · сделок ${result.trades} · комиссии ${money(result.fees)} USDT`,
+    `доходность ${rate(result.equity / balance - 1)} · просадка ${rate(result.maxDrawdown)} · сделок ${result.trades} · комиссии ${money(result.fees)} ${quoteCoin}`,
     `чистый результат ${amount(m.netProfit)} · прибыльных ${m.winRate === null ? '—' : rate(m.winRate)} · Profit Factor ${m.profitFactor?.toFixed(2) ?? '—'}`,
     `среднее на сделку ${amount(m.expectancy)} · средний выигрыш ${amount(m.averageWin)} · средний убыток ${amount(m.averageLoss)} · серия убытков до ${m.longestLossStreak}`,
   ].join('\n');
@@ -520,22 +889,77 @@ if(location.hostname==='127.0.0.1'){
 
 let replay;
 let replaySymbol;
+let replayRunStart;
+let replayBaseline;
+let replayReviewedTrade;
+let replayReviewSource;
+let replayJournalPage=0;
+const replayJournalPageSize=10;
+let replayReviewAtEntry=false;
 let replayHistory;
 let replayDownload;
 let replayCatalogue;
-function renderReplay(note=''){
-  const {rows,state,journal,summary,ended,canEnter,pending,exitQueued,pump,exitPlan,riskEstimate,comparison,comparisonSummary}=replay.view();
-  const canvas=$('replayChart');
+function sameReplayEntry(trade,other){
+  return trade.entryTime===other.entryTime&&trade.side===other.side&&trade.entry===other.entry;
+}
+function sameReplayAccount(){
+  return Object.keys(replayRunStart.settings).every(key=>
+    Object.is(replayRunStart.settings[key],replayBaseline.settings[key]));
+}
+function replayRunDifference({state,pending,journal,summary}){
+  if(state.position||pending||!journal.length)return {status:'in_progress',delta:null};
+  if(!sameReplayAccount())return {status:'different_account_settings',delta:null};
+  const sameEntries=journal.length===replayBaseline.journal.length&&journal.every((trade,index)=>
+    sameReplayEntry(trade,replayBaseline.journal[index]));
+  return sameEntries?
+    {status:'matching_entries',delta:summary.closedPnl-replayBaseline.summary.closedPnl}:
+    {status:'different_entries',delta:null};
+}
+function renderReplayExitDetails(journal){
+  for(const [id,trades] of [['replayPreviousExits',replayBaseline.journal],['replayCurrentExits',journal]]){
+    const list=$(id);
+    list.replaceChildren();
+    if(!trades.length){
+      const empty=document.createElement('li');
+      empty.textContent='Закрытых сделок пока нет.';
+      list.append(empty);
+    }
+    for(const trade of trades.slice(-5).reverse()){
+      const item=document.createElement('li');
+      item.append(replayTradeReviewButton(trade,id,id==='replayPreviousExits'?'Предыдущий прогон':'Текущий прогон'));
+      item.append(` · ${trade.reason} · цена ${Number(trade.exitPrice.toPrecision(8))} · ${money(trade.pnl)} USDT`);
+      list.append(item);
+    }
+  }
+}
+
+$('replayExitDetails').addEventListener('toggle',()=>{
+  if(replayBaseline&&$('replayExitDetails').open){
+    renderReplayExitDetails(replay.view().journal);
+    drawReplayTradeReview();
+  }
+});
+
+function drawReplayChart(canvas,rows,journal,{position=null,stop=null,stopColor=null}={}){
   const width=canvas.clientWidth,height=canvas.clientHeight,ratio=devicePixelRatio||1;
   canvas.width=Math.max(1,Math.round(width*ratio));
   canvas.height=Math.max(1,Math.round(height*ratio));
   const ctx=canvas.getContext('2d');
   ctx.scale(ratio,ratio);
-  const activeStop=exitPlan?state.position.stop:null;
-  const low=Math.min(...rows.map(row=>row[3]),activeStop??Infinity);
-  const high=Math.max(...rows.map(row=>row[2]),activeStop??-Infinity);
+  const candleIndex=new Map(rows.map(([time],index)=>[time,index]));
+  const fills=[];
+  for(const trade of journal){
+    if(candleIndex.has(trade.entryTime))fills.push({time:trade.entryTime,price:trade.entry,isExit:false});
+    if(candleIndex.has(trade.exitTime))fills.push({time:trade.exitTime,price:trade.exitPrice,isExit:true});
+  }
+  if(position&&candleIndex.has(position.entryTime)){
+    fills.push({time:position.entryTime,price:position.entry,isExit:false});
+  }
+  const fillPrices=fills.map(fill=>fill.price);
+  const low=Math.min(...rows.map(row=>row[3]),...fillPrices,stop??Infinity);
+  const high=Math.max(...rows.map(row=>row[2]),...fillPrices,stop??-Infinity);
   const y=price=>12+(high-price)/(high-low||1)*(height-24);
-  const step=(width-72)/rows.length;
+  const step=Math.max(1,width-72)/rows.length;
   rows.forEach(([,open,max,min,close],index)=>{
     const x=(index+.5)*step;
     ctx.fillStyle=ctx.strokeStyle=close>=open?'#43d6a2':'#f07185';
@@ -552,19 +976,86 @@ function renderReplay(note=''){
     });
     ctx.stroke();
   }
-  if(activeStop!==null){
-    const stopY=y(activeStop);
+  if(stop!==null){
+    const stopY=y(stop);
     ctx.save();
-    ctx.strokeStyle=ctx.fillStyle=exitPlan.trailingActive?'#f3d567':'#f07185';
+    ctx.strokeStyle=ctx.fillStyle=stopColor;
     ctx.setLineDash([6,4]);
     ctx.beginPath();
     ctx.moveTo(0,stopY);
     ctx.lineTo(width-72,stopY);
     ctx.stroke();
     ctx.font='12px system-ui';
-    ctx.fillText(String(Number(activeStop.toPrecision(6))),width-68,stopY+4);
+    ctx.fillText(String(Number(stop.toPrecision(6))),width-68,stopY+4);
     ctx.restore();
   }
+  for(const {time,price,isExit} of fills){
+    const x=(candleIndex.get(time)+.5)*step;
+    const markerY=y(price);
+    ctx.beginPath();
+    if(isExit){
+      ctx.moveTo(x,markerY-6);
+      ctx.lineTo(x+6,markerY);
+      ctx.lineTo(x,markerY+6);
+      ctx.lineTo(x-6,markerY);
+      ctx.closePath();
+      ctx.strokeStyle='#ffcb6b';
+      ctx.lineWidth=2;
+      ctx.stroke();
+    }else{
+      ctx.arc(x,markerY,3,0,Math.PI*2);
+      ctx.fillStyle='#78d9ff';
+      ctx.fill();
+    }
+  }
+  const price=rows.at(-1)[4];
+  ctx.fillStyle='#eee';ctx.font='13px system-ui';ctx.fillText(String(Number(price.toPrecision(7))),width-68,y(price));
+  return fills.length;
+}
+
+function drawReplayTradeReview(){
+  if(!replayReviewedTrade)return;
+  const trade=replayReviewedTrade;
+  const {rows,duration}=replayRunStart;
+  const entry=(trade.entryTime-rows[0][0])/duration;
+  const exit=(trade.exitTime-rows[0][0])/duration;
+  const longTrade=exit-entry>=300;
+  const first=replayReviewAtEntry?Math.max(0,entry-20):Math.max(0,exit-299,entry-20);
+  const last=replayReviewAtEntry?Math.min(exit,entry+20):exit;
+  $('replayReviewEntry').hidden=$('replayReviewExit').hidden=!longTrade;
+  $('replayReviewEntry').disabled=replayReviewAtEntry;
+  $('replayReviewExit').disabled=!replayReviewAtEntry;
+  const canvas=$('replayReviewChart');
+  if(canvas.clientWidth){
+    drawReplayChart(canvas,rows.slice(first,last+1),[trade],{
+      stop:trade.initialStop??trade.stop,stopColor:'#b69cf4',
+    });
+  }
+}
+
+$('replayJournalLabel').parentElement.addEventListener('toggle',event=>{
+  if(event.target.open)drawReplayTradeReview();
+});
+
+for(const [id,atEntry] of [['replayReviewEntry',true],['replayReviewExit',false]]){
+  $(id).onclick=()=>{replayReviewAtEntry=atEntry;drawReplayTradeReview();};
+}
+$('replayReviewClose').onclick=()=>{
+  const trade=replayReviewedTrade;
+  replayReviewedTrade=null;
+  $('replayTradeReview').hidden=true;
+  const source=$(replayReviewSource);
+  const button=source.querySelector(`button[data-entry-time="${trade.entryTime}"]`);
+  (button??source.closest('details').querySelector('summary')).focus();
+};
+
+function renderReplay(note=''){
+  const {rows,state,journal,summary,ended,canEnter,dailyEntryBlocked,canAdvanceToNextDay,skippedDays,dailyJournal,pending,exitQueued,pump,exitPlan,riskEstimate,comparison,comparisonSummary}=replay.view();
+  const fills=drawReplayChart($('replayChart'),rows,journal,{
+    position:state.position,stop:exitPlan?state.position.stop:null,
+    stopColor:exitPlan?.trailingActive?'#f3d567':'#f07185',
+  });
+  $('replayTradeMarkers').hidden=!fills;
   const indicators=extendedIndicators(rows);
   const number=value=>Number.isFinite(value)?Number(value.toPrecision(6)):'—';
   const values=(...data)=>data.map(number).join(' / ');
@@ -575,13 +1066,15 @@ function renderReplay(note=''){
     'RSI 6/12/24 '+values(indicators.rsi6,indicators.rsi12,indicators.rsi24)
   ].join(' · ');
   const price=rows.at(-1)[4];
-  ctx.fillStyle='#eee';ctx.font='13px system-ui';ctx.fillText(String(Number(price.toPrecision(7))),width-68,y(price));
   $('replayStopLabel').hidden=$('replayTargetLabel').hidden=$('replayShort').hidden=pump;
   $('replayLong').disabled=$('replayShort').disabled=!canEnter;
   $('replayExit').disabled=ended||exitQueued||!state.position;
   $('replayCancelOrder').hidden=!pending&&!exitQueued;
   $('replayCancelOrder').textContent=exitQueued?'Отменить ручной выход':'Отменить вход';
   $('replayStep').disabled=ended;
+  $('replayNextDay').hidden=!canAdvanceToNextDay&&!(dailyEntryBlocked&&!ended&&!pending&&!state.position);
+  $('replayNextDay').textContent=dailyEntryBlocked?'К следующему дню UTC':'Пропустить день без входа';
+  $('replayNextDay').disabled=!canAdvanceToNextDay;
   $('replayFast').disabled=ended||(!pending&&!state.position);
   $('replayExport').disabled=!journal.length;
   $('replayExport').hidden=!journal.length;
@@ -591,7 +1084,11 @@ function renderReplay(note=''){
     (state.position?`${(state.position.side??'long').toUpperCase()} от ${Number(state.position.entry.toPrecision(7))} · стоп ${number(state.position.stop)}${exitQueued?' · ручной выход запланирован':exitPlan?(exitPlan.timeoutPending?' · выход на следующем открытии':
         exitPlan.trailingActive?' · трейлинг активен':` · до выхода по таймеру ${exitPlan.minutesRemaining} мин`):
         ` · цель ${number(state.position.target)}`}`:
-      pending?'Вход запланирован':'Позиции нет');
+      pending?'Вход запланирован':dailyEntryBlocked&&!ended?'Лимит входов на сутки UTC исчерпан'+
+        (canAdvanceToNextDay?'':' · в истории нет следующего дня'):'Позиции нет');
+  if(exitPlan?.holdMinutesRemaining!==undefined&&!exitQueued){
+    $('replayBalance').textContent+=` · до лимита удержания ${exitPlan.holdMinutesRemaining} мин · закрытие свечи ${new Date(exitPlan.holdCloseTime).toLocaleTimeString('ru-RU')}`;
+  }
   $('replayRisk').hidden=!riskEstimate;
   if(riskEstimate){
     const {estimated,qty,notional,stop,lossAtStop}=riskEstimate;
@@ -614,31 +1111,201 @@ function renderReplay(note=''){
       `Ручное решение: ${money(manual.pnl)} USDT · ${ended?'история закончилась до автоматического выхода':'автоматическая позиция ещё открыта'}`;
   }
   const {closedTrades,closedPnl,winRate,openPnl}=summary;
+  $('replayRunComparison').hidden=!replayBaseline;
+  if(replayBaseline){
+    const previous=replayBaseline;
+    $('replayBaselineResult').textContent=
+      `Предыдущий · ${previous.label} · сделок ${previous.summary.closedTrades} · ${money(previous.summary.closedPnl)} USDT`;
+    $('replayCurrentResult').textContent=
+      `Текущий · ${replayRunStart.label} · сделок ${closedTrades} · ${money(closedPnl)} USDT`;
+    const {status,delta}=replayRunDifference({state,pending,journal,summary});
+    $('replayRunDifference').textContent={
+      in_progress:()=>'Закройте сделки, чтобы сравнить результат по одинаковым входам.',
+      matching_entries:()=>`Разница чистого результата (текущий минус предыдущий) ${money(delta)} USDT`,
+      different_account_settings:()=>'Настройки счёта или издержек различаются. Для сравнения выходов используйте одинаковые настройки счёта.',
+      different_entries:()=>'Входы различаются. По этим результатам нельзя выделить влияние настроек выхода.',
+    }[status]();
+    if($('replayExitDetails').open)renderReplayExitDetails(journal);
+  }
   $('replayJournalLabel').textContent=closedTrades?
     `Журнал реплея · ${closedTrades} · ${money(closedPnl)} USDT`:'Журнал реплея';
   $('replayTradeSummary').textContent=[
     closedTrades?`Закрытые сделки: ${money(closedPnl)} USDT · прибыльных ${rate(winRate)}`:'Закрытых сделок пока нет.',
     openPnl===null?'':`Открытая позиция по последней цене: ${money(openPnl)} USDT`,
+    skippedDays?`Пропущено дней без входа: ${skippedDays}`:'',
   ].filter(Boolean).join(' · ');
+  $('replayDailyJournal').hidden=!dailyJournal.length;
+  const dailyRows=$('replayDailyRows');
+  dailyRows.replaceChildren();
+  for(const entry of dailyJournal.slice(-7).reverse()){
+    const item=document.createElement('li');
+    const date=new Date(entry.day).toISOString().slice(0,10);
+    const outcome=entry.status==='closed'?`${entry.reason} · ${money(entry.pnl)} USDT`:
+      entry.status==='open'?'Позиция открыта':'Пропуск без входа';
+    item.textContent=`${date} · ${outcome}`;
+    dailyRows.append(item);
+  }
+  $('replayDailyExport').textContent=dailyJournal.length>7?
+    `Скачать все дни CSV · ${dailyJournal.length}`:'Скачать дневной журнал CSV';
   $('replayStatus').textContent=note;
+  renderReplayJournal(journal);
+  updateReplayReviewMatch(journal);
+}
+
+function replayTradeReviewButton(trade,source,runLabel=''){
+  const button=document.createElement('button');
+  button.type='button';
+  button.textContent=new Date(trade.reportedExitTime).toLocaleString('ru-RU');
+  button.setAttribute('aria-label',`Разобрать сделку с выходом ${button.textContent}`);
+  button.dataset.entryTime=trade.entryTime;
+  button.onclick=()=>openReplayTradeReview(trade,source,runLabel);
+  return button;
+}
+
+function openReplayTradeReview(trade,source,runLabel){
+  replayReviewedTrade=trade;
+  replayReviewSource=source;
+  replayReviewAtEntry=false;
+  const review=$('replayTradeReview');
+  $(source).closest('details').append(review);
+  review.hidden=false;
+  const stop=Number((trade.initialStop??trade.stop).toPrecision(8));
+  const duration=(trade.reportedExitTime-trade.entryTime)/60000;
+  const holding=trade.reason==='Лимит времени'?`удержание ${duration} мин до закрытия свечи`:duration===0?'вход и выход на одной свече':`между свечами входа и выхода ${duration} мин`;
+  const prefix=runLabel?`${runLabel} · `:'';
+  const exitTime=new Date(trade.reportedExitTime).toLocaleString('ru-RU');
+  $('replayTradeReviewSummary').textContent=
+    `${prefix}Вход ${new Date(trade.entryTime).toLocaleString('ru-RU')} по ${trade.entry} · выход ${exitTime} по ${trade.exitPrice} · ${trade.reason} · ${money(trade.pnl)} USDT · начальный стоп ${stop} (пунктир) · ${holding}`;
+  updateReplayReviewMatch(replay.view().journal);
+  drawReplayTradeReview();
+  $('replayReviewClose').focus();
+}
+
+const replayEntryNotional=trade=>trade.entry*trade.qty;
+
+function updateReplayReviewMatch(journal){
+  const button=$('replayReviewOtherRun');
+  const pair=$('replayReviewPair');
+  pair.hidden=true;
+  button.hidden=true;
+  button.onclick=null;
+  if(!replayReviewedTrade||replayReviewSource==='replayJournal'||!replayBaseline)return;
+  const fromPrevious=replayReviewSource==='replayPreviousExits';
+  const otherJournal=fromPrevious?journal:replayBaseline.journal;
+  const match=otherJournal.find(trade=>sameReplayEntry(replayReviewedTrade,trade));
+  if(!match)return;
+  const previous=fromPrevious?replayReviewedTrade:match;
+  const current=fromPrevious?match:replayReviewedTrade;
+  const previousReturn=previous.pnl/replayEntryNotional(previous);
+  const currentReturn=current.pnl/replayEntryNotional(current);
+  for(const [id,label,trade,netReturn] of [
+    ['replayReviewPairPrevious','Предыдущий',previous,previousReturn],
+    ['replayReviewPairCurrent','Текущий',current,currentReturn],
+  ]){
+    const time=new Date(trade.reportedExitTime).toLocaleString('ru-RU');
+    const price=Number(trade.exitPrice.toPrecision(8));
+    $(id).textContent=`${label} · ${time} · ${trade.reason} по ${price} · ${money(trade.pnl)} USDT · ${rate(netReturn)} от номинала входа`;
+  }
+  $('replayReviewPairDifference').textContent=sameReplayAccount()?
+    `Разница P/L (текущий минус предыдущий) ${money(current.pnl-previous.pnl)} USDT · ${((currentReturn-previousReturn)*100).toFixed(2)} п. п.`+
+      (current.qty===previous.qty?'':' · размеры позиций различаются'):
+    'Настройки счёта или издержек различаются. Для сравнения P/L используйте одинаковые настройки счёта.';
+  pair.hidden=false;
+  button.hidden=false;
+  button.textContent=fromPrevious?'Тот же вход в текущем прогоне':'Тот же вход в предыдущем прогоне';
+  button.onclick=()=>{
+    if(fromPrevious)openReplayTradeReview(match,'replayCurrentExits','Текущий прогон');
+    else openReplayTradeReview(match,'replayPreviousExits','Предыдущий прогон');
+    button.focus();
+  };
+}
+
+function replayJournalFilter(){
+  const result=$('replayJournalResult').value;
+  const reason=$('replayJournalReason').value;
+  return {
+    active:!!(result||reason),
+    include:trade=>(!reason||trade.reason===reason)&&
+      (!result||result===(trade.pnl>0?'profit':trade.pnl<0?'loss':'flat')),
+  };
+}
+
+function renderReplayJournal(journal){
+  const reasonSelect=$('replayJournalReason');
+  const existingReasons=new Set(Array.from(reasonSelect.options,option=>option.value));
+  for(const reason of new Set(journal.map(trade=>trade.reason))){
+    if(!existingReasons.has(reason))reasonSelect.add(new Option(reason,reason));
+  }
+  const {active,include}=replayJournalFilter();
+  const matches=active?journal.filter(include):journal;
+  const end=matches.length-replayJournalPage*replayJournalPageSize;
+  const start=Math.max(0,end-replayJournalPageSize);
+  $('replayJournalFilters').hidden=!journal.length;
+  $('replayFilteredExport').hidden=!active;
+  $('replayFilteredExport').disabled=!matches.length;
+  $('replayJournalFilterStatus').hidden=!active;
+  $('replayJournalFilterStatus').textContent=matches.length?
+    `По фильтрам: ${matches.length} из ${journal.length} · чистый P/L ${money(matches.reduce((total,trade)=>total+trade.pnl,0))} USDT`:'По выбранным фильтрам сделок нет.';
+  $('replayJournalPages').hidden=matches.length<=replayJournalPageSize;
+  $('replayJournalNewer').disabled=replayJournalPage===0;
+  $('replayJournalOlder').disabled=start===0;
+  $('replayJournalRange').textContent=matches.length?
+    `Сделки ${matches.length-end+1}–${matches.length-start} из ${matches.length}`:'';
   $('replayJournal').replaceChildren();
-  for(const item of journal.slice(-10).reverse()){
+  for(const item of matches.slice(start,end).reverse()){
     const row=$('replayJournal').insertRow();
-    for(const value of [new Date(item.exitTime).toLocaleString('ru-RU'),item.reason,money(item.pnl),item.netR.toFixed(2),item.favorableR.toFixed(2)]){
+    row.insertCell().append(replayTradeReviewButton(item,'replayJournal'));
+    for(const value of [item.reason,money(item.pnl),item.netR.toFixed(2),item.favorableR.toFixed(2)]){
       row.insertCell().textContent=value;
     }
   }
 }
 
+for(const id of ['replayJournalResult','replayJournalReason']){
+  $(id).onchange=()=>{
+    replayJournalPage=0;
+    if(replayReviewSource==='replayJournal'){
+      replayReviewedTrade=null;
+      $('replayTradeReview').hidden=true;
+    }
+    renderReplayJournal(replay.view().journal);
+  };
+}
+
+for(const [id,direction] of [['replayJournalNewer',-1],['replayJournalOlder',1]]){
+  $(id).onclick=()=>{
+    replayJournalPage+=direction;
+    renderReplayJournal(replay.view().journal);
+    if($(id).disabled){
+      $(direction===1?'replayJournalNewer':'replayJournalOlder').focus();
+    }
+  };
+}
+
 window.addEventListener('resize',()=>{
-  if(replay&&activeWorkspace==='replayDialog'&&!$('replayRun').hidden)renderReplay($('replayStatus').textContent);
+  if(replay&&activeWorkspace==='replayDialog'&&!$('replayRun').hidden){
+    renderReplay($('replayStatus').textContent);
+    drawReplayTradeReview();
+  }
 });
 
-function startReplay(rows,duration,time,note,fundingEvents,symbol){
+function readReplayPumpSettings(){
+  for(const id of replayPumpFields){
+    if(!$(id).checkValidity()){
+      $('replayPumpSettings').open=true;
+      $(id).reportValidity();
+      throw new RangeError('Проверьте параметры выхода Pump Pullback.');
+    }
+  }
+  return {sl:percent('replayPumpStop'),activation:percent('replayPumpActivation'),
+    distance:percent('replayPumpDistance'),activationTimeout:Number($('replayPumpMinutes').value)*60000};
+}
+
+function startReplay(rows,duration,time,note,fundingEvents,symbol,baseline=null){
   const pump=$('replayPumpExit').checked;
   if(!pump&&(!$('replayTimeLimit').reportValidity()||$('replayTimeLimit').value===''))return;
   const breakEven=$('replayBreakEven').checked;
-  const maxHoldMinutes=Number($('replayTimeLimit').value);
+  const maxHoldMinutes=Number($(pump?'replayPumpHold':'replayTimeLimit').value);
   for (const id of replayAccountFields) {
     const field=$(id);
     if (!field.checkValidity()) {
@@ -648,14 +1315,33 @@ function startReplay(rows,duration,time,note,fundingEvents,symbol){
       return;
     }
   }
+  const pumpSettings=pump?readReplayPumpSettings():undefined;
   saveReplayPreferences();
-  const settings={...config(),balance:Number($('replayInitialBalance').value),risk:percent('replayRiskPercent'),
+  const simulatorSettings=config();
+  const exposure=$('replayExposure').value===''?simulatorSettings.exposure:percent('replayExposure');
+  const settings={...simulatorSettings,balance:Number($('replayInitialBalance').value),risk:percent('replayRiskPercent'),exposure,
     fee:percent('replayFee'),slippage:percent('replaySlippage')};
-  replay=createManualReplay(rows,duration,time,settings,{fundingEvents,breakEven,maxHoldMinutes:pump?0:maxHoldMinutes,pump});
+  const oneEntryPerDay=$('replayDailyEntry').checked;
+  replay=createManualReplay(rows,duration,time,settings,{fundingEvents,breakEven,maxHoldMinutes,pump,pumpSettings,oneEntryPerDay});
   replaySymbol=symbol;
   const exitLabel=pump?'Pump Pullback · Лонг':(breakEven?'Безубыток +1R':'Фиксированный стоп')+
     (maxHoldMinutes?` · Лимит ${maxHoldMinutes} мин`:'');
-  $('replaySource').textContent=`${symbol??'История'} · ${duration/60000} мин · ${exitLabel}`;
+  const sourceLabel=`${symbol??'История'} · ${duration/60000} мин · ${exitLabel}`;
+  const profileLabel=pump?
+    `Pump Pullback · стоп ${$('replayPumpStop').value}% · активация +${$('replayPumpActivation').value}% · отступ ${$('replayPumpDistance').value}% · таймер ${$('replayPumpMinutes').value} мин${maxHoldMinutes?` · удержание до ${maxHoldMinutes} мин`:''}`:
+    exitLabel;
+  const label=`${profileLabel} · депозит ${settings.balance} USDT · риск ${$('replayRiskPercent').value}% · лимит позиции ${Number((settings.exposure*100).toFixed(2))}% · комиссия ${$('replayFee').value}% · проскальзывание ${$('replaySlippage').value}%${oneEntryPerDay?' · один вход в сутки UTC':''}`;
+  replayRunStart={rows,duration,time,fundingEvents,symbol,sourceLabel,label,settings};
+  replayBaseline=baseline;
+  replayJournalPage=0;
+  $('replayJournalResult').value='';
+  $('replayJournalReason').length=1;
+  $('replayJournalReason').value='';
+  replayReviewedTrade=null;
+  $('replayTradeReview').hidden=true;
+  $('replayExitDetails').open=false;
+  $('replaySource').textContent=sourceLabel;
+  $('replayPreviousActions').hidden=true;
   $('replaySetup').hidden=true;
   $('replayRun').hidden=false;
   $('replaySetupBack').hidden=false;
@@ -664,9 +1350,10 @@ function startReplay(rows,duration,time,note,fundingEvents,symbol){
 }
 
 const replayPreferencesKey='trading.replay.preferences.v1';
-const replayAccountFields=['replayInitialBalance','replayRiskPercent','replayFee','replaySlippage'];
+const replayAccountFields=['replayInitialBalance','replayRiskPercent','replayExposure','replayFee','replaySlippage'];
+const replayPumpFields=['replayPumpStop','replayPumpActivation','replayPumpDistance','replayPumpMinutes','replayPumpHold'];
 const replayPreferenceFields=[
-  'replayLinearSymbol','replayLinearInterval','replayPumpExit',...replayAccountFields,
+  'replayLinearSymbol','replayLinearInterval','replayPumpExit','replayDailyEntry',...replayAccountFields,...replayPumpFields,
   'replayBreakEven','replayTimeLimit',
 ];
 
@@ -689,7 +1376,7 @@ function restoreReplayPreferences(){
     if(field.type==='checkbox')field.checked=value;
     else field.value=value;
   }
-  $('replayExitSettings').hidden=$('replayPumpExit').checked;
+  updateReplayProfileFields();
 }
 
 function saveReplayPreferences(){
@@ -706,19 +1393,30 @@ for(const id of replayPreferenceFields)$(id).addEventListener('change',saveRepla
 
 function useReplayAccountDefaults(){
   for(const id of replayAccountFields)$(id).value=$(id).defaultValue;
+  $('replayDailyEntry').checked=false;
 }
 $('replayResetAccount').onclick=()=>{
   useReplayAccountDefaults();
   saveReplayPreferences();
-  $('replayStatus').textContent='Депозит, риск и издержки возвращены к значениям по умолчанию.';
+  $('replayStatus').textContent='Настройки счёта возвращены к значениям по умолчанию. Лимит позиции берётся из симулятора.';
 };
-$('replayPumpPreset').onclick=()=>{
+function applyReplayPumpPreset({research=false}={}){
   useReplayAccountDefaults();
+  for(const id of replayPumpFields)$(id).value=$(id).defaultValue;
   $('replayPumpExit').checked=true;
-  $('replayExitSettings').hidden=true;
+  if(research){
+    $('replayExposure').value='25';
+    $('replayDailyEntry').checked=true;
+    $('replayFee').value='0.1';
+  }
+  updateReplayProfileFields();
   saveReplayPreferences();
-  $('replayStatus').textContent='Установлен профиль Pump Pullback: 50 USDT, риск 1%.';
-};
+  $('replayStatus').textContent=research?
+    'Настройки исследования: 50 USDT, риск 1%, лимит позиции 25%.':
+    'Установлен профиль Pump Pullback: 50 USDT, риск 1%.';
+}
+$('replayPumpPreset').onclick=()=>applyReplayPumpPreset();
+$('replayResearchPreset').onclick=()=>applyReplayPumpPreset({research:true});
 
 let replayPrepared=false;
 $('openReplay').onclick=()=>{
@@ -743,9 +1441,12 @@ $('openReplay').onclick=()=>{
     $('replayHistoryFrom').value=new Date(end-14*86400000).toISOString().slice(0,16);
   }
 };
-$('replayPumpExit').onchange=()=>{
-  $('replayExitSettings').hidden=$('replayPumpExit').checked;
-};
+function updateReplayProfileFields(){
+  const pump=$('replayPumpExit').checked;
+  $('replayExitSettings').hidden=pump;
+  $('replayPumpSettings').hidden=!pump;
+}
+$('replayPumpExit').onchange=updateReplayProfileFields;
 $('replaySetupBack').onclick=()=>{
   $('replaySetup').hidden=false;
   $('replayRun').hidden=true;
@@ -753,8 +1454,31 @@ $('replaySetupBack').onclick=()=>{
   const history=replayHistory;
   if(history) $('replaySource').textContent=`${history.symbol} · ${history.duration/60000} мин · `+
     `${new Date(history.rows[0][0]).toLocaleString('ru-RU')} — ${new Date(history.rows.at(-1)[0]).toLocaleString('ru-RU')}`;
-  $('replayStatus').textContent='';
+  const current=replay?.view();
+  $('replayPreviousActions').hidden=!current;
+  $('replayPreviousExport').hidden=!current?.journal.length;
+  $('replaySameStart').disabled=!!(current?.state.position||current?.pending||current?.exitQueued);
+  $('replayStatus').textContent='Настройки применятся при новом запуске. CSV текущего повтора можно скачать перед стартом.';
   window.scrollTo(0,0);
+};
+$('replayResume').onclick=()=>{
+  if(!replayRunStart||!replay)return;
+  $('replaySetup').hidden=true;
+  $('replayRun').hidden=false;
+  $('replaySetupBack').hidden=false;
+  $('replaySource').textContent=replayRunStart.sourceLabel;
+  window.scrollTo(0,0);
+  renderReplay('Текущий повтор продолжен.');
+};
+$('replaySameStart').onclick=()=>{
+  if(!replayRunStart||!replay)return;
+  const current=replay.view();
+  if(current.state.position||current.pending||current.exitQueued)return;
+  const {rows,duration,time,fundingEvents,symbol,label,settings}=replayRunStart;
+  const baseline=current.journal.length?{journal:current.journal,summary:current.summary,label,settings}:null;
+  try{
+    startReplay(rows,duration,time,'Повтор с той же свечи. История уже могла быть просмотрена.',fundingEvents,symbol,baseline);
+  }catch(error){$('replayStatus').textContent=error.message;}
 };
 function showLinearReplayHistory(data){
   replayHistory=validateLinearReplay(data);
@@ -891,8 +1615,8 @@ $('replayRandom').onclick=()=>{
     if(!replayHistory)return;
     const {rows,duration,fundingEvents,symbol}=replayHistory;
     const pump=$('replayPumpExit').checked;
-    const maxHoldMinutes=pump?0:Number($('replayTimeLimit').value);
-    const time=randomReplayStart(rows,duration,{pump,maxHoldMinutes});
+    const maxHoldMinutes=Number($(pump?'replayPumpHold':'replayTimeLimit').value);
+    const time=randomReplayStart(rows,duration,{pump,maxHoldMinutes,pumpSettings:pump?readReplayPumpSettings():undefined});
     startReplay(rows,duration,time,'Случайный старт. Будущие свечи скрыты.',fundingEvents,symbol);
   }catch(error){$('replayStatus').textContent=error.message;}
 };
@@ -919,16 +1643,84 @@ for(const [id,side] of [['replayLong','long'],['replayShort','short']]){
     }catch(error){$('replayStatus').textContent=error.message;}
   };
 }
-$('replayExport').onclick=()=>{
+function replayCsvRows(rows){
+  return rows.map(row=>row.map(value=>
+    typeof value==='string'?'"'+value.replaceAll('"','""')+'"':value??'').join(',')).join('\r\n');
+}
+function saveReplayCsv(csv,filename){
+  const blob=new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'});
+  const url=URL.createObjectURL(blob),anchor=document.createElement('a');
+  anchor.href=url;
+  anchor.download=filename;
+  anchor.click();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+$('replayDailyExport').onclick=()=>{
+  const {dailyJournal}=replay.view();
+  if(!dailyJournal.length)return;
+  const symbol=replaySymbol??'history';
+  const date=time=>time===undefined?null:new Date(time).toISOString();
+  const header=['symbol','day_utc','status','entry_utc','exit_utc','net_pnl_usdt','exit_reason'];
+  const records=dailyJournal.map(entry=>[
+    symbol,date(entry.day).slice(0,10),entry.status,date(entry.entryTime),date(entry.exitTime),
+    entry.pnl,entry.reason,
+  ]);
+  saveReplayCsv(replayCsvRows([header,...records]),'replay-days-'+symbol.replaceAll('/','-')+'.csv');
+};
+
+function downloadReplayCsv(){
   if(!replay || !replay.view().journal.length)return;
   try{
-    const blob=new Blob(['\uFEFF',replay.journalCsv(replaySymbol)],{type:'text/csv;charset=utf-8'});
-    const url=URL.createObjectURL(blob),anchor=document.createElement('a');
-    anchor.href=url;
-    anchor.download='replay-'+replaySymbol.replaceAll('/','-')+'.csv';
-    anchor.click();
-    setTimeout(()=>URL.revokeObjectURL(url),60000);
+    saveReplayCsv(replay.journalCsv(replaySymbol),'replay-'+replaySymbol.replaceAll('/','-')+'.csv');
   }catch(error){$('replayStatus').textContent=error.message;}
+}
+$('replayExport').onclick=$('replayPreviousExport').onclick=downloadReplayCsv;
+$('replayFilteredExport').onclick=()=>{
+  const {active,include}=replayJournalFilter();
+  if(!active||!replay?.view().journal.some(include))return;
+  try{
+    saveReplayCsv(replay.journalCsv(replaySymbol,include),'replay-filtered-'+replaySymbol.replaceAll('/','-')+'.csv');
+  }catch(error){$('replayStatus').textContent=error.message;}
+};
+$('replayRunComparisonExport').onclick=()=>{
+  if(!replayBaseline)return;
+  const current=replay.view();
+  const {status,delta}=replayRunDifference(current);
+  const {symbol,duration,time,label}=replayRunStart;
+  const fields=['symbol','timeframe_minutes','start_utc','current_candle_utc','previous_settings',
+    'previous_closed_trades','previous_net_pnl_usdt','current_settings','current_closed_trades',
+    'current_net_pnl_usdt','comparison_status','current_minus_previous_usdt'];
+  const values=[symbol,duration/60000,new Date(time).toISOString(),
+    new Date(current.rows.at(-1)[0]).toISOString(),replayBaseline.label,
+    replayBaseline.summary.closedTrades,replayBaseline.summary.closedPnl,label,current.summary.closedTrades,
+    current.summary.closedPnl,status,delta];
+  saveReplayCsv(replayCsvRows([fields,values]),'replay-comparison-'+(symbol??'history').replaceAll('/','-')+'.csv');
+};
+
+$('replayComparisonTradesExport').onclick=()=>{
+  if(!replayBaseline)return;
+  const {symbol,duration}=replayRunStart;
+  const fields=['run','trade_number','symbol','timeframe_minutes','side','entry_utc','exit_utc',
+    'entry_price','exit_price','initial_stop','quantity','net_pnl_usdt','net_r','exit_reason',
+    'entry_notional_usdt','net_return_on_entry_notional_pct','matching_trade_number'];
+  const previous=replayBaseline.journal;
+  const current=replay.view().journal;
+  const numberByEntryTime=journal=>new Map(journal.map((trade,index)=>[trade.entryTime,index+1]));
+  const records=[];
+  for(const [run,journal,other] of [['previous',previous,current],['current',current,previous]]){
+    const otherNumbers=numberByEntryTime(other);
+    journal.forEach((trade,index)=>{
+      const otherNumber=otherNumbers.get(trade.entryTime);
+      const matchingNumber=otherNumber&&sameReplayEntry(trade,other[otherNumber-1])?otherNumber:null;
+      const notional=replayEntryNotional(trade);
+      records.push([
+        run,index+1,symbol,duration/60000,trade.side??'long',new Date(trade.entryTime).toISOString(),
+        new Date(trade.reportedExitTime).toISOString(),trade.entry,trade.exitPrice,trade.initialStop??trade.stop,
+        trade.qty,trade.pnl,trade.netR,trade.reason,notional,(trade.pnl/notional)*100,matchingNumber,
+      ]);
+    });
+  }
+  saveReplayCsv(replayCsvRows([fields,...records]),'replay-comparison-trades-'+(symbol??'history').replaceAll('/','-')+'.csv');
 };
 
 $('replayComparisonFast').onclick=()=>{
@@ -964,6 +1756,13 @@ document.addEventListener('keydown',event=>{
   button.click();
 });
 
+$('replayNextDay').onclick=()=>{
+  const {dailyEntryBlocked}=replay.view();
+  if(!replay.runToNextDay())return;
+  renderReplay(dailyEntryBlocked?'Следующий вход относится к новым суткам UTC.':'День пропущен. Первая свеча следующего дня скрыта.');
+  $('replayStep').focus();
+};
+
 for(const [id,action] of [['replayStep','step'],['replayFast','runToExit']]){
   $(id).onclick=()=>{
     const result=replay[action]();
@@ -978,6 +1777,34 @@ for(const [id,action] of [['replayStep','step'],['replayFast','runToExit']]){
 
 let paper = null;
 const paperStorageKey = 'trading.paper.v1';
+const paperEventLimit = 20;
+
+function recordPaperEvent(message, time = Date.now()) {
+  paper.events ??= [];
+  paper.events.push({ time, message });
+  if (paper.events.length > paperEventLimit) paper.events.shift();
+}
+
+function recordPaperExecution(before, time) {
+  const { engine } = paper;
+  const after = engine.snapshot();
+  const closed = after.trades > before.trades ? engine.journal().slice(before.trades) : [];
+  const opened = !before.position && (after.position || closed[0]);
+  if (opened) recordPaperEvent(`Открыта позиция ${(opened.side ?? 'long').toUpperCase()} по ${opened.entry.toPrecision(7)}`, time);
+  for (const trade of closed) recordPaperEvent(`Позиция закрыта · ${trade.reason} · ${money(trade.pnl)} ${paper.quoteCoin ?? marketUnits(paper.symbol, 'spot').quoteCoin}`, time);
+  for (const [field, label] of [['dailyHalted', 'Дневной лимит потерь'], ['weeklyHalted', 'Недельный лимит потерь'], ['halted', 'Лимит просадки']]) {
+    if (after[field] && !before[field]) recordPaperEvent(label + ' заблокировал новые входы', time);
+  }
+}
+
+function markPaperDataUnavailable(note) {
+  if (!paper.marketUnavailable) {
+    paper.marketUnavailable = true;
+    recordPaperEvent('Рыночные данные недоступны');
+    note = savePaper() || note;
+  }
+  renderPaper(note);
+}
 
 function savePaper() {
   const { engine, ...session } = paper;
@@ -995,7 +1822,7 @@ function restorePaper() {
     if (!raw) return;
     const { checkpoint, ...session } = JSON.parse(raw);
     const { symbol, period, strategy, last, firstEntry, active, settings, mode = 'auto', pending } = session;
-    if (!pairs.includes(symbol) || !Object.hasOwn(intervalCodes, period) ||
+    if (!isSpotSymbol(symbol) || !Object.hasOwn(intervalCodes, period) ||
       !Object.hasOwn(strategies, strategy) || !['auto','manual'].includes(mode) ||
       (pending != null && (!active || mode !== 'manual' ||
         !['long','short'].includes(pending.side) || !Number.isSafeInteger(pending.time) ||
@@ -1007,9 +1834,12 @@ function restorePaper() {
       throw Error('Повреждено сохранение');
     }
     const engine = createPaper(settings, checkpoint, {allowShort:mode==='manual',futuresMargin:mode==='manual'});
-    paper = { ...session, mode, engine };
+    const events = Array.isArray(session.events) ? session.events.slice(-paperEventLimit).filter(event =>
+      Number.isSafeInteger(event?.time) && event.time >= 0 && event.time <= 8.64e15 && typeof event.message === 'string') : [];
+    paper = { ...session, mode, engine, events, marketUnavailable: session.marketUnavailable === true };
     $('paperMode').value = mode;
     if (active) {
+      if (![...$('symbol').options].some(option => option.value === symbol)) $('symbol').add(new Option(symbol, symbol));
       $('symbol').value = symbol;
       $('interval').value = period;
       $('strategyType').value = strategy;
@@ -1023,7 +1853,13 @@ function restorePaper() {
 }
 function renderPaper(note = '') {
   const { engine, symbol, period, strategy } = paper;
+  const { baseCoin, quoteCoin } = paper.quoteCoin ? paper : marketUnits(symbol, 'spot');
+  $('paperPnlUnit').textContent = 'P/L, ' + quoteCoin;
   const state = engine.snapshot();
+  const journal = engine.journal();
+  const { netProfit, winRate } = tradeMetrics(journal);
+  $('paperJournalCsv').disabled = journal.length === 0;
+  $('paperReportJson').disabled = false;
   $('killSwitch').disabled = !paper.active || state.killSwitch;
   const manual = paper.mode === 'manual';
   $('paperMode').disabled = paper.active;
@@ -1034,8 +1870,9 @@ function renderPaper(note = '') {
   const status = [
     `${symbol} · ${period} · ${manual?'Ручной вход':strategies[strategy]}`,
     paper.pending ? `Ожидает ${paper.pending.side.toUpperCase()} · стоп ${paper.pending.stop} · цель ${paper.pending.target}` : '',
-    `Средства ${money(state.equity)} USDT · свободно ${money(state.cash)} USDT · просадка ${rate(state.maxDrawdown)}`,
-    state.position ? `Открыта ${(state.position.side??'long').toUpperCase()} · вход ${state.position.entry.toPrecision(7)} · стоп ${state.position.stop.toPrecision(7)} · цель ${state.position.target.toPrecision(7)}` : 'Открытой позиции нет',
+    `Средства ${money(state.equity)} ${quoteCoin} · свободно ${money(state.cash)} ${quoteCoin} · просадка ${rate(state.maxDrawdown)}`,
+    journal.length ? `Закрыто сделок: ${journal.length} · чистый результат ${money(netProfit)} ${quoteCoin} · прибыльных ${rate(winRate)}` : 'Закрытых сделок пока нет',
+    state.position ? `Открыта ${(state.position.side??'long').toUpperCase()} · объём ${state.position.qty.toPrecision(7)} ${baseCoin} · вход ${state.position.entry.toPrecision(7)} · стоп ${state.position.stop.toPrecision(7)} · цель ${state.position.target.toPrecision(7)}` : 'Открытой позиции нет',
     state.killSwitch ? 'Аварийная остановка. Новые входы отключены до конца сессии.' : '',
     state.dailyHalted ? 'Достигнут дневной лимит потерь UTC.' : '',
     state.weeklyHalted ? 'Достигнут недельный лимит потерь UTC.' : '',
@@ -1043,15 +1880,52 @@ function renderPaper(note = '') {
     note,
   ];
   $('paperStatus').textContent = status.filter(Boolean).join('\n');
+  const events = paper.events ?? [];
+  const latestEvent = events.at(-1);
+  const eventStatus = latestEvent?.message ?? '';
+  if ($('paperEventStatus').textContent !== eventStatus) $('paperEventStatus').textContent = eventStatus;
+  const visibleEvents = events.length ? events.slice().reverse() : [{time: null, message: 'Событий пока нет.'}];
+  $('paperEvents').replaceChildren(...visibleEvents.map(({time, message}) => {
+    const item = document.createElement('li');
+    item.textContent = time === null ? message : new Date(time).toLocaleString('ru-RU') + ' · ' + message;
+    return item;
+  }));
   const body = $('paperJournal');
   body.replaceChildren();
-  for (const trade of engine.journal().slice(-10).reverse()) {
+  const recent = journal.slice(-10).reverse();
+  $('paperJournalCaption').textContent = journal.length > recent.length
+    ? `Последние ${recent.length} из ${journal.length} закрытых сделок` : 'Последние виртуальные сделки';
+  for (const trade of recent) {
     const row = body.insertRow();
     for (const value of [new Date(trade.exitTime).toLocaleString('ru-RU'), trade.reason, money(trade.pnl)]) {
       row.insertCell().textContent = value;
     }
   }
 }
+
+function downloadPaperReport(blob, suffix) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${paper.symbol}-${paper.period}-paper-${suffix}`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+$('paperJournalCsv').onclick = () => {
+  const journal = paper?.engine.journal();
+  if (!journal?.length) return;
+  downloadPaperReport(new Blob([paperJournalCsv(paper.symbol, journal)], { type: 'text/csv;charset=utf-8' }), 'journal.csv');
+};
+
+$('paperReportJson').onclick = () => {
+  if (!paper) return;
+  const { engine, symbol, period, strategy, mode, active, settings, last, pending } = paper;
+  const journal = engine.journal();
+  const report = { version: 1, mode: 'paper', symbol, period, strategy, sessionMode: mode, active,
+    lastBarOpen: last, settings, account: engine.snapshot(), pending: pending ?? null, metrics: tradeMetrics(journal), journal, events: paper.events ?? [] };
+  downloadPaperReport(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }), 'report.json');
+};
 
 function updatePaper(symbol, period) {
   if (!paper?.active) return;
@@ -1067,6 +1941,7 @@ function updatePaper(symbol, period) {
     let manualNote='';
     if(paper.pending&&Date.now()>=paper.pending.time+2*duration){
       paper.pending=null;
+      recordPaperEvent('Срок ручной заявки истёк');
       manualNote=savePaper()||'Запланированный вход истёк: свеча не получена вовремя.';
     }
     if (index >= 0) {
@@ -1081,9 +1956,10 @@ function updatePaper(symbol, period) {
       for (let i = index; i < rows.length; i++) {
         const row=rows[i];
         if(row[0]>=paper.firstEntry){
+          const before=paper.engine.snapshot();
           if(paper.mode==='manual'){
             const order=paper.pending?.time===row[0]?paper.pending:null;
-            const trades=order?paper.engine.snapshot().trades:0;
+            const trades=before.trades;
             paper.engine.step(row,order?{side:order.side,risk:Math.abs(row[1]-order.stop),levels:order}:null);
             if(order){
               paper.pending=null;
@@ -1091,22 +1967,30 @@ function updatePaper(symbol, period) {
               manualNote=result.position||result.trades>trades
                 ?'Ручной вход исполнен по модели.'
                 :'Вход отменён: цена открытия или лимиты не позволяют исполнить сценарий.';
+              if (!result.position && result.trades === trades) recordPaperEvent('Ручной вход отклонён', row[0] + duration);
             }
           }else{
             advance(paper.engine, rows, i, paper.strategy, {allowEntry: liveEntryAllowed(row[0])});
           }
+          recordPaperExecution(before, row[0] + duration);
         }
         paper.last = row[0];
       }
     }
-    renderPaper((index >= 0 && savePaper()) || manualNote || (paper.mode==='manual'||liveEntryAllowed(Date.now()) ? 'Ожидаем следующую закрытую свечу.' : 'NO TRADE · Новые входы заблокированы; защитные выходы по проверенным свечам действуют.'));
+    const recovered = paper.marketUnavailable === true;
+    if (recovered) {
+      paper.marketUnavailable = false;
+      recordPaperEvent('Рыночные данные восстановлены');
+    }
+    renderPaper(((index >= 0 || recovered) && savePaper()) || manualNote || (paper.mode==='manual'||liveEntryAllowed(Date.now()) ? 'Ожидаем следующую закрытую свечу.' : 'NO TRADE · Новые входы заблокированы; защитные выходы по проверенным свечам действуют.'));
   } catch (error) {
-    renderPaper(error.message);
+    markPaperDataUnavailable(error.message);
   }
 }
 
 $('paperStart').onclick = () => {
   try {
+    if (selectedCategory() !== 'spot') throw Error('Для этой виртуальной сессии выберите Spot.');
     const rows = closedCandles();
     validateHistory(rows);
     const symbol = $('symbol').value, period = $('interval').value;
@@ -1119,8 +2003,9 @@ $('paperStart').onclick = () => {
     const mode=$('paperMode').value;
     if(mode==='manual'&&duration>900000)throw Error('Для ручной сессии выберите 1, 5 или 15 минут.');
     const engine = createPaper(settings,undefined,{allowShort:mode==='manual',futuresMargin:mode==='manual'});
-    paper = { engine, settings, symbol, period, mode, strategy: $('strategyType').value, last,
+    paper = { engine, settings, symbol, period, mode, ...marketUnits(symbol), strategy: $('strategyType').value, last,
       firstEntry: Math.ceil(Date.now() / duration) * duration, active: true };
+    recordPaperEvent('Виртуальная сессия запущена');
     $('paperStart').disabled = true;
     $('paperStop').disabled = false;
     renderPaper(savePaper() || 'Ожидаем следующую закрытую свечу.');
@@ -1135,7 +2020,7 @@ $('paperMode').onchange=()=>{
 function queueManual(side){
   if(!paper?.active||paper.mode!=='manual'||paper.pending||!paper.engine.canEnter())return;
   try{
-    if(paper.symbol!==$('symbol').value||paper.period!==$('interval').value)throw Error('Выберите пару и период этой сессии.');
+    if(selectedCategory()!=='spot'||paper.symbol!==$('symbol').value||paper.period!==$('interval').value)throw Error('Выберите пару и период этой сессии.');
     const duration=intervalMs(intervalCodes[paper.period]),now=Date.now();
     const rows=validateSnapshot(closedCandles(),duration,now);
     const stop=Number($('paperManualStop').value),target=Number($('paperManualTarget').value);
@@ -1145,6 +2030,7 @@ function queueManual(side){
       throw Error('Стоп и цель должны быть по разные стороны последней закрытой цены.');
     }
     paper.pending={side,stop,target,time:Math.floor(now/duration)*duration+duration};
+    recordPaperEvent('Запланирован ручной вход ' + side.toUpperCase());
     renderPaper(savePaper()||'Вход запланирован. Оставьте вкладку открытой.');
   }catch(error){renderPaper(error.message);}
 }
@@ -1153,6 +2039,7 @@ $('paperManualShort').onclick=()=>queueManual('short');
 $('paperManualCancel').onclick=()=>{
   if(!paper?.pending)return;
   paper.pending=null;
+  recordPaperEvent('Ручная заявка отменена');
   renderPaper(savePaper()||'Вход отменён.');
 };
 
@@ -1160,14 +2047,19 @@ $('killSwitch').onclick = () => {
   if (!paper?.active) return;
   paper.pending=null;
   paper.engine.setKillSwitch(true);
+  recordPaperEvent('Аварийная остановка новых входов');
   renderPaper(savePaper() || 'Защитные выходы открытой позиции действуют.');
 };
 
 $('paperStop').onclick = () => {
+  if (!paper?.active) return;
+  const before = paper.engine.snapshot();
   paper.engine.finish();
+  recordPaperExecution(before, Date.now());
+  recordPaperEvent('Виртуальная сессия завершена');
   paper.active = false;
   paper.pending=null;
-  $('paperStart').disabled = false;
+  $('paperStart').disabled = selectedCategory() !== 'spot';
   $('paperStop').disabled = true;
   renderPaper(savePaper() || 'Сессия закрыта по последней обработанной цене.');
 };
@@ -1184,18 +2076,19 @@ $('flowRefresh').onclick = async () => {
   const symbol = $('symbol').value;
   $('flowRefresh').disabled = true;
   flowResult.textContent = 'Загрузка ' + symbol;
-  const [book, trades] = await getOrderFlow(symbol);
+  const category = selectedCategory();
+  const [book, trades] = await getOrderFlow(symbol, fetch, category);
   if (id !== flowRequestId || $('symbol').value !== symbol) {
     if (id === flowRequestId) $('flowRefresh').disabled = false;
     return;
   }
   const format = value => value.toLocaleString('ru-RU', { maximumSignificantDigits: 8 });
   const timestamp = time => new Date(time).toLocaleTimeString('ru-RU');
-  const unit = symbol.slice(0, -4);
+  const { baseCoin: unit, quoteCoin } = marketUnits(symbol);
   flowResult.textContent = [
-    symbol + ' · Bybit Spot',
+    symbol + ' · ' + marketLabel(category),
     book.status === 'fulfilled'
-      ? `Стакан ${timestamp(book.value.time)} · Bid ${format(book.value.bid)} / Ask ${format(book.value.ask)} USDT · спред ${format(book.value.spreadBps)} б.п.`
+      ? `Стакан ${timestamp(book.value.time)} · Bid ${format(book.value.bid)} / Ask ${format(book.value.ask)} ${quoteCoin} · спред ${format(book.value.spreadBps)} б.п.`
       : 'Стакан недоступен.',
     book.status === 'fulfilled'
       ? `Объём ${book.value.bidLevels} / ${book.value.askLevels} уровней: ${format(book.value.bidDepth)} / ${format(book.value.askDepth)} ${unit} · дисбаланс ${rate(book.value.imbalance)}`
@@ -1211,8 +2104,10 @@ $('flowRefresh').onclick = async () => {
 let liveStream=null, liveEnabled=false, liveToken=0, liveBook=null, liveReady=false, liveTape=null, liveSubscribedAt=null, liveCandleAt=null;
 const liveGate=createLiveEntryGate();
 const liveStatus=$('liveFlowStatus'), liveBookNode=$('liveFlowBook'), liveTradeNode=$('liveFlowTrades');
+const liveFootprint=$('liveFootprint');
+function clearLiveValues(){liveBookNode.textContent='';liveTradeNode.textContent='';liveFootprint.textContent='';}
 function clearLive(message){
-  liveReady=false;liveBook=null;liveSubscribedAt=null;liveCandleAt=null;liveGate.reset();liveTape?.reset();liveBookNode.textContent='';liveTradeNode.textContent='';
+  liveReady=false;liveBook=null;liveSubscribedAt=null;liveCandleAt=null;liveGate.reset();liveTape?.reset();clearLiveValues();
   liveStatus.textContent='NO TRADE · '+message;
 }
 function stopLive(){
@@ -1224,9 +2119,10 @@ function startLive(){
   stopLive();
   const token=liveToken,symbol=$('symbol').value,interval=intervalCodes[$('interval').value];
   liveTape=createLiveTrades(symbol);
-  clearLive('Подключение к Bybit Spot…');
+  const category = selectedCategory();
+  clearLive('Подключение к ' + marketLabel(category) + '…');
   try{
-    liveStream=connectBybitMarket({category:'spot',symbol,interval,
+    liveStream=connectBybitMarket({category,symbol,interval,
       onStatus(status){
         if(token!==liveToken)return;
         if(status.state==='ready'){liveReady=true;return;}
@@ -1263,17 +2159,19 @@ setInterval(()=>{
   if(!liveEnabled||!liveReady||!liveBook)return;
   const age=Date.now()-liveBook.time;
   if(age>15000||age< -5000){
-    liveBookNode.textContent='';liveTradeNode.textContent='';liveStatus.textContent='NO TRADE · Стакан устарел.';return;
+    clearLiveValues();liveStatus.textContent='NO TRADE · Стакан устарел.';return;
   }
   const candleAge=Date.now()-liveCandleAt;
   if(liveCandleAt===null||candleAge>90000||candleAge< -5000){
-    liveBookNode.textContent='';liveTradeNode.textContent='';liveStatus.textContent='NO TRADE · Поток свечей устарел.';return;
+    clearLiveValues();liveStatus.textContent='NO TRADE · Поток свечей устарел.';return;
   }
   const remaining=liveSubscribedAt===null?60:Math.max(0,Math.ceil((60000-(Date.now()-liveSubscribedAt))/1000));
-  const tape=remaining===0?liveTape?.summary():null;
-  liveStatus.textContent=tape?'Bybit Spot · Стакан, свечи и сделки доступны. Не является торговым сигналом.':remaining>0?'NO TRADE · Накопление окна сделок: '+remaining+' с.':'NO TRADE · Нет актуальной ленты сделок для Order Flow.';
+  const tape=remaining===0?liveTape?.summary({includeFootprint:true}):null;
+  liveStatus.textContent=tape?marketLabel(selectedCategory())+' · Стакан, свечи и сделки доступны. Не является торговым сигналом.':remaining>0?'NO TRADE · Накопление окна сделок: '+remaining+' с.':'NO TRADE · Нет актуальной ленты сделок для Order Flow.';
   liveTradeNode.textContent=tape?'Сделки за последние 60 с (наблюдаемый поток): '+tape.count+' · Buy '+tape.buy.toPrecision(6)+' / Sell '+tape.sell.toPrecision(6)+' · Δ '+tape.delta.toPrecision(6):'Лента сделок недоступна.';
-  liveBookNode.textContent='Bid '+liveBook.bid+' / Ask '+liveBook.ask+' USDT · спред '+liveBook.spreadBps.toFixed(2)+' б.п. · дисбаланс '+(100*liveBook.imbalance).toFixed(1)+'% · '+new Date(liveBook.time).toLocaleTimeString('ru-RU');
+  liveFootprint.textContent=tape?'Footprint · до 5 цен с наибольшим объёмом за 60 с\n'+tape.footprint.map(level=>
+    level.price+' '+marketUnits($('symbol').value).quoteCoin+' · Buy '+level.buy.toPrecision(6)+' / Sell '+level.sell.toPrecision(6)+' · Δ '+level.delta.toPrecision(6)).join('\n'):'';
+  liveBookNode.textContent='Bid '+liveBook.bid+' / Ask '+liveBook.ask+' '+marketUnits($('symbol').value).quoteCoin+' · спред '+liveBook.spreadBps.toFixed(2)+' б.п. · дисбаланс '+(100*liveBook.imbalance).toFixed(1)+'% · '+new Date(liveBook.time).toLocaleTimeString('ru-RU');
 },500);
 window.addEventListener('pagehide',()=>{liveEnabled=false;stopLive();$('liveFlowToggle').textContent='Включить живой поток Bybit';});
 
@@ -1368,13 +2266,14 @@ $('interval').addEventListener('change',()=>{
 });
 matrixButton.onclick=async()=>{
   const id=++matrixGeneration,period=$('interval').value,interval=intervalCodes[period],duration=intervalMs(interval),cutoff=Date.now();
+  const end=closedCandleEnd(cutoff,duration);
   const series={};
   matrixButton.disabled=true;matrixOutput.replaceChildren();matrixStatus.textContent='Загрузка синхронных свечей Spot…';
   try{
-    for(let i=0;i<pairs.length;i+=2){
-      await Promise.all(pairs.slice(i,i+2).map(async symbol=>{
+    for(let i=0;i<referencePairs.length;i+=2){
+      await Promise.all(referencePairs.slice(i,i+2).map(async symbol=>{
         try{
-          const {list}=await fetchCandles({symbol,interval,limit:'50'});
+          const {list}=await fetchCandles({symbol,interval,limit:'50',end});
           series[symbol]={symbol,category:'spot',rows:normalizeBybitCandles(list)};
         }catch{series[symbol]=null;}
       }));
@@ -1433,6 +2332,10 @@ $('historyDownload').onclick=async()=>{
  finally{button.disabled=false;$('historyCancel').disabled=true;historyController=null;}
 };
 restorePaper();
+refreshMarketCatalog();
+refreshMarketTickers();
 load();
 setInterval(load,30000);
+setInterval(refreshMarketCatalog,15*60000);
+setInterval(refreshMarketTickers,60000);
 </script></body></html>

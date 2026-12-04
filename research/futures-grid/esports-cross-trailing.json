@@ -1,0 +1,12 @@
+{
+  "lower": 0.009,
+  "upper": 0.011,
+  "steps": 15,
+  "balance": 50,
+  "walletBalance": 50,
+  "leverage": 3,
+  "direction": "long",
+  "spacing": "arithmetic",
+  "reserve": 0.2,
+  "trailing": { "direction": "both", "min": 0.008, "max": 0.012 }
+}

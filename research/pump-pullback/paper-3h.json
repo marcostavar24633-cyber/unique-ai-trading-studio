@@ -1,14 +1,15 @@
 {
   "level": 0.382,
+  "minTurnover": 20000000,
   "startingBalance": 50,
   "allocation": 0.25,
   "exposure": 0.5,
-  "maxPositions": 1,
-  "sl": 0.03,
+  "maxPositions": 5,
+  "sl": 0.04,
   "activation": 0.05,
   "distance": 0.03,
   "activationTimeout": 10800000,
-  "riskPerTrade": 0.01,
-  "maxEntriesPerDay": 1,
+  "riskPerTrade": 0.02,
+  "maxEntriesPerDay": 5,
   "logRejectedEntries": true
 }

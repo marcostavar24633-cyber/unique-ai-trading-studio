@@ -8,6 +8,8 @@ test('closed impulse uses quote turnover before its start and ignores future vol
   rows[24]=[24*HOUR,100,114,97,111,10,25_000_000];
   const [event]=detectImpulses(rows,25*HOUR);
   assert.equal(event.turnover,6_000_000);
+  assert.equal(detectImpulses(rows,25*HOUR,false,20_000_000).length,0);
+  assert.equal(detectImpulses(rows,25*HOUR,false,6_000_000).length,1);
   assert.equal(event.base,100);
   assert.equal(event.peak,114);
   assert.equal(depth(event,107),0.5);
@@ -146,4 +148,23 @@ test('session loss blocks later entries while existing positions can still exit'
   assert.equal(events.filter(e=>e.state==='SESSION LOSS LIMIT').length,1);
   assert.equal(events.find(e=>e.state==='ENTRY REJECTED').reason,'session-loss-limit');
   assert.throws(()=>replayPump([held],{...variant,sessionLossLimit:1},4*STEP),/risk settings/);
+});
+
+test('retest enters only after a later closed M5 holds the breakout level',()=>{
+  const event={time:0,base:100,peak:120};
+  const bars=[
+    [0,116,117,108,109],
+    [STEP,110,119,109,118],
+    [2*STEP,118,119,116,118],
+    [3*STEP,118,119,117,118],
+  ];
+  assert.equal(confirmPullback(event,bars.slice(0,3),0.5,true),null);
+  assert.equal(confirmPullback(event,bars,0.5,true).signalTime,3*STEP);
+  const failed=bars.map(row=>[...row]);
+  failed[2][4]=117;
+  assert.equal(confirmPullback(event,failed,0.5,true),null);
+  const noTouch=bars.slice(0,2);
+  for(let i=2;i<=7;i++)noTouch.push([i*STEP,118,119,118,118]);
+  noTouch.push([8*STEP,118,119,116,118], [9*STEP,118,119,117,118]);
+  assert.equal(confirmPullback(event,noTouch,0.5,true),null);
 });

@@ -1,0 +1,27 @@
+[Unit]
+Description=ETHUSDT Spot 5m paper-only runner (50 USDT)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=eth50-paper
+StateDirectoryMode=0700
+WorkingDirectory=/opt/unique-ai-trading-studio
+ExecStart=/usr/bin/env node --use-env-proxy /opt/unique-ai-trading-studio/scripts/paper-forward.mjs ${STATE_DIRECTORY}/eth50.json
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=30
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

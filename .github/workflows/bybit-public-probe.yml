@@ -6,6 +6,9 @@ on:
     paths:
       - '.github/workflows/bybit-public-probe.yml'
       - 'scripts/bybit-ws-probe.mjs'
+      - 'trading/bybit-ws.mjs'
+      - 'trading/bybit-book.mjs'
+      - 'trading/live-trades.mjs'
 permissions:
   contents: read
 jobs:

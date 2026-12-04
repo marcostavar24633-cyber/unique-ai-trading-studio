@@ -19,7 +19,14 @@ export function structureEvents(rows) {
   }
 
   for (let i = 0; i < rows.length; i++) {
-    const [time, , high, low] = rows[i];
+    const [time, , high, low, close] = rows[i];
+    for (const level of levels) {
+      if (level.resolution) continue;
+      const upper = level.side === 'high';
+      if (upper ? high <= level.price : low >= level.price) continue;
+      const returnedInside = upper ? close < level.price : close > level.price;
+      level.resolution = { type: returnedInside ? 'sweep' : 'break', time };
+    }
     for (const gap of gaps) {
       if (gap.status === 'filled' || low > gap.upper || high < gap.lower) continue;
       const { direction, formedAt } = gap;

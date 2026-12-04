@@ -172,7 +172,7 @@ test('Pump comparison uses the same position and waits for subsequent visible ca
  assert.equal(first.rows.length,3);
  const partialCsv=replay.journalCsv('TESTUSDT');
  assert.match(partialCsv,/"auto_exit_utc"/);
- assert.match(partialCsv,/"Ручной выход",,,,,\r\n$/);
+ assert.match(partialCsv,/"Ручной выход",3,5,3,180,,,,,\r\n$/);
  assert.equal(replay.view().rows.length,3);
  assert.equal(replay.runToComparisonExit(),'exit');
  const final=replay.view();
@@ -309,4 +309,109 @@ test('replay summary separates open mark-to-market PnL from CSV closed trades',(
  const csv=replay.journalCsv('TESTUSDT').trim().split('\r\n');
  assert.equal(csv.length,2);
  assert.equal(Number(csv[1].split(',')[10]),open.closedPnl);
+});
+
+test('custom Pump settings apply to the entry, timer, random start and CSV',()=>{
+ const five=5*duration;
+ const candles=Array.from({length:6},(_,i)=>[i*five,100,101,99,100,10]);
+ const pumpSettings={sl:0.04,activation:0.06,distance:0.025,activationTimeout:15*duration};
+ const options={pump:true,pumpSettings};
+ const start=randomReplayStart(candles,five,{...options,random:()=>0});
+ assert.equal(start,five);
+ const replay=createManualReplay(candles,five,start,{...defaults,slippage:0},options);
+ replay.queue('long');
+ replay.step();
+ assert.equal(replay.view().state.position.initialStop,96);
+ assert.equal(replay.view().exitPlan.minutesRemaining,10);
+ assert.equal(replay.runToExit(),'exit');
+ const trade=replay.view().journal[0];
+ assert.equal(trade.exitTime-trade.entryTime,15*duration);
+ assert.match(replay.journalCsv('TESTUSDT'),/"Таймер активации",4,6,2.5,15,,,,,/);
+ assert.throws(()=>randomReplayStart(candles,five,{pump:true,pumpSettings:{...pumpSettings,sl:0}}),/параметры/);
+});
+
+test('Pump holding limit closes after trailing activation and is applied to the automatic comparison',()=>{
+ const candles=[
+  rows[0], [60000,100,106,99,105,10], [120000,105,106,104,105,10],
+  [180000,105,107,104,106,10], [240000,106,107,104,105,10],
+ ];
+ const settings={...defaults,fee:0,slippage:0};
+ for(const manualExit of [false,true]){
+  const replay=createManualReplay(candles,duration,0,settings,{pump:true,maxHoldMinutes:3});
+  replay.queue('long');
+  assert.equal(replay.step(),'step');
+  assert.equal(replay.view().exitPlan.trailingActive,true);
+  assert.equal(replay.view().exitPlan.holdMinutesRemaining,2);
+  if(manualExit){
+   replay.queueExit();
+   assert.equal(replay.step(),'exit');
+   assert.equal(replay.view().journal[0].reason,'Ручной выход');
+   assert.equal(replay.runToComparisonExit(),'exit');
+  }else{
+   assert.equal(replay.runToExit(),'exit');
+  }
+  const view=replay.view();
+  const exit=manualExit?view.comparison.automatic:view.journal[0];
+  assert.equal(exit.reason,'Лимит времени');
+  assert.equal(exit.exitTime,180000);
+  assert.equal(exit.reportedExitTime,240000);
+  assert.equal(exit.exitPrice,106);
+  const [header,record]=replay.journalCsv('TESTUSDT').trim().split('\r\n');
+  assert.match(header,/"pump_max_hold_minutes"$/);
+  assert.match(record,/,3$/);
+  assert.match(record,/"1970-01-01T00:04:00.000Z"/);
+ }
+});
+
+test('daily replay limit counts fills and resets at the next UTC day',()=>{
+ const midnight=86400000;
+ const candles=Array.from({length:6},(_,i)=>[midnight+(i-4)*duration,100,103,99,100,10]);
+ const replay=createManualReplay(candles,duration,candles[0][0],defaults,{oneEntryPerDay:true});
+ replay.queue('long',98,104);
+ replay.cancelQueuedOrder();
+ assert.equal(replay.view().canEnter,true);
+ replay.queue('long',98,102);
+ assert.equal(replay.step(),'exit');
+ assert.equal(replay.view().dailyEntryBlocked,true);
+ assert.equal(replay.view().canEnter,false);
+ assert.throws(()=>replay.queue('long',98,102),/один исполненный вход/);
+ assert.equal(replay.view().canAdvanceToNextDay,true);
+ assert.equal(replay.runToNextDay(),true);
+ assert.equal(replay.view().rows.at(-1)[0],midnight-duration);
+ assert.equal(replay.runToNextDay(),false);
+ assert.equal(replay.view().canEnter,true);
+ replay.queue('long',98,102);
+ assert.equal(replay.step(),'exit');
+ assert.equal(replay.view().journal.length,2);
+ assert.equal(replay.view().canAdvanceToNextDay,false);
+ assert.equal(replay.runToNextDay(),false);
+ assert.equal(replay.view().rows.at(-1)[0],midnight);
+ assert.match(replay.journalCsv('TESTUSDT'),/"max_entries_per_utc_day"/);
+});
+
+test('research replay can skip a day without a fill while keeping the next opening hidden',()=>{
+ const midnight=86400000;
+ const candles=Array.from({length:6},(_,i)=>[midnight+(i-4)*duration,100,103,99,100,10]);
+ const replay=createManualReplay(candles,duration,candles[0][0],defaults,{oneEntryPerDay:true});
+ replay.queue('long',98,104);
+ assert.equal(replay.runToNextDay(),false);
+ replay.cancelQueuedOrder();
+ assert.equal(replay.view().canAdvanceToNextDay,true);
+ assert.equal(replay.runToNextDay(),true);
+ const view=replay.view();
+ assert.equal(view.rows.at(-1)[0],midnight-duration);
+ assert.equal(view.skippedDays,1);
+ assert.deepEqual(view.dailyJournal,[{day:0,status:'skipped'}]);
+
+ assert.equal(view.journal.length,0);
+ assert.equal(view.state.equity,defaults.balance);
+ assert.equal(view.canEnter,true);
+ assert.equal(replay.runToNextDay(),false);
+ replay.queue('long',98,104);
+ replay.step();
+ assert.deepEqual(replay.view().dailyJournal[1],{day:midnight,status:'open',entryTime:midnight});
+ replay.queueExit();
+ replay.step();
+ assert.equal(replay.view().dailyJournal[1].status,'closed');
+ assert.equal(replay.view().dailyJournal[1].reason,'Ручной выход');
 });

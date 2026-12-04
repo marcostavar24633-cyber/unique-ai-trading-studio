@@ -22,6 +22,17 @@ test('block size one resamples single observations and custom horizon is honored
   assert.equal(result.horizon,25);
   assert.equal(result.paths,100);
 });
+test('longest loss streak spans adjacent sampled blocks and resets on flat equity',()=>{
+  let value=10000;
+  const series=Array.from({length:30},(_,index)=>{
+    if(index<2||index>=27)value*=0.99;
+    return {time:start+index*duration,equity:value};
+  });
+  const single=portfolioMonteCarlo(series,{duration,paths:3,blockSize:30,horizon:30});
+  const repeated=portfolioMonteCarlo(series,{duration,paths:3,blockSize:30,horizon:60});
+  assert.deepEqual(single.lossStreakQuantiles,{p05:3,p50:3,p95:3});
+  assert.deepEqual(repeated.lossStreakQuantiles,{p05:5,p50:5,p95:5});
+});
 test('comparison applies identical simulation options to every algorithm',()=>{
   const result=monteCarloComparison(report,{duration,paths:100,seed:11,initialBalance:10000});
   assert.equal(result.mode,'research-monte-carlo');

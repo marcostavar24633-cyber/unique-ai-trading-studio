@@ -21,7 +21,9 @@ export function adaptiveStrategy(rows,{duration,cutoff,evidence,minimumScore=70,
   const allowed=routes[regime.regime]??[];
   if(!allowed.length)return blocked('REGIME_NOT_SUPPORTED');
   if(!Array.isArray(evidence?.windows)||!evidence.windows.length)return blocked('STABILITY_UNAVAILABLE');
-  if(evidence.windows.some(w=>!Number.isSafeInteger(w?.controlEnd)||w.controlEnd>regime.asOf))return blocked('FUTURE_OR_INVALID_EVIDENCE');
+  if(evidence.windows.some(window=>!Number.isSafeInteger(window?.controlEnd)||window.controlEnd>regime.asOf||
+    !Number.isSafeInteger(window.controlStart)||window.controlStart<0||window.controlStart%duration!==0||window.controlEnd%duration!==0))
+    return blocked('FUTURE_OR_INVALID_EVIDENCE');
   let stability;
   try{stability=strategyStability(evidence,stabilityOptions);}
   catch{return blocked('STABILITY_UNAVAILABLE');}

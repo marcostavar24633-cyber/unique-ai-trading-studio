@@ -1,4 +1,4 @@
-import {compareMarkets} from './relative-strength.mjs';
+import {comparePreparedMarkets,prepareMarket} from './relative-strength.mjs';
 
 // All series must represent the same market category and candle interval.
 // Missing or invalid histories stay unavailable, never zero-filled.
@@ -13,8 +13,7 @@ export function marketMatrix(series,{category='spot',benchmark='BTCUSDT',duratio
     try{
       const item=series[symbol];
       if(item?.category!==category||item.symbol!==symbol)throw new RangeError('Market identity mismatch');
-      compareMarkets(item.rows,item.rows,options);
-      valid.set(symbol,item.rows);
+      valid.set(symbol,prepareMarket(item.rows,options));
     }catch{unavailable.push(symbol);}
   }
   const matrix=symbols.map(()=>symbols.map(()=>null));
@@ -22,14 +21,14 @@ export function marketMatrix(series,{category='spot',benchmark='BTCUSDT',duratio
     for(let j=i;j<symbols.length;j++){
       const a=valid.get(symbols[i]),b=valid.get(symbols[j]);
       if(!a||!b)continue;
-      try{matrix[i][j]=matrix[j][i]=compareMarkets(a,b,options).correlation;}catch{}
+      try{matrix[i][j]=matrix[j][i]=comparePreparedMarkets(a,b).correlation;}catch{}
     }
   }
   const ranking=[];
   if(valid.has(benchmark)){
     for(const symbol of symbols){
       if(symbol===benchmark||!valid.has(symbol))continue;
-      try{ranking.push({symbol,...compareMarkets(valid.get(symbol),valid.get(benchmark),options)});}catch{}
+      try{ranking.push({symbol,...comparePreparedMarkets(valid.get(symbol),valid.get(benchmark))});}catch{}
     }
     ranking.sort((a,b)=>b.relativeStrength-a.relativeStrength||a.symbol.localeCompare(b.symbol));
   }

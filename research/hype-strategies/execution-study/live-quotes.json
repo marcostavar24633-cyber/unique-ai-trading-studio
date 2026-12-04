@@ -1,0 +1,542 @@
+[
+  {
+    "symbol": "MAGICUSDT",
+    "time": 1796311602514,
+    "bid": 0.06699,
+    "ask": 0.06704,
+    "bidNotional": 201.77388,
+    "askNotional": 6.10064,
+    "spreadBps": 7.461016190406383
+  },
+  {
+    "symbol": "ESPORTSUSDT",
+    "time": 1796311602525,
+    "bid": 0.010288,
+    "ask": 0.01029,
+    "bidNotional": 2.685168,
+    "askNotional": 9.81666,
+    "spreadBps": 1.943823500826383
+  },
+  {
+    "symbol": "QUSDT",
+    "time": 1796311602798,
+    "bid": 0.02477,
+    "ask": 0.02479,
+    "bidNotional": 22.293,
+    "askNotional": 72.8826,
+    "spreadBps": 8.071025020177233
+  },
+  {
+    "symbol": "WIFUSDT",
+    "time": 1796311602810,
+    "bid": 0.1371,
+    "ask": 0.1372,
+    "bidNotional": 12591.9495,
+    "askNotional": 6738.166399999999,
+    "spreadBps": 7.29128691213919
+  },
+  {
+    "symbol": "IRYSUSDT",
+    "time": 1796311603217,
+    "bid": 0.013246,
+    "ask": 0.01325,
+    "bidNotional": 100.40468000000001,
+    "askNotional": 96.5925,
+    "spreadBps": 3.019323671496676
+  },
+  {
+    "symbol": "MMTUSDT",
+    "time": 1796311603283,
+    "bid": 0.1058,
+    "ask": 0.106,
+    "bidNotional": 1273.5146,
+    "askNotional": 1043.782,
+    "spreadBps": 18.885741265343896
+  },
+  {
+    "symbol": "1000PEPEUSDT",
+    "time": 1796311603309,
+    "bid": 0.003372,
+    "ask": 0.003373,
+    "bidNotional": 6864.3804,
+    "askNotional": 1883.4832000000001,
+    "spreadBps": 2.9651593773169242
+  },
+  {
+    "symbol": "HYPEUSDT",
+    "time": 1796311603484,
+    "bid": 64.849,
+    "ask": 64.85,
+    "bidNotional": 2084.8953500000002,
+    "askNotional": 234.75699999999998,
+    "spreadBps": 0.1542031935466833
+  },
+  {
+    "symbol": "DOGEUSDT",
+    "time": 1796311603504,
+    "bid": 0.05594,
+    "ask": 0.05595,
+    "bidNotional": 10411.60874,
+    "askNotional": 8873.5581,
+    "spreadBps": 1.7874698364470574
+  },
+  {
+    "symbol": "INITUSDT",
+    "time": 1796311603683,
+    "bid": 0.10193,
+    "ask": 0.10195,
+    "bidNotional": 193.46314,
+    "askNotional": 44.14435,
+    "spreadBps": 1.961938395133632
+  },
+  {
+    "symbol": "ESPORTSUSDT",
+    "time": 1796311613725,
+    "bid": 0.01028,
+    "ask": 0.01029,
+    "bidNotional": 75.044,
+    "askNotional": 9.12723,
+    "spreadBps": 9.722897423433475
+  },
+  {
+    "symbol": "INITUSDT",
+    "time": 1796311613883,
+    "bid": 0.10209,
+    "ask": 0.10211,
+    "bidNotional": 720.7554,
+    "askNotional": 83.73020000000001,
+    "spreadBps": 1.9588638589624021
+  },
+  {
+    "symbol": "MAGICUSDT",
+    "time": 1796311613914,
+    "bid": 0.06699,
+    "ask": 0.06705,
+    "bidNotional": 289.53078,
+    "askNotional": 6.0344999999999995,
+    "spreadBps": 8.952551477171665
+  },
+  {
+    "symbol": "WIFUSDT",
+    "time": 1796311614010,
+    "bid": 0.1371,
+    "ask": 0.1372,
+    "bidNotional": 11353.9365,
+    "askNotional": 281.26,
+    "spreadBps": 7.29128691213919
+  },
+  {
+    "symbol": "MMTUSDT",
+    "time": 1796311614083,
+    "bid": 0.1059,
+    "ask": 0.106,
+    "bidNotional": 428.15369999999996,
+    "askNotional": 29.044,
+    "spreadBps": 9.438414346390077
+  },
+  {
+    "symbol": "HYPEUSDT",
+    "time": 1796311614084,
+    "bid": 64.815,
+    "ask": 64.816,
+    "bidNotional": 130.9263,
+    "askNotional": 395.3776,
+    "spreadBps": 0.15428408328328483
+  },
+  {
+    "symbol": "1000PEPEUSDT",
+    "time": 1796311614109,
+    "bid": 0.003369,
+    "ask": 0.00337,
+    "bidNotional": 4072.1103,
+    "askNotional": 8378.831,
+    "spreadBps": 2.9677993767625246
+  },
+  {
+    "symbol": "QUSDT",
+    "time": 1796311614198,
+    "bid": 0.02472,
+    "ask": 0.02474,
+    "bidNotional": 67.2384,
+    "askNotional": 108.36120000000001,
+    "spreadBps": 8.087343307724487
+  },
+  {
+    "symbol": "IRYSUSDT",
+    "time": 1796311614218,
+    "bid": 0.01325,
+    "ask": 0.013255,
+    "bidNotional": 14.84,
+    "askNotional": 29.426099999999998,
+    "spreadBps": 3.772873042821955
+  },
+  {
+    "symbol": "DOGEUSDT",
+    "time": 1796311614303,
+    "bid": 0.05593,
+    "ask": 0.05594,
+    "bidNotional": 11245.22987,
+    "askNotional": 7000.555359999999,
+    "spreadBps": 1.7877893984081743
+  },
+  {
+    "symbol": "QUSDT",
+    "time": 1796311624399,
+    "bid": 0.02475,
+    "ask": 0.02476,
+    "bidNotional": 12.375,
+    "askNotional": 21.046,
+    "spreadBps": 4.039587962027709
+  },
+  {
+    "symbol": "WIFUSDT",
+    "time": 1796311624610,
+    "bid": 0.1374,
+    "ask": 0.1375,
+    "bidNotional": 226.98479999999998,
+    "askNotional": 9013.2625,
+    "spreadBps": 7.275372862860439
+  },
+  {
+    "symbol": "HYPEUSDT",
+    "time": 1796311624684,
+    "bid": 64.898,
+    "ask": 64.899,
+    "bidNotional": 199.88584,
+    "askNotional": 260.24499,
+    "spreadBps": 0.15408676625881568
+  },
+  {
+    "symbol": "1000PEPEUSDT",
+    "time": 1796311624709,
+    "bid": 0.003373,
+    "ask": 0.003374,
+    "bidNotional": 7752.5032,
+    "askNotional": 8035.5184,
+    "spreadBps": 2.964280420926928
+  },
+  {
+    "symbol": "MAGICUSDT",
+    "time": 1796311624714,
+    "bid": 0.06708,
+    "ask": 0.06714,
+    "bidNotional": 35.5524,
+    "askNotional": 5.77404,
+    "spreadBps": 8.940545373268439
+  },
+  {
+    "symbol": "MMTUSDT",
+    "time": 1796311624883,
+    "bid": 0.106,
+    "ask": 0.1061,
+    "bidNotional": 91.79599999999999,
+    "askNotional": 40.1058,
+    "spreadBps": 9.4295143800097
+  },
+  {
+    "symbol": "INITUSDT",
+    "time": 1796311624884,
+    "bid": 0.1022,
+    "ask": 0.10224,
+    "bidNotional": 64.897,
+    "askNotional": 14.3136,
+    "spreadBps": 3.9131285462725853
+  },
+  {
+    "symbol": "DOGEUSDT",
+    "time": 1796311624904,
+    "bid": 0.05599,
+    "ask": 0.056,
+    "bidNotional": 23347.99797,
+    "askNotional": 8722.84,
+    "spreadBps": 1.7858737387272188
+  },
+  {
+    "symbol": "ESPORTSUSDT",
+    "time": 1796311624925,
+    "bid": 0.010283,
+    "ask": 0.010298,
+    "bidNotional": 13.738088000000001,
+    "askNotional": 64.25952,
+    "spreadBps": 14.576551187988326
+  },
+  {
+    "symbol": "IRYSUSDT",
+    "time": 1796311625017,
+    "bid": 0.013283,
+    "ask": 0.013285,
+    "bidNotional": 39.98183,
+    "askNotional": 10.49515,
+    "spreadBps": 1.5055706112618679
+  },
+  {
+    "symbol": "MAGICUSDT",
+    "time": 1796311634914,
+    "bid": 0.06708,
+    "ask": 0.06714,
+    "bidNotional": 284.7546,
+    "askNotional": 5.77404,
+    "spreadBps": 8.940545373268439
+  },
+  {
+    "symbol": "INITUSDT",
+    "time": 1796311635283,
+    "bid": 0.10194,
+    "ask": 0.10196,
+    "bidNotional": 10.29594,
+    "askNotional": 9.89012,
+    "spreadBps": 1.9617459538982096
+  },
+  {
+    "symbol": "MMTUSDT",
+    "time": 1796311635283,
+    "bid": 0.106,
+    "ask": 0.1061,
+    "bidNotional": 165.466,
+    "askNotional": 40.1058,
+    "spreadBps": 9.4295143800097
+  },
+  {
+    "symbol": "HYPEUSDT",
+    "time": 1796311635284,
+    "bid": 64.831,
+    "ask": 64.832,
+    "bidNotional": 471.96968000000004,
+    "askNotional": 248.30656,
+    "spreadBps": 0.15424600695503943
+  },
+  {
+    "symbol": "DOGEUSDT",
+    "time": 1796311635304,
+    "bid": 0.05599,
+    "ask": 0.056,
+    "bidNotional": 14528.62114,
+    "askNotional": 11369.736,
+    "spreadBps": 1.7858737387272188
+  },
+  {
+    "symbol": "1000PEPEUSDT",
+    "time": 1796311635309,
+    "bid": 0.003372,
+    "ask": 0.003373,
+    "bidNotional": 7377.936,
+    "askNotional": 1729.3371,
+    "spreadBps": 2.9651593773169242
+  },
+  {
+    "symbol": "ESPORTSUSDT",
+    "time": 1796311635325,
+    "bid": 0.010266,
+    "ask": 0.010274,
+    "bidNotional": 0.041064,
+    "askNotional": 944.64293,
+    "spreadBps": 7.789678675753969
+  },
+  {
+    "symbol": "WIFUSDT",
+    "time": 1796311635410,
+    "bid": 0.1374,
+    "ask": 0.1375,
+    "bidNotional": 5.2212,
+    "askNotional": 9012.025000000001,
+    "spreadBps": 7.275372862860439
+  },
+  {
+    "symbol": "QUSDT",
+    "time": 1796311635598,
+    "bid": 0.02477,
+    "ask": 0.02479,
+    "bidNotional": 104.034,
+    "askNotional": 32.7228,
+    "spreadBps": 8.071025020177233
+  },
+  {
+    "symbol": "IRYSUSDT",
+    "time": 1796311635618,
+    "bid": 0.013267,
+    "ask": 0.013272,
+    "bidNotional": 18.971809999999998,
+    "askNotional": 9.82128,
+    "spreadBps": 3.768039489054999
+  },
+  {
+    "symbol": "MAGICUSDT",
+    "time": 1796311645715,
+    "bid": 0.0671,
+    "ask": 0.06715,
+    "bidNotional": 230.01880000000003,
+    "askNotional": 5.70775,
+    "spreadBps": 7.448789571693779
+  },
+  {
+    "symbol": "IRYSUSDT",
+    "time": 1796311646017,
+    "bid": 0.013286,
+    "ask": 0.013288,
+    "bidNotional": 2.6572,
+    "askNotional": 280.90832,
+    "spreadBps": 1.505230676601389
+  },
+  {
+    "symbol": "INITUSDT",
+    "time": 1796311646083,
+    "bid": 0.10205,
+    "ask": 0.10206,
+    "bidNotional": 1.4287,
+    "askNotional": 30.41388,
+    "spreadBps": 0.9798637989315685
+  },
+  {
+    "symbol": "MMTUSDT",
+    "time": 1796311646083,
+    "bid": 0.106,
+    "ask": 0.1061,
+    "bidNotional": 341.638,
+    "askNotional": 37.135,
+    "spreadBps": 9.4295143800097
+  },
+  {
+    "symbol": "HYPEUSDT",
+    "time": 1796311646084,
+    "bid": 65.127,
+    "ask": 65.128,
+    "bidNotional": 1370.92335,
+    "askNotional": 229.25056,
+    "spreadBps": 0.15354496948367047
+  },
+  {
+    "symbol": "DOGEUSDT",
+    "time": 1796311646103,
+    "bid": 0.05606,
+    "ask": 0.05607,
+    "bidNotional": 15850.236219999999,
+    "askNotional": 12515.10435,
+    "spreadBps": 1.7836439846612078
+  },
+  {
+    "symbol": "1000PEPEUSDT",
+    "time": 1796311646109,
+    "bid": 0.003376,
+    "ask": 0.003377,
+    "bidNotional": 1863.2144,
+    "askNotional": 14663.2717,
+    "spreadBps": 2.9616466755507154
+  },
+  {
+    "symbol": "ESPORTSUSDT",
+    "time": 1796311646125,
+    "bid": 0.010264,
+    "ask": 0.010269,
+    "bidNotional": 24.1204,
+    "askNotional": 15.157044,
+    "spreadBps": 4.870208931962982
+  },
+  {
+    "symbol": "QUSDT",
+    "time": 1796311646198,
+    "bid": 0.02478,
+    "ask": 0.02479,
+    "bidNotional": 6.9384,
+    "askNotional": 81.3112,
+    "spreadBps": 4.034698406293965
+  },
+  {
+    "symbol": "WIFUSDT",
+    "time": 1796311646210,
+    "bid": 0.1375,
+    "ask": 0.1376,
+    "bidNotional": 13581.0125,
+    "askNotional": 588.928,
+    "spreadBps": 7.270083605960668
+  },
+  {
+    "symbol": "MMTUSDT",
+    "time": 1796311656483,
+    "bid": 0.106,
+    "ask": 0.1061,
+    "bidNotional": 70.27799999999999,
+    "askNotional": 37.135,
+    "spreadBps": 9.4295143800097
+  },
+  {
+    "symbol": "DOGEUSDT",
+    "time": 1796311656504,
+    "bid": 0.05603,
+    "ask": 0.05604,
+    "bidNotional": 5707.832130000001,
+    "askNotional": 7918.62012,
+    "spreadBps": 1.7845989113939722
+  },
+  {
+    "symbol": "1000PEPEUSDT",
+    "time": 1796311656510,
+    "bid": 0.003375,
+    "ask": 0.003376,
+    "bidNotional": 7746.6375,
+    "askNotional": 3868.2208,
+    "spreadBps": 2.962524070508466
+  },
+  {
+    "symbol": "ESPORTSUSDT",
+    "time": 1796311656525,
+    "bid": 0.010273,
+    "ask": 0.010274,
+    "bidNotional": 72.147279,
+    "askNotional": 15.082232,
+    "spreadBps": 0.9733781087273082
+  },
+  {
+    "symbol": "QUSDT",
+    "time": 1796311656598,
+    "bid": 0.02477,
+    "ask": 0.02479,
+    "bidNotional": 110.4742,
+    "askNotional": 66.4372,
+    "spreadBps": 8.071025020177233
+  },
+  {
+    "symbol": "MAGICUSDT",
+    "time": 1796311656714,
+    "bid": 0.06722,
+    "ask": 0.0673,
+    "bidNotional": 38.785940000000004,
+    "askNotional": 26.919999999999998,
+    "spreadBps": 11.89414213499803
+  },
+  {
+    "symbol": "WIFUSDT",
+    "time": 1796311656810,
+    "bid": 0.1375,
+    "ask": 0.1376,
+    "bidNotional": 12504.525000000001,
+    "askNotional": 419.1296,
+    "spreadBps": 7.270083605960668
+  },
+  {
+    "symbol": "IRYSUSDT",
+    "time": 1796311656818,
+    "bid": 0.013271,
+    "ask": 0.013278,
+    "bidNotional": 20.17192,
+    "askNotional": 20.97924,
+    "spreadBps": 5.273268296357725
+  },
+  {
+    "symbol": "INITUSDT",
+    "time": 1796311656883,
+    "bid": 0.10204,
+    "ask": 0.10205,
+    "bidNotional": 46.53024,
+    "askNotional": 8.5722,
+    "spreadBps": 0.9799598216469325
+  },
+  {
+    "symbol": "HYPEUSDT",
+    "time": 1796311656886,
+    "bid": 65.067,
+    "ask": 65.07,
+    "bidNotional": 776.2493099999999,
+    "askNotional": 10.4112,
+    "spreadBps": 0.461052583047114
+  }
+]

@@ -73,3 +73,41 @@ test('catch-up with entries blocked still closes an existing position at its sto
   assert.equal(recovered.checkpoint.journal[0].exitTime, 402 * duration);
   assert.equal(recovered.lastTime, 409 * duration);
 });
+
+test('forward restore rejects duplicate, overlapping and off-grid trade records', () => {
+  const saved = advanceForward(init(), rows, 419 * duration);
+  assert.ok(saved.checkpoint.journal.length >= 2);
+  assert.ok(saved.checkpoint.position);
+  const restore = state => advanceForward(state, [], state.startedAt);
+  assert.deepEqual(restore(JSON.parse(JSON.stringify(saved))), saved);
+
+  const corruptJournal = [
+    journal => journal.push({ ...journal[0] }),
+    journal => journal.reverse(),
+    journal => { journal[1].entryTime = journal[0].exitTime; },
+    journal => { journal[0].entryTime -= duration; },
+    journal => { journal[0].exitTime -= 1; },
+  ];
+  for (const corrupt of corruptJournal) {
+    const modified = structuredClone(saved);
+    corrupt(modified.checkpoint.journal);
+    modified.checkpoint.wins = modified.checkpoint.journal.filter(trade => trade.pnl > 0).length;
+    const before = structuredClone(modified);
+    assert.throws(() => restore(modified), /Журнал содержит/);
+    assert.deepEqual(modified, before);
+  }
+  for (const time of [saved.checkpoint.journal.at(-1).exitTime, saved.checkpoint.position.entryTime - 1]) {
+    const modified = structuredClone(saved);
+    modified.checkpoint.position.entryTime = time;
+    assert.throws(() => restore(modified), /Время открытой позиции/);
+  }
+});
+
+test('forward restore accepts a trade that opens and closes on the same candle', () => {
+  const candles = rows.map(([time, open, high, low, close, volume], i) =>
+    i === 401 ? [time, open, high, 1, close, volume] : [time, open, high, low, close, volume]);
+  const saved = advanceForward(init(), candles, 402 * duration);
+  const [trade] = saved.checkpoint.journal;
+  assert.equal(trade.entryTime, trade.exitTime);
+  assert.deepEqual(advanceForward(saved, [], saved.startedAt), saved);
+});

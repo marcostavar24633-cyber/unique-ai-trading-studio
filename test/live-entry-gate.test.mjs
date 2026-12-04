@@ -1,19 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createLiveEntryGate} from '../trading/live-entry-gate.mjs';
+import {createLiveEntryGate, entryFeedStatus} from '../trading/live-entry-gate.mjs';
 
 const ready=at=>({enabled:true,ready:true,bookAt:at,candleAt:at,subscribedAt:at-60000,tapeAvailable:true});
 
 test('entry gate rejects missing and stale data independently',()=>{
   const at=200000, gate=createLiveEntryGate({now:()=>at});
-  for(const change of [
-    {enabled:false},{ready:false},{bookAt:undefined},{bookAt:at-15001},
-    {bookAt:at+5001},{candleAt:at-90001},{candleAt:at+5001},
-    {subscribedAt:at-59999},{subscribedAt:null},{tapeAvailable:false}
-  ]){
+  for (const [change, status] of [
+    [{ enabled: false }, 'disabled'], [{ ready: false }, 'stream_not_ready'],
+    [{ bookAt: undefined }, 'book_stale'], [{ bookAt: at - 15001 }, 'book_stale'],
+    [{ bookAt: at + 5001 }, 'book_stale'], [{ candleAt: at - 90001 }, 'candle_stale'],
+    [{ candleAt: at + 5001 }, 'candle_stale'], [{ subscribedAt: at - 59999 }, 'warming_up'],
+    [{ subscribedAt: null }, 'warming_up'], [{ tapeAvailable: false }, 'trades_unavailable'],
+  ]) {
+    assert.equal(entryFeedStatus({ ...ready(at), ...change }, at), status);
     assert.equal(gate.observe({...ready(at),...change}),false);
     assert.equal(gate.allows(at,{...ready(at),...change}),false);
   }
+  assert.equal(entryFeedStatus(ready(at), at), 'ready');
   assert.equal(gate.observe(ready(at)),true);
   assert.equal(gate.allows(at,ready(at)),true);
 });

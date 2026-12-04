@@ -3,7 +3,7 @@ import {createOrderbook} from './bybit-book.mjs';
 function validKline(c,interval){
   if(!c||c.interval!==interval||typeof c.confirm!=='boolean'||!Number.isSafeInteger(c.start)||!Number.isSafeInteger(c.end)||c.start<0||c.end<=c.start)return false;
   const keys=['open','high','low','close','volume','turnover'];
-  if(keys.some(key=>typeof c[key]!=='string'||!c[key].trim()||!Number.isFinite(Number(c[key]))))return false;
+  if(keys.some(key=>typeof c[key]!=='string'||!/^\d+(\.\d+)?$/.test(c[key])||!Number.isFinite(Number(c[key]))))return false;
   const [open,high,low,close,volume,turnover]=keys.map(key=>Number(c[key]));
   return low>0&&open>=low&&close>=low&&high>=open&&high>=close&&volume>=0&&turnover>=0;
 }
@@ -18,7 +18,7 @@ export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=
     if(stopped)return;
     const g=++generation;
     const book=createOrderbook(symbol);
-    let ready=false;
+    let ready=false, pendingBook=null;
     const startedAt=Date.now();
     let last=startedAt, bookLast=null, candleLast=null, subscribedAt=null, subscribed=false, ended=false;
     const active=()=>!stopped&&!ended&&g===generation;
@@ -49,9 +49,16 @@ export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=
       if(msg.op==='subscribe'){
         if(msg.success!==true){lost('subscription rejected');return;}
         if(subscribed)return;
-        subscribed=true;subscribedAt=Date.now();onStatus({state:'subscribed',category,symbol,generation:g});return;
+        subscribed=true;subscribedAt=Date.now();onStatus({state:'subscribed',category,symbol,generation:g});
+        if(active()&&pendingBook){
+          const snapshot=pendingBook;
+          pendingBook=null;
+          if(Date.now()-snapshot.timestamp>maxMessageAgeMs){lost('market timestamp outside freshness window');return;}
+          try{onData(snapshot);}catch{lost('consumer rejected payload');}
+        }
+        return;
       }
-      if(!subscribed||!topics.includes(msg.topic))return;
+      if(!topics.includes(msg.topic)||(!subscribed&&msg.topic!==topics[0]))return;
       if(!Number.isSafeInteger(msg.ts)||msg.ts<=0||!msg.data||typeof msg.data!=='object'){lost('invalid payload');return;}
       const age=Date.now()-msg.ts;
       if(age>maxMessageAgeMs || age < -maxFutureSkewMs){lost('market timestamp outside freshness window');return;}
@@ -61,13 +68,16 @@ export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=
           if(!full)return;
           msg.data=full;msg.type='snapshot';bookLast=Date.now();
           if(candleLast!==null)attempt=0;
-        }catch{lost('invalid orderbook sequence or levels');return;}
+        }catch(error){const detail=error instanceof Error?error.message:'';const allowed=['invalid book metadata','snapshot required','out of order book','invalid book side','invalid level','zero snapshot level','empty or crossed book'];lost('invalid orderbook sequence or levels'+(allowed.includes(detail)?': '+detail:''));return;}
       }
       if(msg.topic===topics[2]) {
         if(!Array.isArray(msg.data)||!msg.data.length||msg.data.some(c=>!validKline(c,interval))){lost('invalid kline payload');return;}
         candleLast=Date.now();if(bookLast!==null)attempt=0;
       }
-      try{onData({category,symbol,topic:msg.topic,type:msg.type,timestamp:msg.ts,data:msg.data,generation:g});}catch{lost('consumer rejected payload');return;}
+      const payload={category,symbol,topic:msg.topic,type:msg.type,timestamp:msg.ts,data:msg.data,generation:g};
+      // Linear can send its initial snapshot and deltas before the acknowledgement.
+      if(!subscribed){pendingBook=payload;return;}
+      try{onData(payload);}catch{lost('consumer rejected payload');return;}
       if(active()&&!ready&&bookLast!==null&&candleLast!==null){ready=true;onStatus({state:'ready',category,symbol,generation:g});}
     };
     socket.onerror=()=>lost('socket error');

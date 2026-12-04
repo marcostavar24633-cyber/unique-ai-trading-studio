@@ -3,27 +3,31 @@ import {closedAt,validateSnapshot,validateHistory} from './candles.mjs';
 // Compare same-category markets on a common UTC cutoff.
 // Relative strength is the change in the asset/benchmark price ratio.
 export function compareMarkets(asset,benchmark,{duration,cutoff,periods=20}={}){
+  const options={duration,cutoff,periods};
+  return comparePreparedMarkets(prepareMarket(asset,options),prepareMarket(benchmark,options));
+}
+
+export function prepareMarket(rows,{duration,cutoff,periods}){
   if(!Number.isSafeInteger(periods)||periods<2||periods>1000)throw new RangeError('Invalid comparison window');
-  const prepare=rows=>{
-    validateHistory(rows);
-    return validateSnapshot(closedAt(rows,duration,cutoff).slice(-(periods+1)),duration,cutoff,periods+1);
-  };
-  const a=prepare(asset),b=prepare(benchmark);
-  if(a.some((row,i)=>row[0]!==b[i][0]))throw new RangeError('Unsynchronized markets');
-  const returns=rows=>rows.slice(1).map((row,i)=>Math.log(row[4])-Math.log(rows[i][4]));
-  const x=returns(a),y=returns(b);
-  const mean=z=>z.reduce((sum,v)=>sum+v,0)/z.length;
-  const mx=mean(x),my=mean(y);
-  let xx=0,yy=0,xy=0;
-  for(let i=0;i<x.length;i++){
-    const dx=x[i]-mx,dy=y[i]-my;
-    xx+=dx*dx;yy+=dy*dy;xy+=dx*dy;
-  }
-  const raw=xx>1e-24&&yy>1e-24?xy/Math.sqrt(xx*yy):null;
+  validateHistory(rows);
+  const window=validateSnapshot(closedAt(rows,duration,cutoff).slice(-(periods+1)),duration,cutoff,periods+1);
+  const prices=window.map(row=>Math.log(row[4]));
+  const returns=prices.slice(1).map((price,i)=>price-prices[i]);
+  const mean=returns.reduce((sum,value)=>sum+value,0)/periods;
+  const centered=returns.map(value=>value-mean);
+  const squared=centered.reduce((sum,value)=>sum+value*value,0);
+  const priceReturn=window.at(-1)[4]/window[0][4]-1;
+  if(!Number.isFinite(priceReturn))throw new RangeError('Non-finite market comparison');
+  return {periods,duration,asOf:window.at(-1)[0]+duration,centered,squared,priceReturn,firstLog:prices[0],lastLog:prices.at(-1)};
+}
+
+export function comparePreparedMarkets(a,b){
+  // Validated windows are contiguous, so matching interval, length and end implies matching opens.
+  if(a.periods!==b.periods||a.duration!==b.duration||a.asOf!==b.asOf)throw new RangeError('Unsynchronized markets');
+  const covariance=a.centered.reduce((sum,value,index)=>sum+value*b.centered[index],0);
+  const raw=a.squared>1e-24&&b.squared>1e-24?covariance/Math.sqrt(a.squared*b.squared):null;
   const correlation=Number.isFinite(raw)?Math.max(-1,Math.min(1,raw)):null;
-  const assetReturn=a.at(-1)[4]/a[0][4]-1;
-  const benchmarkReturn=b.at(-1)[4]/b[0][4]-1;
-  const relativeStrength=Math.expm1(Math.log(a.at(-1)[4])-Math.log(a[0][4])-Math.log(b.at(-1)[4])+Math.log(b[0][4]));
-  if(![assetReturn,benchmarkReturn,relativeStrength].every(Number.isFinite))throw new RangeError('Non-finite market comparison');
-  return {periods,duration,asOf:a.at(-1)[0]+duration,assetReturn,benchmarkReturn,relativeStrength,correlation};
+  const relativeStrength=Math.expm1(a.lastLog-a.firstLog-b.lastLog+b.firstLog);
+  if(!Number.isFinite(relativeStrength))throw new RangeError('Non-finite market comparison');
+  return {periods:a.periods,duration:a.duration,asOf:a.asOf,assetReturn:a.priceReturn,benchmarkReturn:b.priceReturn,relativeStrength,correlation};
 }

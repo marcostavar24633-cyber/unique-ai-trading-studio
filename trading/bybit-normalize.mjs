@@ -23,7 +23,8 @@ export function normalizeBybit(kind, raw, category, symbol) {
     return {...context, timestamp: time(raw.ts), bids, asks};
   }
   if (!['trades','openInterest','funding'].includes(kind)) fail();
-  if (kind !== 'trades' && raw.symbol !== symbol) fail();
+  if (kind === 'openInterest' && raw.symbol !== symbol) fail();
+  if (kind === 'funding' && raw.symbol !== undefined && raw.symbol !== symbol) fail();
   const seen = new Set();
   const rows = list(raw.list).map(r => {
     if (!r || (r.symbol !== undefined && r.symbol !== symbol)) fail();
@@ -32,7 +33,11 @@ export function normalizeBybit(kind, raw, category, symbol) {
       if (r.symbol !== symbol || !['Buy','Sell'].includes(r.side) || typeof r.execId !== 'string' || !r.execId) fail();
       item = {id:r.execId, timestamp:time(r.time), side:r.side, price:positive(r.price), size:positive(r.size)};
     } else if (kind === 'openInterest') item = {timestamp:time(r.timestamp), openInterest:num(r.openInterest,0)};
-    else item = {timestamp:time(r.fundingRateTimestamp), fundingRate:num(r.fundingRate)};
+    else {
+      // Funding history can identify the market on each row instead of on the envelope.
+      if (raw.symbol === undefined && r.symbol !== symbol) fail();
+      item = {timestamp:time(r.fundingRateTimestamp), fundingRate:num(r.fundingRate)};
+    }
     const key = item.id ?? item.timestamp;
     if (seen.has(key)) fail(); seen.add(key); return item;
   }).sort((a,b)=>a.timestamp-b.timestamp);

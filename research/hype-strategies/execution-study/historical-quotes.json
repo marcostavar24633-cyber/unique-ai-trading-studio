@@ -1,0 +1,1118 @@
+[
+  {
+    "symbol": "OMGUSDT",
+    "time": 1726422299998,
+    "bid": 0.2801,
+    "ask": 0.2803,
+    "entryTime": 1726422300000,
+    "askNotional": 15.02408,
+    "spreadBps": 7.1377587437536745
+  },
+  {
+    "symbol": "OMGUSDT",
+    "time": 1726422419999,
+    "bid": 0.2805,
+    "ask": 0.2806,
+    "entryTime": 1726422420000,
+    "askNotional": 20.820520000000002,
+    "spreadBps": 3.5644270183564064
+  },
+  {
+    "symbol": "1000NEIROCTOUSDT",
+    "time": 1726624619972,
+    "bid": 0.8139,
+    "ask": 0.81486,
+    "entryTime": 1726624620000,
+    "askNotional": 277.05240000000003,
+    "spreadBps": 11.788108745304058
+  },
+  {
+    "symbol": "HMSTRUSDT",
+    "time": 1727404259981,
+    "bid": 0.007064,
+    "ask": 0.007065,
+    "entryTime": 1727404260000,
+    "askNotional": 2.19015,
+    "spreadBps": 1.4155283459553156
+  },
+  {
+    "symbol": "ALEOUSDT",
+    "time": 1727490599932,
+    "bid": 6.33,
+    "ask": 6.3332,
+    "entryTime": 1727490600000,
+    "askNotional": 234.3284,
+    "spreadBps": 5.054014782992684
+  },
+  {
+    "symbol": "DEGENUSDT",
+    "time": 1728452039962,
+    "bid": 0.01058,
+    "ask": 0.0106,
+    "entryTime": 1728452040000,
+    "askNotional": 3029.056,
+    "spreadBps": 18.885741265343896
+  },
+  {
+    "symbol": "SXPUSDT",
+    "time": 1728628259941,
+    "bid": 0.2769,
+    "ask": 0.2771,
+    "entryTime": 1728628260000,
+    "askNotional": 3666.97514,
+    "spreadBps": 7.220216606499403
+  },
+  {
+    "symbol": "SXPUSDT",
+    "time": 1728628499940,
+    "bid": 0.2757,
+    "ask": 0.2759,
+    "entryTime": 1728628500000,
+    "askNotional": 581.95587,
+    "spreadBps": 7.251631617113052
+  },
+  {
+    "symbol": "OGUSDT",
+    "time": 1728801839934,
+    "bid": 8.5438,
+    "ask": 8.5505,
+    "entryTime": 1728801840000,
+    "askNotional": 94.91054999999999,
+    "spreadBps": 7.838870266697523
+  },
+  {
+    "symbol": "OGUSDT",
+    "time": 1728802019933,
+    "bid": 8.5014,
+    "ask": 8.5048,
+    "entryTime": 1728802020000,
+    "askNotional": 16.159119999999998,
+    "spreadBps": 3.9985417083171804
+  },
+  {
+    "symbol": "MASKUSDT",
+    "time": 1730273759906,
+    "bid": 3.074,
+    "ask": 3.076,
+    "entryTime": 1730273760000,
+    "askNotional": 1103.9764,
+    "spreadBps": 6.504065040651134
+  },
+  {
+    "symbol": "MASKUSDT",
+    "time": 1730273819906,
+    "bid": 3.088,
+    "ask": 3.089,
+    "entryTime": 1730273820000,
+    "askNotional": 956.3544,
+    "spreadBps": 3.237817710862522
+  },
+  {
+    "symbol": "USTCUSDT",
+    "time": 1730345879961,
+    "bid": 0.02683,
+    "ask": 0.02685,
+    "entryTime": 1730345880000,
+    "askNotional": 1346.5275,
+    "spreadBps": 7.451564828613706
+  },
+  {
+    "symbol": "GOATUSDT",
+    "time": 1730856599982,
+    "bid": 0.662,
+    "ask": 0.6622,
+    "entryTime": 1730856600000,
+    "askNotional": 189.38920000000002,
+    "spreadBps": 3.0206917384077627
+  },
+  {
+    "symbol": "GOATUSDT",
+    "time": 1730856719981,
+    "bid": 0.6622,
+    "ask": 0.6625,
+    "entryTime": 1730856720000,
+    "askNotional": 1050.725,
+    "spreadBps": 4.529327394881361
+  },
+  {
+    "symbol": "SXPUSDT",
+    "time": 1730943479941,
+    "bid": 0.3248,
+    "ask": 0.3249,
+    "entryTime": 1730943480000,
+    "askNotional": 771.6375,
+    "spreadBps": 3.0783438510095276
+  },
+  {
+    "symbol": "WLDUSDT",
+    "time": 1731375179991,
+    "bid": 2.784,
+    "ask": 2.785,
+    "entryTime": 1731375180000,
+    "askNotional": 1379.9675,
+    "spreadBps": 3.5913090321434153
+  },
+  {
+    "symbol": "WLDUSDT",
+    "time": 1731375239991,
+    "bid": 2.788,
+    "ask": 2.789,
+    "entryTime": 1731375240000,
+    "askNotional": 1905.1659000000002,
+    "spreadBps": 3.586157432312476
+  },
+  {
+    "symbol": "OMUSDT",
+    "time": 1731807659916,
+    "bid": 2.84086,
+    "ask": 2.84314,
+    "entryTime": 1731807660000,
+    "askNotional": 216.07864,
+    "spreadBps": 8.022519352568043
+  },
+  {
+    "symbol": "MORPHOUSDT",
+    "time": 1732931879941,
+    "bid": 1.5099,
+    "ask": 1.5107,
+    "entryTime": 1732931880000,
+    "askNotional": 182.79469999999998,
+    "spreadBps": 5.2969608687009995
+  },
+  {
+    "symbol": "IOTAUSDT",
+    "time": 1733276939958,
+    "bid": 0.5734,
+    "ask": 0.5738,
+    "entryTime": 1733276940000,
+    "askNotional": 2931.42944,
+    "spreadBps": 6.9735006973493014
+  },
+  {
+    "symbol": "IOTAUSDT",
+    "time": 1733276999957,
+    "bid": 0.5791,
+    "ask": 0.5793,
+    "entryTime": 1733277000000,
+    "askNotional": 1627.36956,
+    "spreadBps": 3.453038674034686
+  },
+  {
+    "symbol": "DRIFTUSDT",
+    "time": 1733449439999,
+    "bid": 1.8669,
+    "ask": 1.8672,
+    "entryTime": 1733449440000,
+    "askNotional": 97.0944,
+    "spreadBps": 1.606812886639174
+  },
+  {
+    "symbol": "DRIFTUSDT",
+    "time": 1733449499999,
+    "bid": 1.8817,
+    "ask": 1.8827,
+    "entryTime": 1733449500000,
+    "askNotional": 58.3637,
+    "spreadBps": 5.312931675699245
+  },
+  {
+    "symbol": "FUSDT",
+    "time": 1733971799900,
+    "bid": 0.0865,
+    "ask": 0.08653,
+    "entryTime": 1733971800000,
+    "askNotional": 6.6628099999999995,
+    "spreadBps": 3.4676067733921574
+  },
+  {
+    "symbol": "SCRUSDT",
+    "time": 1734060839818,
+    "bid": 1.314,
+    "ask": 1.315,
+    "entryTime": 1734060840000,
+    "askNotional": 2648.41,
+    "spreadBps": 7.607455306199238
+  },
+  {
+    "symbol": "SCRUSDT",
+    "time": 1734060899919,
+    "bid": 1.316,
+    "ask": 1.317,
+    "entryTime": 1734060900000,
+    "askNotional": 6706.9542,
+    "spreadBps": 7.595898214963083
+  },
+  {
+    "symbol": "ZEUSUSDT",
+    "time": 1734143579915,
+    "bid": 0.7864,
+    "ask": 0.7873,
+    "entryTime": 1734143580000,
+    "askNotional": 30.7047,
+    "spreadBps": 11.43801232763566
+  },
+  {
+    "symbol": "ZEUSUSDT",
+    "time": 1734143639915,
+    "bid": 0.7874,
+    "ask": 0.7877,
+    "entryTime": 1734143640000,
+    "askNotional": 2434.7807,
+    "spreadBps": 3.8092819503519393
+  },
+  {
+    "symbol": "10000WHYUSDT",
+    "time": 1734511679998,
+    "bid": 0.001722,
+    "ask": 0.001723,
+    "entryTime": 1734511680000,
+    "askNotional": 874.9394,
+    "spreadBps": 5.805515239477015
+  },
+  {
+    "symbol": "AGLDUSDT",
+    "time": 1734745619993,
+    "bid": 1.5723,
+    "ask": 1.5731,
+    "entryTime": 1734745620000,
+    "askNotional": 7.550879999999999,
+    "spreadBps": 5.0867934126019705
+  },
+  {
+    "symbol": "GRIFFAINUSDT",
+    "time": 1735011719923,
+    "bid": 0.23592,
+    "ask": 0.23629,
+    "entryTime": 1735011720000,
+    "askNotional": 37.09753,
+    "spreadBps": 15.670993837487948
+  },
+  {
+    "symbol": "STEEMUSDT",
+    "time": 1735349459913,
+    "bid": 0.2557,
+    "ask": 0.2559,
+    "entryTime": 1735349460000,
+    "askNotional": 671.7375000000001,
+    "spreadBps": 7.818608287726093
+  },
+  {
+    "symbol": "FWOGUSDT",
+    "time": 1735522259998,
+    "bid": 0.34627,
+    "ask": 0.34655,
+    "entryTime": 1735522260000,
+    "askNotional": 128.57005,
+    "spreadBps": 8.08290753731135
+  },
+  {
+    "symbol": "FWOGUSDT",
+    "time": 1735522319999,
+    "bid": 0.34715,
+    "ask": 0.34747,
+    "entryTime": 1735522320000,
+    "askNotional": 161.57355,
+    "spreadBps": 9.213670784025423
+  },
+  {
+    "symbol": "NEIROETHUSDT",
+    "time": 1735900679901,
+    "bid": 0.04657,
+    "ask": 0.04659,
+    "entryTime": 1735900680000,
+    "askNotional": 3.86697,
+    "spreadBps": 4.293688278230825
+  },
+  {
+    "symbol": "STGUSDT",
+    "time": 1735954439990,
+    "bid": 0.4858,
+    "ask": 0.486,
+    "entryTime": 1735954440000,
+    "askNotional": 317.94120000000004,
+    "spreadBps": 4.116073266103683
+  },
+  {
+    "symbol": "HIVEUSDT",
+    "time": 1736042399972,
+    "bid": 0.4704,
+    "ask": 0.4705,
+    "entryTime": 1736042400000,
+    "askNotional": 99.746,
+    "spreadBps": 2.1256244021679027
+  },
+  {
+    "symbol": "DEEPUSDT",
+    "time": 1736304059916,
+    "bid": 0.17631,
+    "ask": 0.17638,
+    "entryTime": 1736304060000,
+    "askNotional": 70.552,
+    "spreadBps": 3.9694916215381495
+  },
+  {
+    "symbol": "SWARMSUSDT",
+    "time": 1736390699922,
+    "bid": 0.34336,
+    "ask": 0.3435,
+    "entryTime": 1736390700000,
+    "askNotional": 106.8285,
+    "spreadBps": 4.076522144251492
+  },
+  {
+    "symbol": "ARCUSDT",
+    "time": 1736916419940,
+    "bid": 0.36594,
+    "ask": 0.36636,
+    "entryTime": 1736916420000,
+    "askNotional": 80.96556000000001,
+    "spreadBps": 11.470708725932855
+  },
+  {
+    "symbol": "POPCATUSDT",
+    "time": 1738117919926,
+    "bid": 0.3676,
+    "ask": 0.3677,
+    "entryTime": 1738117920000,
+    "askNotional": 518.0893000000001,
+    "spreadBps": 2.7199782401752888
+  },
+  {
+    "symbol": "JELLYJELLYUSDT",
+    "time": 1738374179916,
+    "bid": 0.0629,
+    "ask": 0.063,
+    "entryTime": 1738374180000,
+    "askNotional": 2490.705,
+    "spreadBps": 15.88562351072325
+  },
+  {
+    "symbol": "PLUMEUSDT",
+    "time": 1738553399952,
+    "bid": 0.1504,
+    "ask": 0.15041,
+    "entryTime": 1738553400000,
+    "askNotional": 28.277079999999998,
+    "spreadBps": 0.6648715135788201
+  },
+  {
+    "symbol": "BANUSDT",
+    "time": 1738632779809,
+    "bid": 0.04119,
+    "ask": 0.0412,
+    "entryTime": 1738632780000,
+    "askNotional": 512.9812000000001,
+    "spreadBps": 2.427479062993825
+  },
+  {
+    "symbol": "ALCHUSDT",
+    "time": 1738720019947,
+    "bid": 0.03991,
+    "ask": 0.03992,
+    "entryTime": 1738720020000,
+    "askNotional": 133.21303999999998,
+    "spreadBps": 2.5053238131018722
+  },
+  {
+    "symbol": "BANUSDT",
+    "time": 1739072639909,
+    "bid": 0.07392,
+    "ask": 0.07393,
+    "entryTime": 1739072640000,
+    "askNotional": 110.00783999999999,
+    "spreadBps": 1.3527223537363713
+  },
+  {
+    "symbol": "GRIFFAINUSDT",
+    "time": 1739237639986,
+    "bid": 0.1561,
+    "ask": 0.15612,
+    "entryTime": 1739237640000,
+    "askNotional": 15.45588,
+    "spreadBps": 1.2811479085273205
+  },
+  {
+    "symbol": "ZENUSDT",
+    "time": 1739410799964,
+    "bid": 15.773,
+    "ask": 15.776,
+    "entryTime": 1739410800000,
+    "askNotional": 37.8624,
+    "spreadBps": 1.9018035436940086
+  },
+  {
+    "symbol": "ZENUSDT",
+    "time": 1739410859963,
+    "bid": 15.855,
+    "ask": 15.856,
+    "entryTime": 1739410860000,
+    "askNotional": 38.0544,
+    "spreadBps": 0.6306959730058629
+  },
+  {
+    "symbol": "VRUSDT",
+    "time": 1739598539846,
+    "bid": 0.01006,
+    "ask": 0.01008,
+    "entryTime": 1739598540000,
+    "askNotional": 271.7568,
+    "spreadBps": 19.86097318768711
+  },
+  {
+    "symbol": "VRUSDT",
+    "time": 1739598839946,
+    "bid": 0.00999,
+    "ask": 0.01,
+    "entryTime": 1739598840000,
+    "askNotional": 5773.0,
+    "spreadBps": 10.005002501250218
+  },
+  {
+    "symbol": "JELLYJELLYUSDT",
+    "time": 1739678279915,
+    "bid": 0.007311,
+    "ask": 0.007312,
+    "entryTime": 1739678280000,
+    "askNotional": 0.701952,
+    "spreadBps": 1.3677084045683277
+  },
+  {
+    "symbol": "JELLYJELLYUSDT",
+    "time": 1739678339914,
+    "bid": 0.007367,
+    "ask": 0.007371,
+    "entryTime": 1739678340000,
+    "askNotional": 35.999964,
+    "spreadBps": 5.428144931469213
+  },
+  {
+    "symbol": "GLMUSDT",
+    "time": 1740015659978,
+    "bid": 0.33302,
+    "ask": 0.33303,
+    "entryTime": 1740015660000,
+    "askNotional": 54.94995,
+    "spreadBps": 0.30027775692545605
+  },
+  {
+    "symbol": "GLMUSDT",
+    "time": 1740016259978,
+    "bid": 0.33346,
+    "ask": 0.33347,
+    "entryTime": 1740016260000,
+    "askNotional": 179.07339,
+    "spreadBps": 0.2998815467893182
+  },
+  {
+    "symbol": "NSUSDT",
+    "time": 1740113699984,
+    "bid": 0.2306,
+    "ask": 0.2308,
+    "entryTime": 1740113700000,
+    "askNotional": 432.9808,
+    "spreadBps": 8.669267446900985
+  },
+  {
+    "symbol": "ALCHUSDT",
+    "time": 1740455339947,
+    "bid": 0.01684,
+    "ask": 0.01685,
+    "entryTime": 1740455340000,
+    "askNotional": 249.96975,
+    "spreadBps": 5.936479667556897
+  },
+  {
+    "symbol": "ALCHUSDT",
+    "time": 1740455459947,
+    "bid": 0.01687,
+    "ask": 0.01688,
+    "entryTime": 1740455460000,
+    "askNotional": 2573.7611199999997,
+    "spreadBps": 5.925925925925684
+  },
+  {
+    "symbol": "SAFEUSDT",
+    "time": 1740623459909,
+    "bid": 0.5803,
+    "ask": 0.5805,
+    "entryTime": 1740623460000,
+    "askNotional": 578.4102,
+    "spreadBps": 3.445899379737732
+  },
+  {
+    "symbol": "SAFEUSDT",
+    "time": 1740623579909,
+    "bid": 0.5801,
+    "ask": 0.5808,
+    "entryTime": 1740623580000,
+    "askNotional": 435.59999999999997,
+    "spreadBps": 12.05960892411119
+  },
+  {
+    "symbol": "SNTUSDT",
+    "time": 1740967019972,
+    "bid": 0.03637,
+    "ask": 0.03638,
+    "entryTime": 1740967020000,
+    "askNotional": 2.1828000000000003,
+    "spreadBps": 2.749140893471632
+  },
+  {
+    "symbol": "SUNDOGUSDT",
+    "time": 1741060259927,
+    "bid": 0.04503,
+    "ask": 0.04513,
+    "entryTime": 1741060260000,
+    "askNotional": 992.63435,
+    "spreadBps": 22.182786157942072
+  },
+  {
+    "symbol": "MELANIAUSDT",
+    "time": 1741660379947,
+    "bid": 0.696,
+    "ask": 0.697,
+    "entryTime": 1741660380000,
+    "askNotional": 3222.4401,
+    "spreadBps": 14.357501794687739
+  },
+  {
+    "symbol": "MELANIAUSDT",
+    "time": 1741660619747,
+    "bid": 0.695,
+    "ask": 0.696,
+    "entryTime": 1741660620000,
+    "askNotional": 1925.2751999999998,
+    "spreadBps": 14.378145219266727
+  },
+  {
+    "symbol": "AKTUSDT",
+    "time": 1741755179909,
+    "bid": 1.394,
+    "ask": 1.395,
+    "entryTime": 1741755180000,
+    "askNotional": 40.8735,
+    "spreadBps": 7.171029042668426
+  },
+  {
+    "symbol": "AKTUSDT",
+    "time": 1741755299908,
+    "bid": 1.395,
+    "ask": 1.396,
+    "entryTime": 1741755300000,
+    "askNotional": 841.3692,
+    "spreadBps": 7.1658903618766745
+  },
+  {
+    "symbol": "SOLVUSDT",
+    "time": 1741847459984,
+    "bid": 0.04907,
+    "ask": 0.04909,
+    "entryTime": 1741847460000,
+    "askNotional": 119.87778,
+    "spreadBps": 4.074979625101709
+  },
+  {
+    "symbol": "MUBARAKUSDT",
+    "time": 1742441459974,
+    "bid": 0.13926,
+    "ask": 0.13932,
+    "entryTime": 1742441460000,
+    "askNotional": 249.94008,
+    "spreadBps": 4.307559767392095
+  },
+  {
+    "symbol": "MUBARAKUSDT",
+    "time": 1742441519974,
+    "bid": 0.13963,
+    "ask": 0.13973,
+    "entryTime": 1742441520000,
+    "askNotional": 200.09336,
+    "spreadBps": 7.159221076746062
+  },
+  {
+    "symbol": "ELXUSDT",
+    "time": 1742524859905,
+    "bid": 0.3932,
+    "ask": 0.3934,
+    "entryTime": 1742524860000,
+    "askNotional": 351.30620000000005,
+    "spreadBps": 5.08517670989152
+  },
+  {
+    "symbol": "ELXUSDT",
+    "time": 1742525039906,
+    "bid": 0.3913,
+    "ask": 0.3915,
+    "entryTime": 1742525040000,
+    "askNotional": 33.669000000000004,
+    "spreadBps": 5.109862033725945
+  },
+  {
+    "symbol": "SAFEUSDT",
+    "time": 1743039179860,
+    "bid": 0.5426,
+    "ask": 0.5429,
+    "entryTime": 1743039180000,
+    "askNotional": 703.92414,
+    "spreadBps": 5.527406725012952
+  },
+  {
+    "symbol": "VINEUSDT",
+    "time": 1743399239986,
+    "bid": 0.0397,
+    "ask": 0.03971,
+    "entryTime": 1743399240000,
+    "askNotional": 28.750040000000002,
+    "spreadBps": 2.5185744868412194
+  },
+  {
+    "symbol": "DEXEUSDT",
+    "time": 1743568199924,
+    "bid": 15.243,
+    "ask": 15.247,
+    "entryTime": 1743568200000,
+    "askNotional": 327.8105,
+    "spreadBps": 2.6238110856015475
+  },
+  {
+    "symbol": "BIGTIMEUSDT",
+    "time": 1743658319928,
+    "bid": 0.06568,
+    "ask": 0.0657,
+    "entryTime": 1743658320000,
+    "askNotional": 138.2985,
+    "spreadBps": 3.0446034404007074
+  },
+  {
+    "symbol": "BIGTIMEUSDT",
+    "time": 1743658379927,
+    "bid": 0.06597,
+    "ask": 0.06599,
+    "entryTime": 1743658380000,
+    "askNotional": 355.55411999999995,
+    "spreadBps": 3.031221582296491
+  },
+  {
+    "symbol": "HIPPOUSDT",
+    "time": 1743749039986,
+    "bid": 0.003803,
+    "ask": 0.003806,
+    "entryTime": 1743749040000,
+    "askNotional": 686.06956,
+    "spreadBps": 7.885398869759403
+  },
+  {
+    "symbol": "GASUSDT",
+    "time": 1744249619903,
+    "bid": 2.947,
+    "ask": 2.948,
+    "entryTime": 1744249620000,
+    "askNotional": 1315.1028000000001,
+    "spreadBps": 3.3927056827816453
+  },
+  {
+    "symbol": "1000TOSHIUSDT",
+    "time": 1744422239933,
+    "bid": 0.3274,
+    "ask": 0.3276,
+    "entryTime": 1744422240000,
+    "askNotional": 50.4504,
+    "spreadBps": 6.106870229006961
+  },
+  {
+    "symbol": "1000TOSHIUSDT",
+    "time": 1744422479933,
+    "bid": 0.3282,
+    "ask": 0.3284,
+    "entryTime": 1744422480000,
+    "askNotional": 36.452400000000004,
+    "spreadBps": 6.091989034420758
+  },
+  {
+    "symbol": "COWUSDT",
+    "time": 1744530719917,
+    "bid": 0.2882,
+    "ask": 0.2883,
+    "entryTime": 1744530720000,
+    "askNotional": 3265.8624,
+    "spreadBps": 3.469210754552957
+  },
+  {
+    "symbol": "COWUSDT",
+    "time": 1744530779918,
+    "bid": 0.2899,
+    "ask": 0.2901,
+    "entryTime": 1744530780000,
+    "askNotional": 144.75990000000002,
+    "spreadBps": 6.896551724139085
+  },
+  {
+    "symbol": "A8USDT",
+    "time": 1744595279982,
+    "bid": 0.16344,
+    "ask": 0.16367,
+    "entryTime": 1744595280000,
+    "askNotional": 196.89501,
+    "spreadBps": 14.06254776680676
+  },
+  {
+    "symbol": "DEXEUSDT",
+    "time": 1744687799929,
+    "bid": 15.191,
+    "ask": 15.193,
+    "entryTime": 1744687800000,
+    "askNotional": 54.6948,
+    "spreadBps": 1.316482359135658
+  },
+  {
+    "symbol": "TUTUSDT",
+    "time": 1744768019933,
+    "bid": 0.02386,
+    "ask": 0.02387,
+    "entryTime": 1744768020000,
+    "askNotional": 6.2062,
+    "spreadBps": 4.190236748376113
+  },
+  {
+    "symbol": "TUSDT",
+    "time": 1744950959934,
+    "bid": 0.02012,
+    "ask": 0.02013,
+    "entryTime": 1744950960000,
+    "askNotional": 1782.1089,
+    "spreadBps": 4.96894409937868
+  },
+  {
+    "symbol": "TUSDT",
+    "time": 1744951319733,
+    "bid": 0.02013,
+    "ask": 0.02014,
+    "entryTime": 1744951320000,
+    "askNotional": 454.76120000000003,
+    "spreadBps": 4.96647628507726
+  },
+  {
+    "symbol": "MUBARAKUSDT",
+    "time": 1745206499902,
+    "bid": 0.02949,
+    "ask": 0.02951,
+    "entryTime": 1745206500000,
+    "askNotional": 306.04821000000004,
+    "spreadBps": 6.779661016950053
+  },
+  {
+    "symbol": "MUBARAKUSDT",
+    "time": 1745206559903,
+    "bid": 0.02956,
+    "ask": 0.02957,
+    "entryTime": 1745206560000,
+    "askNotional": 166.53824,
+    "spreadBps": 3.382377811601418
+  },
+  {
+    "symbol": "SYNUSDT",
+    "time": 1745469959917,
+    "bid": 0.2726,
+    "ask": 0.2727,
+    "entryTime": 1745469960000,
+    "askNotional": 14.7258,
+    "spreadBps": 3.6677058499904267
+  },
+  {
+    "symbol": "WLDUSDT",
+    "time": 1745631299934,
+    "bid": 1.1909,
+    "ask": 1.191,
+    "entryTime": 1745631300000,
+    "askNotional": 84.3228,
+    "spreadBps": 0.839665813006331
+  },
+  {
+    "symbol": "BSVUSDT",
+    "time": 1745717879994,
+    "bid": 44.32,
+    "ask": 44.34,
+    "entryTime": 1745717880000,
+    "askNotional": 538.2876000000001,
+    "spreadBps": 4.5116174148439265
+  },
+  {
+    "symbol": "LOOKSUSDT",
+    "time": 1745977499994,
+    "bid": 0.02075,
+    "ask": 0.02078,
+    "entryTime": 1745977500000,
+    "askNotional": 1048.0434559999999,
+    "spreadBps": 14.447387430772347
+  },
+  {
+    "symbol": "AKTUSDT",
+    "time": 1746063059982,
+    "bid": 1.691,
+    "ask": 1.692,
+    "entryTime": 1746063060000,
+    "askNotional": 1790.4744,
+    "spreadBps": 5.911912503694294
+  },
+  {
+    "symbol": "AKTUSDT",
+    "time": 1746063239881,
+    "bid": 1.692,
+    "ask": 1.693,
+    "entryTime": 1746063240000,
+    "askNotional": 2094.7489,
+    "spreadBps": 5.908419497785005
+  },
+  {
+    "symbol": "AERGOUSDT",
+    "time": 1746236339994,
+    "bid": 0.19103,
+    "ask": 0.19104,
+    "entryTime": 1746236340000,
+    "askNotional": 27.31872,
+    "spreadBps": 0.523464286648114
+  },
+  {
+    "symbol": "AERGOUSDT",
+    "time": 1746236459994,
+    "bid": 0.1916,
+    "ask": 0.19161,
+    "entryTime": 1746236460000,
+    "askNotional": 75.87756,
+    "spreadBps": 0.52190704835521
+  },
+  {
+    "symbol": "REXUSDT",
+    "time": 1746667919717,
+    "bid": 0.03564,
+    "ask": 0.03568,
+    "entryTime": 1746667920000,
+    "askNotional": 210.1552,
+    "spreadBps": 11.217049915873615
+  },
+  {
+    "symbol": "AUCTIONUSDT",
+    "time": 1746841259909,
+    "bid": 14.539,
+    "ask": 14.54,
+    "entryTime": 1746841260000,
+    "askNotional": 69.79199999999999,
+    "spreadBps": 0.6877815605759797
+  },
+  {
+    "symbol": "1000RATSUSDT",
+    "time": 1747359599994,
+    "bid": 0.0291,
+    "ask": 0.02912,
+    "entryTime": 1747359600000,
+    "askNotional": 476.4032,
+    "spreadBps": 6.870491240123389
+  },
+  {
+    "symbol": "1000RATSUSDT",
+    "time": 1747359719994,
+    "bid": 0.0291,
+    "ask": 0.02913,
+    "entryTime": 1747359720000,
+    "askNotional": 354.2208,
+    "spreadBps": 10.303967027305092
+  },
+  {
+    "symbol": "LAUNCHCOINUSDT",
+    "time": 1747885319917,
+    "bid": 0.19816,
+    "ask": 0.19825,
+    "entryTime": 1747885320000,
+    "askNotional": 0.19825,
+    "spreadBps": 4.540753260513445
+  },
+  {
+    "symbol": "LAUNCHCOINUSDT",
+    "time": 1747885379917,
+    "bid": 0.19835,
+    "ask": 0.19839,
+    "entryTime": 1747885380000,
+    "askNotional": 3.76941,
+    "spreadBps": 2.0164339365837702
+  },
+  {
+    "symbol": "COOKIEUSDT",
+    "time": 1748226959918,
+    "bid": 0.3599,
+    "ask": 0.36,
+    "entryTime": 1748226960000,
+    "askNotional": 570.24,
+    "spreadBps": 2.7781636338377274
+  },
+  {
+    "symbol": "COOKIEUSDT",
+    "time": 1748227079916,
+    "bid": 0.3572,
+    "ask": 0.3573,
+    "entryTime": 1748227080000,
+    "askNotional": 510.939,
+    "spreadBps": 2.799160251924114
+  },
+  {
+    "symbol": "OMUSDT",
+    "time": 1748655479916,
+    "bid": 0.3186,
+    "ask": 0.3187,
+    "entryTime": 1748655480000,
+    "askNotional": 573.66,
+    "spreadBps": 3.1382394476695117
+  },
+  {
+    "symbol": "ZBCNUSDT",
+    "time": 1748918399983,
+    "bid": 0.0056204,
+    "ask": 0.005624,
+    "entryTime": 1748918400000,
+    "askNotional": 375.6832,
+    "spreadBps": 6.403187364375933
+  },
+  {
+    "symbol": "ZBCNUSDT",
+    "time": 1748918519882,
+    "bid": 0.0055898,
+    "ask": 0.0055923,
+    "entryTime": 1748918520000,
+    "askNotional": 0.55923,
+    "spreadBps": 4.471432020818805
+  },
+  {
+    "symbol": "ZEREBROUSDT",
+    "time": 1749792719933,
+    "bid": 0.03035,
+    "ask": 0.03036,
+    "entryTime": 1749792720000,
+    "askNotional": 229.40016,
+    "spreadBps": 3.2943501894261447
+  },
+  {
+    "symbol": "SNTUSDT",
+    "time": 1750060379993,
+    "bid": 0.03979,
+    "ask": 0.03982,
+    "entryTime": 1750060380000,
+    "askNotional": 281.1292,
+    "spreadBps": 7.536741615375518
+  },
+  {
+    "symbol": "SNTUSDT",
+    "time": 1750060439994,
+    "bid": 0.03972,
+    "ask": 0.03976,
+    "entryTime": 1750060440000,
+    "askNotional": 675.5224,
+    "spreadBps": 10.065425264217003
+  },
+  {
+    "symbol": "AERGOUSDT",
+    "time": 1750473419929,
+    "bid": 0.14724,
+    "ask": 0.14725,
+    "entryTime": 1750473420000,
+    "askNotional": 539.8185,
+    "spreadBps": 0.6791402084948381
+  },
+  {
+    "symbol": "AERGOUSDT",
+    "time": 1750473479929,
+    "bid": 0.14737,
+    "ask": 0.14738,
+    "entryTime": 1750473480000,
+    "askNotional": 83.85922000000001,
+    "spreadBps": 0.6785411365570823
+  },
+  {
+    "symbol": "ELXUSDT",
+    "time": 1750595579926,
+    "bid": 0.1236,
+    "ask": 0.1238,
+    "entryTime": 1750595580000,
+    "askNotional": 821.2891999999999,
+    "spreadBps": 16.168148746967812
+  },
+  {
+    "symbol": "LPTUSDT",
+    "time": 1751161319933,
+    "bid": 6.573,
+    "ask": 6.575,
+    "entryTime": 1751161320000,
+    "askNotional": 429.34749999999997,
+    "spreadBps": 3.0422878004255853
+  },
+  {
+    "symbol": "LPTUSDT",
+    "time": 1751161559933,
+    "bid": 6.567,
+    "ask": 6.568,
+    "entryTime": 1751161560000,
+    "askNotional": 894.5615999999999,
+    "spreadBps": 1.5226494099725099
+  },
+  {
+    "symbol": "LEVERUSDT",
+    "time": 1751270039909,
+    "bid": 0.0004129,
+    "ask": 0.0004133,
+    "entryTime": 1751270040000,
+    "askNotional": 183.21589,
+    "spreadBps": 9.682885499879198
+  },
+  {
+    "symbol": "BSWUSDT",
+    "time": 1751605079908,
+    "bid": 0.01464,
+    "ask": 0.01465,
+    "entryTime": 1751605080000,
+    "askNotional": 1550.39485,
+    "spreadBps": 6.828269033799653
+  },
+  {
+    "symbol": "BSWUSDT",
+    "time": 1751605139908,
+    "bid": 0.01478,
+    "ask": 0.01479,
+    "entryTime": 1751605140000,
+    "askNotional": 431.97153,
+    "spreadBps": 6.7636117686842026
+  },
+  {
+    "symbol": "BAKEUSDT",
+    "time": 1751866259963,
+    "bid": 0.0929,
+    "ask": 0.093,
+    "entryTime": 1751866260000,
+    "askNotional": 827.6442,
+    "spreadBps": 10.758472296934142
+  },
+  {
+    "symbol": "BAKEUSDT",
+    "time": 1751866319863,
+    "bid": 0.0932,
+    "ask": 0.0933,
+    "entryTime": 1751866320000,
+    "askNotional": 515.91168,
+    "spreadBps": 10.723860589811151
+  },
+  {
+    "symbol": "FRAGUSDT",
+    "time": 1751952899970,
+    "bid": 0.06157,
+    "ask": 0.06159,
+    "entryTime": 1751952900000,
+    "askNotional": 79.69745999999999,
+    "spreadBps": 3.2478077297822647
+  },
+  {
+    "symbol": "FRAGUSDT",
+    "time": 1751953019970,
+    "bid": 0.06136,
+    "ask": 0.06139,
+    "entryTime": 1751953020000,
+    "askNotional": 11.17298,
+    "spreadBps": 4.887983706721344
+  }
+]

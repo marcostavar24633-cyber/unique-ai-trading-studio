@@ -29,6 +29,13 @@ test('rejects mismatched symbols and spot derivatives',()=>{
  assert.throws(()=>normalize('funding',{symbol,list:[]},'spot',symbol));
 });
 
+test('funding rows must identify the requested symbol when the envelope omits it',()=>{
+ const row={fundingRateTimestamp:String(ts),fundingRate:'0.00001'};
+ for(const identity of [{},{symbol:'ETHUSDT'}]){
+   assert.throws(()=>normalize('funding',{category:'linear',list:[{...row,...identity}]},'linear',symbol));
+ }
+});
+
 test('rejects non-decimal strings, malformed timestamps and pagination cursors',()=>{
  for(const price of ['0x10','1e2',' 100','100 ']) assert.throws(()=>normalize('trades',{list:[{...trade,price}]},'spot',symbol),/Invalid Bybit/);
  for(const time of ['1e12','100.0','0x10']) assert.throws(()=>normalize('trades',{list:[{...trade,time}]},'spot',symbol),/Invalid Bybit/);

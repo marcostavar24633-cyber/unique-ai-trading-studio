@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily Archive for Treding Spot H4 Paper State
+
+[Timer]
+OnCalendar=*-*-* 00:10:00 Asia/Baku
+Persistent=true
+
+[Install]
+WantedBy=timers.target

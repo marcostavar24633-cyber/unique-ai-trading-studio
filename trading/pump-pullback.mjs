@@ -4,7 +4,7 @@ export const FIB = [0.236, 0.382, 0.5, 0.618, 0.786];
 export const DAY = 24 * HOUR;
 export const MIN_TURNOVER = 5_000_000;
 
-export function detectImpulses(rows, start, rolling = false) {
+export function detectImpulses(rows, start, rolling = false, minTurnover = MIN_TURNOVER) {
   const step = rolling ? STEP : HOUR;
   const length = HOUR / step;
   const liquidityBars = DAY / step;
@@ -18,7 +18,7 @@ export function detectImpulses(rows, start, rolling = false) {
     if (i >= length) turnover += rows[i-length][6] || 0;
     if (i >= length + liquidityBars) turnover -= rows[i-length-liquidityBars][6] || 0;
     const time = row[0] + step;
-    if (time < start || contiguous < length + liquidityBars || turnover < MIN_TURNOVER) continue;
+    if (time < start || contiguous < length + liquidityBars || turnover < minTurnover) continue;
     const window = rows.slice(i-length+1,i+1);
     const base = window[0][1];
     if (row[4] < base * 1.1) continue;
@@ -34,16 +34,24 @@ export function depth(event, low) {
   return (event.peak - low) / (event.peak - event.base);
 }
 
-export function confirmPullback(event, bars, level) {
+export function confirmPullback(event, bars, level, retest = false) {
   let deepest = 0;
+  let breakout;
   for (let i = 0; i + 1 < bars.length; i++) {
     const bar = bars[i];
     if (bar[0] >= event.time + DAY) break;
     if (i && bar[0] !== bars[i-1][0] + STEP) break;
     deepest = Math.max(deepest,depth(event,bar[3]));
     if (deepest >= 1 || bar[2] > event.peak) break;
-    if (i && deepest >= level && bar[4] > bars[i-1][2] && bar[4] > bar[1] && bars[i+1][0] === bar[0]+STEP) {
-      return {signalTime:bar[0]+STEP,depth:deepest,index:i+1};
+    if (bars[i+1][0] !== bar[0]+STEP) break;
+    if (breakout) {
+      if (i-breakout.index>6 || bar[4]<=breakout.price) break;
+      if (bar[3]<=breakout.price) {
+        return {signalTime:bar[0]+STEP,depth:deepest,index:i+1};
+      }
+    } else if (i && deepest >= level && bar[4] > bars[i-1][2] && bar[4] > bar[1]) {
+      if (!retest) return {signalTime:bar[0]+STEP,depth:deepest,index:i+1};
+      breakout = {index:i,price:bars[i-1][2]};
     }
   }
   return null;

@@ -51,6 +51,7 @@ test('missing open-position bar or mismatched timestamps reject without mutation
   assert.throws(()=>engine.step({time:next,bars:{BTCUSDT:bars(next).BTCUSDT}}),RangeError);
   assert.throws(()=>engine.step({time:next,bars:bars(time)}),RangeError);
   assert.throws(()=>engine.step({time,bars:bars(time)}),RangeError);
+  assert.throws(()=>engine.step({time:next,bars:bars(next),openingLiquidity:{BTCUSDT:-1}}),/opening liquidity/);
   assert.deepEqual(engine.snapshot(),before);
 });
 
@@ -61,6 +62,65 @@ test('ambiguous intrabar stop and target resolves conservatively to stop',()=>{
   assert.equal(state.positions.length,0);
   assert.equal(state.journal[0].reason,'STOP');
   assert.equal(state.journal[0].exitPrice,95);
+});
+
+test('slipped entries cannot open with a stop already reached at the market open',()=>{
+  const engine=createPortfolioPaper({...config,slippage:0.01});
+  const decisions=engine.step({time,bars:bars(time),signals:{BTCUSDT:{risk:0.5},ETHUSDT:{risk:3}},allowEntry:true});
+  assert.equal(decisions[0].allowed,false);
+  assert.deepEqual(decisions[0].reasons,['STOP_REACHED_AT_OPEN']);
+  assert.equal(decisions[1].allowed,true);
+  const state=engine.snapshot();
+  assert.deepEqual(state.journal,[]);
+  assert.equal(state.positions[0].symbol,'ETHUSDT');
+});
+
+test('a gapped stop blocks new orders before sizing and releases the gate on the next bar',()=>{
+  const slippage=0.01;
+  const engine=createPortfolioPaper({...config,slippage});
+  engine.step({time,bars:bars(time),signals:{BTCUSDT:{risk:5}},allowEntry:true});
+  const next=time+60000;
+  const gapOpen=95.5;
+  const decisions=engine.step({time:next,bars:{...bars(next),BTCUSDT:[next,gapOpen,96,95,gapOpen,10]},
+    signals:{ETHUSDT:{risk:0.5}},allowEntry:true});
+  assert.deepEqual(decisions,[{symbol:'ETHUSDT',allowed:false,reasons:['PENDING_PROTECTIVE_EXIT']}]);
+  const state=engine.snapshot();
+  assert.deepEqual(state.positions,[]);
+  assert.equal(state.journal[0].reason,'STOP_GAP');
+  assert.equal(state.journal[0].exitPrice,gapOpen*(1-slippage));
+  const later=next+60000;
+  const retry=engine.step({time:later,bars:bars(later),signals:{ETHUSDT:{risk:3}},allowEntry:true});
+  assert.deepEqual(retry,[{symbol:'ETHUSDT',allowed:true,reasons:[]}]);
+});
+
+test('portfolio loss limits reset independently and preserve protective stops',()=>{
+  const settings={...config,dailyLoss:0.002,weeklyLoss:0.002};
+  const start=Date.UTC(2026,10,24,23,50); // Tuesday, UTC.
+  const engine=createPortfolioPaper(settings);
+  engine.step({time:start,bars:bars(start),signals:{BTCUSDT:{risk:5}},allowEntry:true});
+  const next=start+300000;
+  const decisions=engine.step({time:next,bars:{...bars(next),BTCUSDT:[next,97,98,94,96,10]},
+    signals:{ETHUSDT:{risk:5}},allowEntry:true});
+  assert.deepEqual(decisions,[{symbol:'ETHUSDT',allowed:false,reasons:['ENTRY_BLOCKED','DAILY_LOSS_LIMIT','WEEKLY_LOSS_LIMIT']}]);
+  assert.equal(engine.snapshot().journal[0].reason,'STOP');
+  assert.equal(engine.snapshot().journal[0].exitPrice,95);
+
+  const restored=createPortfolioPaper(settings,JSON.parse(JSON.stringify(engine.save())));
+  assert.equal(restored.snapshot().dailyHalted,true);
+  assert.equal(restored.snapshot().weeklyHalted,true);
+  const wednesday=next+300000;
+  const overnight=restored.step({time:wednesday,bars:bars(wednesday),signals:{ETHUSDT:{risk:5}},allowEntry:true});
+  assert.deepEqual(overnight,[{symbol:'ETHUSDT',allowed:false,reasons:['ENTRY_BLOCKED','WEEKLY_LOSS_LIMIT']}]);
+  assert.equal(restored.snapshot().dailyHalted,false);
+  assert.equal(restored.snapshot().weeklyHalted,true);
+  assert.equal(restored.save().dayStart,restored.snapshot().equity);
+  assert.equal(restored.save().weekStart,10000);
+
+  const monday=Date.UTC(2026,10,30);
+  const retry=restored.step({time:monday,bars:bars(monday),signals:{ETHUSDT:{risk:5}},allowEntry:true});
+  assert.deepEqual(retry,[{symbol:'ETHUSDT',allowed:true,reasons:[]}]);
+  assert.equal(restored.snapshot().dailyHalted,false);
+  assert.equal(restored.snapshot().weeklyHalted,false);
 });
 
 

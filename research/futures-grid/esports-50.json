@@ -1,0 +1,10 @@
+{
+  "lower": 0.009,
+  "upper": 0.011,
+  "steps": 50,
+  "balance": 50,
+  "leverage": 5,
+  "direction": "long",
+  "spacing": "arithmetic",
+  "reserve": 0.2
+}
