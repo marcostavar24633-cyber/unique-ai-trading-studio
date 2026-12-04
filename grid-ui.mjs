@@ -12,7 +12,7 @@ const amount = value => money.format(value) + ' USDT';
 const statuses = {
   grid: 'Цикл сетки', stop_loss: 'Stop Loss', take_profit: 'Take Profit', liquidation_model: 'Модельная ликвидация',
 };
-let report, historyRows = [], snapshot, controller;
+let report, historyRows = [], snapshot, controller, comparison;
 
 function options() {
   const values = new FormData(form);
@@ -138,32 +138,110 @@ $('snapshotFile').addEventListener('change', async event => {
   } catch (error) { $('status').textContent = error.message; }
 });
 
+const spacingLabel = { arithmetic: 'Арифметическая', geometric: 'Геометрическая' };
+
+function variants(config, risk) {
+  const count = new Set([config.steps, Math.max(2, Math.ceil(config.steps / 2)), Math.min(400, config.steps * 2)]);
+  const leverage = new Set([config.leverage, Math.max(1, Math.floor(config.leverage / 2)),
+    Math.min(Number(risk.maxLeverage), Math.floor(config.leverage * 2))]);
+  return [...count].flatMap(steps => [...leverage].flatMap(level =>
+    ['arithmetic', 'geometric'].map(spacing => ({ ...config, steps, leverage: level, spacing }))));
+}
+
+function renderComparison() {
+  const { rows, data, history } = comparison;
+  const sortBy = $('comparisonSort').value;
+  const ranked = [...rows].sort((a, b) => {
+    if (!a.metrics || !b.metrics) return Number(!!b.metrics) - Number(!!a.metrics);
+    return sortBy === 'drawdown' ? a.metrics.drawdown - b.metrics.drawdown :
+      b.metrics.pnl - a.metrics.pnl;
+  });
+  const body = $('comparisonRows');
+  body.replaceChildren();
+  for (const { config, settings, metrics, error } of ranked) {
+    const row = body.insertRow();
+    const values = [config.steps, price(config.leverage) + '×', spacingLabel[config.spacing],
+      metrics ? amount(metrics.pnl) : '—', metrics ? price(metrics.drawdown * 100) + '%' : '—',
+      metrics?.cycles ?? '—', error ?? (statuses[metrics.stopped] ?? 'Прогон завершён')];
+    for (const value of values) row.insertCell().textContent = value;
+    const actions = row.insertCell();
+    if (!metrics) continue;
+    const view = document.createElement('button');
+    view.type = 'button';
+    view.textContent = 'Отчёт';
+    view.onclick = () => {
+      show(replayFuturesGrid(settings, data.instrument, history), history.rows);
+      $('reportTitle').scrollIntoView({ block: 'center' });
+    };
+    const apply = document.createElement('button');
+    apply.type = 'button';
+    apply.textContent = 'Применить';
+    apply.onclick = () => {
+      for (const key of ['steps', 'leverage', 'spacing']) form.elements[key].value = config[key];
+      $('status').textContent = 'Шаги, плечо и тип выбранного варианта перенесены в настройки.';
+      $('settings').scrollIntoView({ block: 'center' });
+    };
+    actions.append(view, apply);
+  }
+  $('gridComparison').hidden = false;
+}
+
+async function compareVariants(candidates, data, history, signal) {
+  const rows = [];
+  for (const [index, candidate] of candidates.entries()) {
+    signal.throwIfAborted();
+    if (candidate.error) rows.push(candidate);
+    else {
+      const result = replayFuturesGrid(candidate.settings, data.instrument, history);
+      rows.push({ ...candidate, metrics: { pnl: result.accountPnl, drawdown: result.maxDrawdown,
+        cycles: result.cycles, stopped: result.stopped } });
+    }
+    $('status').textContent = 'Варианты · ' + (index + 1) + '/' + candidates.length;
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
+  signal.throwIfAborted();
+  comparison = { rows, data, history };
+  const accepted = rows.filter(row => row.metrics).length;
+  $('comparisonInfo').textContent = accepted + ' из ' + rows.length + ' прошли проверку. ' +
+    (history ? data.instrument.symbol + ' · ' + date.format(history.start) + ' — ' + date.format(history.end) +
+      ' (Баку). Для всех вариантов использован один период.' : 'История не загружалась.');
+  renderComparison();
+}
+
+$('comparisonSort').addEventListener('change', () => { if (comparison) renderComparison(); });
 form.addEventListener('submit', async event => {
   event.preventDefault();
   if (controller) return;
+  const compare = event.submitter === $('compareGrid');
   controller = new AbortController();
   const { signal } = controller;
   $('runGrid').disabled = true;
+  $('compareGrid').disabled = true;
   $('snapshotFile').disabled = true;
   $('cancelGrid').hidden = false;
   try {
     const { config, days, symbol } = options();
     const data = snapshot ?? await marketRules(symbol, signal);
-    const { settings } = checkedPlan(config, data);
     if (snapshot && snapshot.instrument.symbol !== symbol) throw Error('Контракт отличается от загруженного снимка.');
-    const history = data.history ?? await downloadLinearResearchHistory({
+    const candidates = compare ? variants(config, data.risk).map(candidate => {
+      try { return { config: candidate, settings: checkedPlan(candidate, data).settings }; }
+      catch (error) { return { config: candidate, error: error.message }; }
+    }) : [{ config, ...checkedPlan(config, data) }];
+    const history = candidates.every(candidate => candidate.error) ? null : data.history ?? await downloadLinearResearchHistory({
       symbol, days, intervalMinutes: 5, fundingIntervalMinutes: data.instrument.fundingInterval, signal,
       onProgress: (stage, count, total) => {
         $('status').textContent = stage === 'funding' ? 'Получаем funding…' :
           (stage === 'candles' ? 'Свечи' : 'Mark Price') + ' · ' + count + '/' + total;
       },
     });
-    show(replayFuturesGrid(settings, data.instrument, history), history.rows);
+    if (compare) await compareVariants(candidates, data, history, signal);
+    else show(replayFuturesGrid(candidates[0].settings, data.instrument, history), history.rows);
     $('status').textContent = 'Расчёт завершён.';
   } catch (error) { $('status').textContent = signal.aborted ? 'Загрузка отменена.' : error.message; }
   finally {
     controller = null;
     $('runGrid').disabled = false;
+    $('compareGrid').disabled = false;
     $('snapshotFile').disabled = false;
     $('cancelGrid').hidden = true;
   }

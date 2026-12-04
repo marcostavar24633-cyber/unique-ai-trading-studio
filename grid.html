@@ -44,6 +44,7 @@
 <div class="controls">
 <label>Снимок Bybit или отчёт CLI (JSON)<input id="snapshotFile" type="file" accept=".json,application/json"></label>
 <button id="runGrid">Запустить исторический прогон</button>
+<button id="compareGrid" type="submit">Сравнить варианты</button>
 <button id="cancelGrid" type="button" hidden>Отменить загрузку</button>
 </div></form>
 <p id="status" role="status" class="muted">Свечи 5 мин, Mark Price и funding. Файлы обрабатываются в браузере.</p>
@@ -54,6 +55,12 @@
 <dl class="metrics" id="metrics"></dl>
 <canvas id="gridChart" aria-label="Закрытия свечей и крайние уровни сетки" role="img" hidden></canvas>
 <button type="button" id="exportGrid" disabled>Скачать отчёт JSON</button>
+</section>
+<section class="panel" id="gridComparison" hidden>
+<h2>Сравнение вариантов</h2>
+<p id="comparisonInfo" class="muted"></p>
+<label>Сортировка<select id="comparisonSort"><option value="pnl">По чистому P/L</option><option value="drawdown">По меньшей просадке</option></select></label>
+<div class="table"><table><thead><tr><th>Шагов</th><th>Плечо</th><th>Тип сетки</th><th>Чистый P/L</th><th>Просадка</th><th>Циклы</th><th>Результат</th><th>Действие</th></tr></thead><tbody id="comparisonRows"></tbody></table></div>
 </section>
 <section class="panel" id="gridDetails" hidden>
 <details open><summary>Текущие уровни</summary><div class="table"><table><thead><tr><th>Уровень</th><th>Цена</th></tr></thead><tbody id="levels"></tbody></table></div></details>
