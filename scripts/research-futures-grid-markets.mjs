@@ -303,13 +303,15 @@ async function main([directory, flag, ...extra]) {
     ['--xrp-fills', [0, xrpEightStep.fillThroughBps, 25].map(fillThroughBps => ({ ...xrpEightStep, fillThroughBps }))],
     ['--xrp-wallet', walletProfiles],
     ['--xrp-linked-wallet', walletProfiles],
+    ['--xrp-linked-sides', ['long', 'short', 'neutral'].flatMap(direction =>
+      walletProfiles.map(profile => ({ ...profile, direction })))],
     ['--xrp-costs', [xrpEightStep.fillThroughBps, 25].flatMap(fillThroughBps =>
       [costs.stress, 0.00175, 0.002, 0.0025, 0.003].map(stressMakerFee =>
         ({ ...xrpEightStep, fillThroughBps, stressMakerFee })))],
   ]);
   if (xrpMultiStudies.has(directory)) {
     if (!flag) throw Error('Для ' + directory + ' укажите один или несколько снимков XRPUSDT.');
-    const linkAdjacent = directory === '--xrp-linked-wallet';
+    const linkAdjacent = directory === '--xrp-linked-wallet' || directory === '--xrp-linked-sides';
     return compareXrpProfiles([flag, ...extra], xrpMultiStudies.get(directory), {
       carryWallet: directory === '--xrp-wallet' || linkAdjacent, linkAdjacent,
     });
