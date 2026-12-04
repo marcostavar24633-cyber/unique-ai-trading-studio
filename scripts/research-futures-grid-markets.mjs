@@ -43,7 +43,7 @@ function configuration(history, mode, startIndex) {
   const upper = Math.max(quantile(1 - fraction), close * 1.025);
   return { ...base, steps: mode.steps ?? base.steps, leverage: mode.leverage ?? base.leverage,
     lower, upper, direction,
-    maxOpenNotional: mode.maxOpenNotional, impulsePause: mode.impulsePause,
+    maxOpenNotional: mode.maxOpenNotional, impulsePause: mode.impulsePause, fillThroughBps: mode.fillThroughBps,
     trailing: mode.trailing ? { direction: 'both', min: lower * 0.90, max: upper * 1.10 } : null };
 }
 
@@ -90,9 +90,10 @@ async function main([directory, flag, ...extra]) {
   const guardStudy = flag === '--guards';
   const regime = flag === '--regime';
   const expanded = flag === '--expanded';
+  const fills = flag === '--fills';
   const trend = flag === '--trend';
-  const liquid = flag === '--liquid' || regime || expanded || trend;
-  if (!directory || extra.length || (flag !== undefined && !guardStudy && !liquid)) throw Error('Укажите каталог снимков Bybit и необязательный флаг --guards, --liquid, --regime, --expanded или --trend.');
+  const liquid = flag === '--liquid' || regime || expanded || trend || fills;
+  if (!directory || extra.length || (flag !== undefined && !guardStudy && !liquid)) throw Error('Укажите каталог снимков Bybit и необязательный флаг --guards, --liquid, --regime, --expanded, --trend или --fills.');
   const markets = [];
   let commonStart;
   const universe = guardStudy ? ['ESPORTSUSDT', 'SOLUSDT', 'XRPUSDT', 'DOGEUSDT'] :
@@ -133,7 +134,10 @@ async function main([directory, flag, ...extra]) {
     } : mode, 1));
     const selected = calibration.filter(passes).sort((a, b) => b.stress.pnl - a.stress.pnl)[0] ?? null;
     const controls = selected ? [2, 3].map(week => evaluate(snapshot, history, selected.mode, week)) : [];
-    markets.push({ symbol, calibration, selected, controls, passed: controls.length === 2 && controls.every(passes) });
+    const fillStress = fills && selected ? [10, 25].map(fillThroughBps => ({
+      fillThroughBps, controls: [2, 3].map(week => evaluate(snapshot, history, { ...selected.mode, fillThroughBps }, week)),
+    })) : undefined;
+    markets.push({ symbol, calibration, selected, controls, passed: controls.length === 2 && controls.every(passes), fillStress });
   }
   console.log(JSON.stringify({ base, costs, minCycles, drawdownLimit, cashBaseline: 0, ...(regime ? { regime: { maxDayMove: 0.03, maxWeekMove: 0.10, maxOpenNotional: 35 } } : {}), ...(liquid ? { liquidity: { minTurnover: liquidStudy.minTurnover,
     maxSpreadBpsForPaper: liquidStudy.maxSpreadBpsForPaper, testedConfigurationsPerMarket: trend ? 4 : liquidStudy.candidates.length * (expanded ? 2 : 1) } } : {}), markets }, null, 2));

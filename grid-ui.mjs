@@ -19,7 +19,7 @@ function options() {
   const number = key => Number(values.get(key));
   const percent = key => number(key) / 100;
   const config = Object.fromEntries(['lower', 'upper', 'steps', 'leverage', 'balance',
-    'walletBalance', 'breakoutPauseSteps'].map(key => [key, number(key)]));
+    'walletBalance', 'breakoutPauseSteps', 'fillThroughBps'].map(key => [key, number(key)]));
   for (const key of ['reserve', 'stopLoss', 'makerFee', 'takerFee', 'slippage']) config[key] = percent(key);
   config.takeProfit = values.get('takeProfit') === '' ? null : percent('takeProfit');
   if (values.get('maxOpenNotional') !== '') config.maxOpenNotional = number('maxOpenNotional');

@@ -183,3 +183,22 @@ test('missing liquidity admission blocks fresh entries but keeps exits working',
   assert.equal(output.report.liquidityBlockedBars, 1);
   assert.equal(output.report.cycles, 1);
 });
+
+test('limit execution can require a price penetration margin in either direction', () => {
+  const long = [[103, 104, 102, 103], [103, 105, 99.95, 102], [102, 105.05, 99, 104], [104, 106, 101, 105]];
+  const base = replayFuturesGrid(config, instrument, history(long));
+  const result = replayFuturesGrid({ ...config, fillThroughBps: 10 }, instrument, history(long));
+  assert.equal(base.journal[0].entryTime, 600000);
+  assert.equal(base.journal[0].exitTime, 900000);
+  assert.equal(result.journal[0].entryTime, 900000);
+  assert.equal(result.journal[0].exitTime, 1200000);
+  assert.equal(result.journal[0].entry, 100);
+  assert.equal(result.journal[0].exit, 105);
+
+  const short = [[97, 98, 96, 97], [97, 100.05, 94, 98], [98, 101, 94.95, 96], [96, 99, 94, 95]];
+  const output = replayFuturesGrid({ ...config, direction: 'short', fillThroughBps: 10 }, instrument, history(short));
+  assert.equal(output.journal[0].entryTime, 900000);
+  assert.equal(output.journal[0].exitTime, 1200000);
+  assert.equal(output.journal[0].entry, 100);
+  assert.equal(output.journal[0].exit, 95);
+});
