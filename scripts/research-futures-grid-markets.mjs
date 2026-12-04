@@ -251,14 +251,15 @@ async function pooled(directories) {
 }
 
 async function main([directory, flag, ...extra]) {
-  if (directory === '--xrp-stop' || directory === '--xrp-regime') {
+  const xrpEightStep = { ...fixedXrpProfile, steps: 8, stopLoss: 0.075 };
+  const xrpMultiStudies = new Map([
+    ['--xrp-stop', [0.05, xrpEightStep.stopLoss, base.stopLoss].map(stopLoss => ({ ...xrpEightStep, stopLoss }))],
+    ['--xrp-regime', [xrpEightStep, { ...xrpEightStep, regime: true }]],
+    ['--xrp-fills', [0, xrpEightStep.fillThroughBps, 25].map(fillThroughBps => ({ ...xrpEightStep, fillThroughBps }))],
+  ]);
+  if (xrpMultiStudies.has(directory)) {
     if (!flag) throw Error('Для ' + directory + ' укажите один или несколько снимков XRPUSDT.');
-    if (directory === '--xrp-regime') {
-      const profile = { ...fixedXrpProfile, steps: 8, stopLoss: 0.075 };
-      return compareXrpProfiles([flag, ...extra], [profile, { ...profile, regime: true }]);
-    }
-    const profiles = [0.05, 0.075, base.stopLoss].map(stopLoss => ({ ...fixedXrpProfile, steps: 8, stopLoss }));
-    return compareXrpProfiles([flag, ...extra], profiles);
+    return compareXrpProfiles([flag, ...extra], xrpMultiStudies.get(directory));
   }
   const xrpStudies = new Map([
     ['--xrp-holdout', xrpHoldout],
