@@ -28,7 +28,7 @@ function readFilters(instrument) {
 export function planFuturesGrid(config, instrument) {
   const { lower, upper, steps, balance, leverage, direction, spacing,
     reserve = 0.2, makerFee = 0.0002, takerFee = 0.00055, slippage = 0.001,
-    walletBalance = balance, maintenanceRate, stopLoss = 0.2, takeProfit = null, trailing = null, maxNotional = null } = config ?? {};
+    walletBalance = balance, maintenanceRate, stopLoss = 0.2, takeProfit = null, trailing = null, maxNotional = null, breakoutPauseSteps = 2 } = config ?? {};
   const f = readFilters(instrument);
   if (![lower, upper, balance, walletBalance, leverage, reserve, makerFee, takerFee, slippage, maintenanceRate, stopLoss].every(Number.isFinite) ||
       !['long', 'short', 'neutral'].includes(direction) || !['arithmetic', 'geometric'].includes(spacing) ||
@@ -40,6 +40,9 @@ export function planFuturesGrid(config, instrument) {
       maintenanceRate <= 0 || maintenanceRate + takerFee >= 1 / leverage ||
       stopLoss <= 0 || stopLoss >= 1 || (takeProfit !== null && (!Number.isFinite(takeProfit) || takeProfit <= 0))) {
     throw new RangeError('Некорректные параметры сетки, маржи или риска.');
+  }
+  if (!Number.isInteger(breakoutPauseSteps) || breakoutPauseSteps < 1 || breakoutPauseSteps > 400) {
+    throw new RangeError('Порог сильного пробоя должен быть от 1 до 400 шагов сетки.');
   }
   if (maxNotional !== null && (!Number.isFinite(maxNotional) || maxNotional <= 0)) throw new RangeError('Некорректный лимит номинала.');
   if (trailing !== null && (!['up', 'down', 'both'].includes(trailing?.direction) ||
@@ -71,7 +74,7 @@ export function planFuturesGrid(config, instrument) {
   });
   return { symbol: instrument.symbol, marginMode: 'cross', balance, walletBalance, leverage, direction, spacing, levels, bands, qty, budget,
     makerFee, takerFee, slippage, maintenanceRate, stopLoss, takeProfit, marginRate,
-    trailing, tick: f.tick, minNotional: f.minNotional, maxNotional };
+    trailing, tick: f.tick, minNotional: f.minNotional, maxNotional, breakoutPauseSteps };
 }
 
 export function replayFuturesGrid(config, instrument, history) {
@@ -80,11 +83,16 @@ export function replayFuturesGrid(config, instrument, history) {
   return { ...report, mode: 'historical-paper', to: history.end };
 }
 
+export function sameFuturesGrid(previous, current) {
+  return JSON.stringify({ breakoutPauseSteps: 2, ...previous }) ===
+    JSON.stringify({ breakoutPauseSteps: 2, ...current });
+}
+
 export function advanceFuturesGrid(grid, history, checkpoint = null, { seedOnly = false, entryFrom = 0 } = {}) {
   const { symbol, rows, duration, fundingEvents, archive } = validateLinearReplay(history);
   if (symbol !== grid.symbol) throw new RangeError('История относится к другому инструменту.');
   if (checkpoint && (checkpoint.interval !== history.interval ||
-      JSON.stringify(checkpoint.grid) !== JSON.stringify(grid))) {
+      !sameFuturesGrid(checkpoint.grid, grid))) {
     throw new RangeError('Параметры сетки или интервал изменились.');
   }
   const cursor = checkpoint?.cursor;
@@ -102,6 +110,12 @@ export function advanceFuturesGrid(grid, history, checkpoint = null, { seedOnly 
   const positions = new Map((saved?.openPositions ?? []).map(lot => [lot.entry, { ...lot }]));
   let levels = [...(saved?.levels ?? grid.levels)];
   const shifts = [...(saved?.shifts ?? [])];
+  let breakoutPause = saved?.breakoutPause ?? null;
+  const pauseEvents = [...(saved?.pauseEvents ?? [])];
+  const step = (grid.levels.at(-1) - grid.levels[0]) / (levels.length - 1);
+  const ratio = (grid.levels.at(-1) / grid.levels[0]) ** (1 / (levels.length - 1));
+  const geometric = grid.spacing === 'geometric';
+  const tickPrice = raw => Number((Math.round(raw / grid.tick) * grid.tick).toPrecision(15));
   const journal = [...(saved?.journal ?? [])];
   const funding = new Map(fundingEvents.map(event => [event.time, event]));
   let cash = saved?.cash ?? grid.walletBalance, fees = saved?.fees ?? 0;
@@ -151,11 +165,8 @@ export function advanceFuturesGrid(grid, history, checkpoint = null, { seedOnly 
     if (!grid.trailing) return;
     const { direction, min, max } = grid.trailing;
     const low = levels[0], high = levels.at(-1);
-    const step = (grid.levels.at(-1) - grid.levels[0]) / (levels.length - 1);
-    const ratio = (grid.levels.at(-1) / grid.levels[0]) ** (1 / (levels.length - 1));
-    const tickPrice = raw => Number((Math.round(raw / grid.tick) * grid.tick).toPrecision(15));
-    const nextHigh = tickPrice(grid.spacing === 'geometric' ? high * ratio : high + step);
-    const nextLow = tickPrice(grid.spacing === 'geometric' ? low / ratio : low - step);
+    const nextHigh = tickPrice(geometric ? high * ratio : high + step);
+    const nextLow = tickPrice(geometric ? low / ratio : low - step);
     const up = direction !== 'down' && nextHigh > high && nextHigh <= max && price >= nextHigh;
     const down = direction !== 'up' && nextLow < low && nextLow >= min && price <= nextLow;
     if (!up && !down) return;
@@ -165,6 +176,26 @@ export function advanceFuturesGrid(grid, history, checkpoint = null, { seedOnly 
     shifts.push({ time, direction: up ? 'up' : 'down',
       removed: up ? [low, levels[1]] : [levels.at(-2), high], added: [entryLow, entryHigh] });
     levels = up ? [...levels.slice(1), nextHigh] : [nextLow, ...levels.slice(0, -1)];
+  }
+
+  function pauseForBreakout(time, high, low, closePrice) {
+    const bottom = levels[0], top = levels.at(-1);
+    if (breakoutPause) {
+      if (closePrice >= bottom && closePrice <= top) {
+        pauseEvents.push({ ...breakoutPause, event: 'resumed', resumedAt: time });
+        breakoutPause = null;
+      }
+      return true;
+    }
+    const distance = grid.breakoutPauseSteps ?? 2;
+    const upperTrigger = tickPrice(geometric ? top * ratio ** distance : top + step * distance);
+    const lowerTrigger = tickPrice(geometric ? bottom / ratio ** distance : bottom - step * distance);
+    const up = high >= upperTrigger, down = low <= lowerTrigger;
+    if (!up && !down) return false;
+    const direction = up && down ? 'both' : up ? 'up' : 'down';
+    breakoutPause = { direction, level: direction === 'both' ? null : up ? top : bottom, pausedAt: time };
+    pauseEvents.push({ ...breakoutPause, event: 'paused' });
+    return true;
   }
 
   for (let i = startIndex; i < rows.length && !stopped; i++) {
@@ -187,7 +218,8 @@ export function advanceFuturesGrid(grid, history, checkpoint = null, { seedOnly 
     const side = grid.direction === 'long' ? 1 : grid.direction === 'short' ? -1 :
       activeSide ?? (previous >= (levels[0] + levels.at(-1)) / 2 ? 1 : -1);
     const alreadyOpen = new Set(positions.keys());
-    if (time >= entryFrom && previous >= levels[0] && previous <= levels.at(-1) &&
+    const entriesPaused = pauseForBreakout(time, high, low, last);
+    if (!entriesPaused && time >= entryFrom && previous >= levels[0] && previous <= levels.at(-1) &&
         open >= levels[0] && open <= levels.at(-1)) {
       let notional = [...positions.values()].reduce((total, lot) => total + lot.entry * grid.qty, 0);
       for (let n = 0; n < levels.length - 1; n++) {
@@ -210,20 +242,20 @@ export function advanceFuturesGrid(grid, history, checkpoint = null, { seedOnly 
     }
     adverseRisk(time, high, low, markHigh, markLow);
     if (stopped) break;
-    for (const key of alreadyOpen) {
+    if (!entriesPaused) for (const key of alreadyOpen) {
       const { side, target } = positions.get(key);
       if (side === 1 ? high > target : low < target) close(key, target, time, 'grid');
     }
     updateDrawdown(markClose);
     if (grid.takeProfit !== null && equity(markClose) >= grid.walletBalance + grid.balance * grid.takeProfit) stop('take_profit', time, last);
-    if (!stopped && time >= entryFrom) shift(time, last);
+    if (!stopped && !entriesPaused && time >= entryFrom) shift(time, last);
   }
   const lastTrade = rows[lastIndex], lastMark = archive.markPriceRows[lastIndex];
   if (stopped) updateDrawdown(lastMark[4]);
   const finalEquity = equity(lastMark[4]);
   const report = { mode: 'forward-paper', symbol, interval: history.interval,
     from: saved?.from ?? (seedOnly ? lastTrade[0] + duration : history.start), to: lastTrade[0] + duration,
-    grid, levels, shifts, stopped, stoppedAt, entries, cycles: journal.filter(trade => trade.reason === 'grid').length, journal,
+    grid, levels, shifts, breakoutPause, pauseEvents, stopped, stoppedAt, entries, cycles: journal.filter(trade => trade.reason === 'grid').length, journal,
     openPositions: [...positions.values()], cash, equity: finalEquity, unrealizedPnl: finalEquity - cash,
     accountPnl: finalEquity - grid.walletBalance, gridPnl, fees, fundingPaid, maxDrawdown, maxMargin, margin };
   return { grid, interval: history.interval, cursor: lastTrade[0], lastTrade, lastMark, peak, report };

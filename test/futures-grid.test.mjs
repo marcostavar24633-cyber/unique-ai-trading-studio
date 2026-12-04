@@ -118,3 +118,34 @@ test('trailing replaces the far band on a confirmed break and preserves existing
   assert(result.report.journal.some(lot => lot.entry === 95 && lot.exit === 90 && lot.reason === 'grid'));
   assert.deepEqual(result, advanceFuturesGrid(grid, history(bars)));
 });
+
+test('strong break freezes grid orders, retains the boundary across restart and resumes on a later bar', () => {
+  const grid = planFuturesGrid({ ...config, trailing: { direction: 'both', min: 80, max: 125 } }, instrument);
+  const bars = [[103, 104, 102, 103], [103, 104, 99, 102], [102, 121, 99, 118],
+    [118, 119, 108, 113], [113, 114, 105, 110], [110, 111, 104, 108]];
+  const first = advanceFuturesGrid(grid, history(bars.slice(0, 3)));
+  assert.deepEqual(first.report.breakoutPause, { direction: 'up', level: 110, pausedAt: 900000 });
+  assert.equal(first.report.entries, 1);
+  assert.equal(first.report.cycles, 0);
+  assert.equal(first.report.shifts.length, 0);
+  const restored = advanceFuturesGrid(grid, history(bars.slice(2, 5), { start: 900000 }), JSON.parse(JSON.stringify(first)));
+  assert.equal(restored.report.breakoutPause, null);
+  assert.equal(restored.report.cycles, 0);
+  assert.equal(restored.report.pauseEvents[1].resumedAt, 1500000);
+  const next = advanceFuturesGrid(grid, history(bars.slice(4), { start: 1500000 }), restored);
+  assert.equal(next.report.cycles, 1);
+  assert.equal(next.report.entries, 2);
+});
+
+test('downward breakout pauses at the lower level and still permits protective liquidation', () => {
+  const grid = planFuturesGrid({ ...config, leverage: 10, trailing: { direction: 'both', min: 75, max: 120 } }, instrument);
+  const bars = [[103, 104, 102, 103], [103, 104, 99, 102], [102, 104, 79, 84], [84, 105, 75, 96]];
+  const marks = [...bars.slice(0, 3), [84, 105, 1, 96]];
+  const paused = advanceFuturesGrid(grid, history(bars.slice(0, 3)));
+  assert.deepEqual(paused.report.breakoutPause, { direction: 'down', level: 90, pausedAt: 900000 });
+  assert.equal(paused.report.entries, 1);
+  const stopped = advanceFuturesGrid(grid, history(bars.slice(2), { start: 900000, marks: marks.slice(2) }), paused);
+  assert.equal(stopped.report.stopped, 'liquidation_model');
+  assert.equal(stopped.report.openPositions.length, 0);
+  assert.equal(stopped.report.cycles, 0);
+});

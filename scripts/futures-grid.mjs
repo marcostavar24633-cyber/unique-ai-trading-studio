@@ -5,7 +5,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { acquirePaperLock } from './paper-lock.mjs';
 import { downloadLinearResearchHistory, validateLinearReplay } from '../trading/history-download.mjs';
-import { advanceFuturesGrid, planFuturesGrid, replayFuturesGrid } from '../trading/futures-grid.mjs';
+import { advanceFuturesGrid, planFuturesGrid, replayFuturesGrid, sameFuturesGrid } from '../trading/futures-grid.mjs';
 
 const readJson = async path => JSON.parse(await readFile(path, 'utf8'));
 
@@ -110,7 +110,7 @@ async function runLive(config, symbol, path, intervalMinutes, once) {
           }
           const { grid } = checkedPlan(config, rules);
           if (state && (state.interval !== intervalMinutes + 'm' ||
-              JSON.stringify(state.grid) !== JSON.stringify(grid))) throw new RangeError('Конфигурация сохранённого бота изменилась.');
+              !sameFuturesGrid(state.grid, grid))) throw new RangeError('Конфигурация сохранённого бота изменилась.');
           const end = Math.floor((Date.now() - 15000) / duration) * duration;
           const start = state?.cursor ?? end - 2 * duration;
           if (!state || end - start >= 2 * duration) {
@@ -122,7 +122,7 @@ async function runLive(config, symbol, path, intervalMinutes, once) {
             await commitCheckpoint(statePath, updated);
             state = updated;
             console.log(JSON.stringify({ cursor: state.cursor, equity: state.report.equity,
-              cycles: state.report.cycles, stopped: state.report.stopped }));
+              cycles: state.report.cycles, breakoutPause: state.report.breakoutPause, stopped: state.report.stopped }));
             if (state.report.stopped) return;
           } else if (once) {
             console.log(JSON.stringify({ cursor: state.cursor, updated: false }));
