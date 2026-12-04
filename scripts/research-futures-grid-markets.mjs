@@ -20,14 +20,23 @@ const guards = [
   { id: 'both', direction: 'short', trailing: true, maxOpenNotional: 35, impulsePause: { range: 0.02, calmBars: 2 } },
 ];
 
+const liquidStudy = {
+  minTurnover: 20_000_000,
+  maxSpreadBpsForPaper: 10,
+  candidates: [2, 3, 6].flatMap(steps => [1, 2, 3].flatMap(leverage => [0.10, 0.20].flatMap(quantile =>
+    modes.map(mode => ({ ...mode, steps, leverage, quantile }))))),
+};
+
 function configuration(history, mode, startIndex) {
   const preceding = history.rows.slice(startIndex - weekMs / 300000, startIndex);
   const close = preceding.at(-1)[4];
   const prices = preceding.map(row => row[4]).sort((a, b) => a - b);
   const quantile = fraction => prices[Math.floor((prices.length - 1) * fraction)];
-  const lower = Math.min(quantile(0.10), close * 0.975);
-  const upper = Math.max(quantile(0.90), close * 1.025);
-  return { ...base, lower, upper, direction: mode.direction,
+  const fraction = mode.quantile ?? 0.10;
+  const lower = Math.min(quantile(fraction), close * 0.975);
+  const upper = Math.max(quantile(1 - fraction), close * 1.025);
+  return { ...base, steps: mode.steps ?? base.steps, leverage: mode.leverage ?? base.leverage,
+    lower, upper, direction: mode.direction,
     maxOpenNotional: mode.maxOpenNotional, impulsePause: mode.impulsePause,
     trailing: mode.trailing ? { direction: 'both', min: lower * 0.90, max: upper * 1.10 } : null };
 }
@@ -40,6 +49,11 @@ function evaluate(snapshot, history, mode, week) {
     markPriceRows: history.markPriceRows.slice(first, end),
     fundingEvents: history.fundingEvents.filter(event => event.time >= from && event.time < to) };
   const config = configuration(history, mode, first);
+  const priorTurnover = history.rows.slice(first - 288, first).reduce((sum, row) => sum + row[4] * row[5], 0);
+  if (mode.quantile !== undefined && priorTurnover < liquidStudy.minTurnover) {
+    const rejected = 'Расчётный оборот предыдущих 24 часов ниже порога ликвидности.';
+    return { mode, from, to, priorTurnover, standard: { rejected }, stress: { rejected } };
+  }
   const results = Object.fromEntries(Object.entries(costs).map(([label, makerFee]) => {
     let settings;
     try { ({ settings } = checkedPlan({ ...config, makerFee }, snapshot)); }
@@ -49,7 +63,7 @@ function evaluate(snapshot, history, mode, week) {
       stopped: report.stopped, shifts: report.shifts.length, exposureBlocks: report.exposureBlocks,
       maxEntryExposure: report.maxEntryExposure, impulseCount: report.impulseCount }];
   }));
-  return { mode, from, to, lower: config.lower, upper: config.upper, ...results };
+  return { mode, from, to, priorTurnover, lower: config.lower, upper: config.upper, ...results };
 }
 
 function passes(result) {
@@ -59,7 +73,8 @@ function passes(result) {
 
 async function main([directory, flag, ...extra]) {
   const guardStudy = flag === '--guards';
-  if (!directory || extra.length || (flag !== undefined && !guardStudy)) throw Error('Укажите каталог снимков Bybit и необязательный флаг --guards.');
+  const liquid = flag === '--liquid';
+  if (!directory || extra.length || (flag !== undefined && !guardStudy && !liquid)) throw Error('Укажите каталог снимков Bybit и необязательный флаг --guards или --liquid.');
   const markets = [];
   let commonStart;
   for (const symbol of guardStudy ? ['ESPORTSUSDT', 'SOLUSDT', 'XRPUSDT', 'DOGEUSDT'] : symbols) {
@@ -76,12 +91,13 @@ async function main([directory, flag, ...extra]) {
       markets.push({ symbol, variants });
       continue;
     }
-    const calibration = modes.map(mode => evaluate(snapshot, history, mode, 1));
+    const calibration = (liquid ? liquidStudy.candidates : modes).map(mode => evaluate(snapshot, history, mode, 1));
     const selected = calibration.filter(passes).sort((a, b) => b.stress.pnl - a.stress.pnl)[0] ?? null;
     const controls = selected ? [2, 3].map(week => evaluate(snapshot, history, selected.mode, week)) : [];
     markets.push({ symbol, calibration, selected, controls, passed: controls.length === 2 && controls.every(passes) });
   }
-  console.log(JSON.stringify({ base, costs, minCycles, drawdownLimit, cashBaseline: 0, markets }, null, 2));
+  console.log(JSON.stringify({ base, costs, minCycles, drawdownLimit, cashBaseline: 0, ...(liquid ? { liquidity: { minTurnover: liquidStudy.minTurnover,
+    maxSpreadBpsForPaper: liquidStudy.maxSpreadBpsForPaper, testedConfigurationsPerMarket: liquidStudy.candidates.length } } : {}), markets }, null, 2));
 }
 
 main(process.argv.slice(2)).catch(error => {
