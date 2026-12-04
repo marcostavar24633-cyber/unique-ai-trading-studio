@@ -12,6 +12,13 @@ const base = { steps: 6, leverage: 2, balance: 50, walletBalance: 50,
   spacing: 'arithmetic', reserve: 0.2, stopLoss: 0.15 };
 const modes = ['long', 'short', 'neutral'].flatMap(direction => [false, true].map(trailing => ({ direction, trailing })));
 const costs = { standard: 0.0002, stress: 0.00155 };
+const guards = [
+  { id: 'fixed', direction: 'short', trailing: false },
+  { id: 'trailing', direction: 'short', trailing: true },
+  { id: 'exposure', direction: 'short', trailing: true, maxOpenNotional: 35 },
+  { id: 'impulse', direction: 'short', trailing: true, impulsePause: { range: 0.02, calmBars: 2 } },
+  { id: 'both', direction: 'short', trailing: true, maxOpenNotional: 35, impulsePause: { range: 0.02, calmBars: 2 } },
+];
 
 function configuration(history, mode, startIndex) {
   const preceding = history.rows.slice(startIndex - weekMs / 300000, startIndex);
@@ -21,6 +28,7 @@ function configuration(history, mode, startIndex) {
   const lower = Math.min(quantile(0.10), close * 0.975);
   const upper = Math.max(quantile(0.90), close * 1.025);
   return { ...base, lower, upper, direction: mode.direction,
+    maxOpenNotional: mode.maxOpenNotional, impulsePause: mode.impulsePause,
     trailing: mode.trailing ? { direction: 'both', min: lower * 0.90, max: upper * 1.10 } : null };
 }
 
@@ -38,7 +46,8 @@ function evaluate(snapshot, history, mode, week) {
     catch (error) { return [label, { rejected: error.message }]; }
     const report = replayFuturesGrid(settings, snapshot.instrument, window);
     return [label, { pnl: report.accountPnl, drawdown: report.maxDrawdown, cycles: report.cycles,
-      stopped: report.stopped, shifts: report.shifts.length }];
+      stopped: report.stopped, shifts: report.shifts.length, exposureBlocks: report.exposureBlocks,
+      maxEntryExposure: report.maxEntryExposure, impulseCount: report.impulseCount }];
   }));
   return { mode, from, to, lower: config.lower, upper: config.upper, ...results };
 }
@@ -48,16 +57,25 @@ function passes(result) {
     run.pnl > 0 && run.drawdown <= drawdownLimit && run.cycles >= minCycles && !run.stopped);
 }
 
-async function main([directory]) {
-  if (!directory) throw Error('Укажите каталог снимков BTCUSDT.json, ETHUSDT.json, SOLUSDT.json, XRPUSDT.json, DOGEUSDT.json.');
+async function main([directory, flag, ...extra]) {
+  const guardStudy = flag === '--guards';
+  if (!directory || extra.length || (flag !== undefined && !guardStudy)) throw Error('Укажите каталог снимков Bybit и необязательный флаг --guards.');
   const markets = [];
   let commonStart;
-  for (const symbol of symbols) {
+  for (const symbol of guardStudy ? ['ESPORTSUSDT', 'SOLUSDT', 'XRPUSDT', 'DOGEUSDT'] : symbols) {
     const snapshot = JSON.parse(await readFile(join(directory, symbol + '.json'), 'utf8'));
     const { archive: history } = validateLinearReplay(snapshot.history);
     commonStart ??= history.start;
     if (history.symbol !== symbol || history.interval !== '5m' || history.start !== commonStart ||
         history.end - history.start !== 4 * weekMs) throw Error('Ожидаются четыре общие недели Bybit Linear с интервалом 5m.');
+    if (guardStudy) {
+      const variants = guards.map(mode => {
+        const controls = [1, 2, 3].map(week => evaluate(snapshot, history, mode, week));
+        return { mode, controls, passed: controls.every(passes) };
+      });
+      markets.push({ symbol, variants });
+      continue;
+    }
     const calibration = modes.map(mode => evaluate(snapshot, history, mode, 1));
     const selected = calibration.filter(passes).sort((a, b) => b.stress.pnl - a.stress.pnl)[0] ?? null;
     const controls = selected ? [2, 3].map(week => evaluate(snapshot, history, selected.mode, week)) : [];

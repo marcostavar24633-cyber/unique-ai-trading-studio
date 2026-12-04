@@ -149,3 +149,28 @@ test('downward breakout pauses at the lower level and still permits protective l
   assert.equal(stopped.report.openPositions.length, 0);
   assert.equal(stopped.report.cycles, 0);
 });
+
+test('exposure cap blocks additional entries while existing grid exits remain available', () => {
+  const bars = [[108, 108, 107, 108], [108, 108, 91, 94], [94, 111, 94, 108]];
+  const output = replayFuturesGrid({ ...config, maxOpenNotional: 35 }, instrument, history(bars));
+  assert.equal(output.entries, 1);
+  assert.equal(output.cycles, 1);
+  assert.ok(output.exposureBlocks > 0);
+  assert.ok(output.maxEntryExposure <= 35);
+});
+
+test('impulse pause uses closed data, persists across restart and permits existing exits', () => {
+  const grid = planFuturesGrid({ ...config, impulsePause: { range: 0.06, calmBars: 2 } }, instrument);
+  const bars = [[103, 104, 102, 103], [103, 107, 99, 104], [104, 106, 101, 105],
+    [105, 107, 102, 106], [106, 107, 104, 106]];
+  const first = advanceFuturesGrid(grid, history(bars.slice(0, 2)));
+  assert.equal(first.report.entries, 1);
+  assert.equal(first.report.impulseBarsRemaining, 2);
+  const result = advanceFuturesGrid(grid, history(bars.slice(1), { start: 600000 }), JSON.parse(JSON.stringify(first)));
+  assert.deepEqual(result, advanceFuturesGrid(grid, history(bars)));
+  assert.equal(result.report.impulseCount, 1);
+  assert.equal(result.report.impulseBarsRemaining, 0);
+  assert.equal(result.report.journal[0].reason, 'grid');
+  assert.equal(result.report.journal[0].exitTime, 900000);
+  assert.equal(result.report.entries, 2);
+});

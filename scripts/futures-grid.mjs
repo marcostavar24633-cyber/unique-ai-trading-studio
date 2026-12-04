@@ -89,7 +89,8 @@ async function runLive(config, symbol, path, intervalMinutes, once) {
             await commitCheckpoint(statePath, updated);
             state = updated;
             console.log(JSON.stringify({ cursor: state.cursor, equity: state.report.equity,
-              cycles: state.report.cycles, breakoutPause: state.report.breakoutPause, stopped: state.report.stopped }));
+              cycles: state.report.cycles, breakoutPause: state.report.breakoutPause,
+              impulseBarsRemaining: state.report.impulseBarsRemaining, stopped: state.report.stopped }));
             if (state.report.stopped) return;
           } else if (once) {
             console.log(JSON.stringify({ cursor: state.cursor, updated: false }));
