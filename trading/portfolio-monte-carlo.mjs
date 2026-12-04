@@ -32,20 +32,24 @@ export function portfolioMonteCarlo(series,{initialBalance=10000,duration,paths=
     t^=t+Math.imul(t^(t>>>7),t|61);
     return ((t^(t>>>14))>>>0)/4294967296;
   }
-  const returns=[],drawdowns=[];
+  const returns=[],drawdowns=[],lossStreaks=[];
   let losses=0,breaches=0;
   for(let i=0;i<paths;i++){
     let equity=1,peak=1,maxDrawdown=0,done=0;
+    let lossStreak=0,longestLossStreak=0;
     while(done<horizon){
       const start=Math.floor(random()*(factors.length-blockSize+1));
       for(let j=0;j<blockSize&&done<horizon;j++,done++){
-        equity*=factors[start+j];
+        const factor=factors[start+j];
+        equity*=factor;
         if(!Number.isFinite(equity)||equity<=0)throw new RangeError('Simulated equity outside numeric range');
         peak=Math.max(peak,equity);
         maxDrawdown=Math.max(maxDrawdown,(peak-equity)/peak);
+        lossStreak=factor<1?lossStreak+1:0;
+        longestLossStreak=Math.max(longestLossStreak,lossStreak);
       }
     }
-    returns.push(equity-1);drawdowns.push(maxDrawdown);
+    returns.push(equity-1);drawdowns.push(maxDrawdown);lossStreaks.push(longestLossStreak);
     if(equity<1)losses++;
     if(maxDrawdown>=drawdownLimit)breaches++;
   }
@@ -55,7 +59,7 @@ export function portfolioMonteCarlo(series,{initialBalance=10000,duration,paths=
     return {p05:q(.05),p50:q(.5),p95:q(.95)};
   };
   return {mode:'conditional-block-bootstrap',observations:series.length,paths,blockSize,horizon,seed,drawdownLimit,
-    returnQuantiles:quantiles(returns),drawdownQuantiles:quantiles(drawdowns),
+    returnQuantiles:quantiles(returns),drawdownQuantiles:quantiles(drawdowns),lossStreakQuantiles:quantiles(lossStreaks),
     lossFrequency:losses/paths,drawdownBreachFrequency:breaches/paths};
 }
 

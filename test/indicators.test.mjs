@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extendedIndicators } from '../trading/indicators.mjs';
+import { technical } from '../trading/analytics.mjs';
 
 function candles(prices) {
   return prices.map((price, i) => [i, price, price + 1, price - 1, price, 2]);
@@ -9,6 +10,43 @@ function candles(prices) {
 function near(actual, expected) {
   assert.ok(Math.abs(actual - expected) < 1e-10, `${actual} ≠ ${expected}`);
 }
+
+test('MACD aligns EMA seeds and warms up its signal after nine MACD values', () => {
+  const flat = candles(Array(33).fill(100));
+  assert.equal(extendedIndicators(flat.slice(0, 25)).macd, null);
+  assert.deepEqual(extendedIndicators(flat.slice(0, 26)).macd, { line: 0, signal: null, histogram: null });
+  assert.equal(technical(flat).signal, undefined);
+  const rows = candles([...Array(33).fill(100), 110]);
+  const expectedLine = 10 * (2 / 13 - 2 / 27);
+  const result = extendedIndicators(rows).macd;
+  near(result.line, expectedLine);
+  near(result.signal, expectedLine / 9);
+  near(result.histogram, expectedLine * 8 / 9);
+  assert.equal(technical(rows).m, result.line);
+  assert.equal(technical(rows).signal, result.signal);
+});
+
+test('KDJ starts at the ninth candle and recomputes from its smoothing seed', () => {
+  const rows = candles(Array.from({ length: 10 }, (_, index) => 100 + index));
+  assert.equal(extendedIndicators(rows.slice(0, 8)).kdj, null);
+  const first = extendedIndicators(rows.slice(0, 9)).kdj;
+  near(first.k, 190 / 3);
+  near(first.d, 490 / 9);
+  near(first.j, 730 / 9);
+  const second = extendedIndicators(rows).kdj;
+  near(second.k, 650 / 9);
+  near(second.d, 1630 / 27);
+  near(second.j, 2590 / 27);
+});
+
+test('RSI periods warm up independently and handle flat and directional markets', () => {
+  for (const [period, field] of [[6, 'rsi6'], [12, 'rsi12'], [24, 'rsi24']]) {
+    assert.equal(extendedIndicators(candles(Array(period).fill(100)))[field], null);
+    assert.equal(extendedIndicators(candles(Array(period + 1).fill(100)))[field], 50);
+    assert.equal(extendedIndicators(candles(Array.from({ length: period + 1 }, (_, index) => 100 + index)))[field], 100);
+    assert.equal(extendedIndicators(candles(Array.from({ length: period + 1 }, (_, index) => 100 - index)))[field], 0);
+  }
+});
 
 test('moving averages, population Bollinger deviation and OBV on a linear series', () => {
   const rows = candles(Array.from({ length: 220 }, (_, i) => i + 1));

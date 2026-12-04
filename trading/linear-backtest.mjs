@@ -1,19 +1,14 @@
 import {ema} from './analytics.mjs';
-import {validateHistory} from './candles.mjs';
+import {fifteenMinuteSignals,validateHistory} from './candles.mjs';
 import {createPaper,defaults} from './paper.mjs';
 import {setupTrade,setupShort,strategies,warmup,lookback} from './strategies.mjs';
-import {tradeMetrics} from './trade-metrics.mjs';
+import {executionComponents,tradeMetrics} from './trade-metrics.mjs';
 
 function executionBreakdown(journal, {fee, slippage}) {
  const totals = {grossPnl:0, fees:0, slippage:0, funding:0, marginAdjustment:0, exits:{}};
  for(const trade of journal) {
-  const {qty, entry, exitPrice, pnl, reason, funding=0} = trade;
-  const direction = trade.side === 'short' ? -1 : 1;
-  const rawEntry = entry / (1 + direction * slippage);
-  const rawExit = exitPrice / (1 - direction * slippage);
-  const grossPnl = direction * qty * (rawExit - rawEntry);
-  const fees = qty * (entry + exitPrice) * fee;
-  const slipCost = qty * (rawEntry + rawExit) * slippage;
+  const {pnl, reason, funding=0} = trade;
+  const {grossPnl,fees,slippage:slipCost} = executionComponents(trade,{fee,slippage});
   const unclampedPnl = grossPnl - fees - slipCost + funding;
   const marginAdjustment = Math.max(0, -trade.cost - unclampedPnl);
   totals.grossPnl += grossPnl;
@@ -63,28 +58,6 @@ function tradeExcursions(journal, rows, candleIndices, slippage) {
 }
 
 const fiveMinutes = 300000;
-const fifteenMinutes = 3 * fiveMinutes;
-
-function fifteenMinuteSignals(rows,duration) {
- const candles = [];
- const closeIndices = new Map();
- const groupSize=fifteenMinutes/duration;
- for(let i=0;i<rows.length;i++){
-  const [time,open,high,low,close,volume]=rows[i];
-  if(time%duration!==0||(i>0&&time-rows[i-1][0]!==duration)){
-   throw new RangeError('15-minute signals require contiguous '+duration/60000+'-minute candles');
-  }
-  if(time%fifteenMinutes!==0||i+groupSize>rows.length)continue;
-  const group=rows.slice(i,i+groupSize);
-  candles.push([
-   time,open,Math.max(...group.map(row=>row[2])),Math.min(...group.map(row=>row[3])),
-   group.at(-1)[4],group.reduce((sum,row)=>sum+row[5],0)
-  ]);
-  closeIndices.set(time+fifteenMinutes,candles.length);
- }
- validateHistory(candles);
- return {candles,closeIndices};
-}
 
 function minuteHistogram(rows) {
  const closes=rows.map(row=>row[4]);

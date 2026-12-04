@@ -6,6 +6,10 @@ export function validatePumpPaperVariant(variant) {
   if (!variant || !FIB.includes(variant.level) || !((variant.tp>0&&variant.tp<=0.20) ||
       (variant.activation>=0.01&&variant.activation<=0.10&&
         ((variant.distance>=0.005&&variant.distance<=0.05)||variant.atrMultiple>0)))) throw Error('Invalid paper settings');
+  if (variant.minTurnover!==undefined && (!Number.isFinite(variant.minTurnover) || variant.minTurnover<=0)) {
+    throw Error('Invalid minimum 24h turnover');
+  }
+  if (variant.retest!==undefined && typeof variant.retest!=='boolean') throw Error('Invalid retest setting');
   validatePumpRiskSettings(variant);
 }
 

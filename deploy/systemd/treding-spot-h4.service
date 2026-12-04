@@ -1,0 +1,16 @@
+[Unit]
+Description=Treding BTC and SOL H4 Spot Paper Trading
+
+[Service]
+Type=exec
+WorkingDirectory=%h/unique-ai-trading-studio
+StateDirectory=treding-spot-h4
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/bin/env node --use-env-proxy scripts/paper-spot-h4.mjs %S/treding-spot-h4/state.json --watch
+Restart=on-failure
+RestartSec=30s
+TimeoutStopSec=15s
+
+[Install]
+WantedBy=default.target

@@ -22,3 +22,25 @@ export function tradeMetrics(journal) {
     averageWin: winners ? profit / winners : null, averageLoss: losers ? -loss / losers : null,
     profitFactor: loss ? profit / loss : null, longestLossStreak };
 }
+export function executionComponents({qty, entry, exitPrice, side}, {fee, slippage}) {
+  const direction = side === 'short' ? -1 : 1;
+  const rawEntry = entry / (1 + direction * slippage);
+  const rawExit = exitPrice / (1 - direction * slippage);
+  return {
+    grossPnl: direction * qty * (rawExit - rawEntry),
+    fees: qty * (entry + exitPrice) * fee,
+    slippage: qty * (rawEntry + rawExit) * slippage,
+  };
+}
+
+export function realizedExecutionCosts(journal, config) {
+  const totals = {grossPnl:0, fees:0, slippage:0, grossPositiveNetNonPositive:0};
+  for (const trade of journal) {
+    const components = executionComponents(trade, config);
+    totals.grossPnl += components.grossPnl;
+    totals.fees += components.fees;
+    totals.slippage += components.slippage;
+    if (components.grossPnl > 0 && trade.pnl <= 0) totals.grossPositiveNetNonPositive++;
+  }
+  return totals;
+}

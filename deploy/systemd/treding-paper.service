@@ -1,0 +1,16 @@
+[Unit]
+Description=Treding ETHUSDT Paper Trading
+
+[Service]
+Type=exec
+WorkingDirectory=%h/unique-ai-trading-studio
+StateDirectory=treding-paper
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/bin/env node --use-env-proxy scripts/paper-forward.mjs %S/treding-paper/eth50.json
+Restart=always
+RestartSec=30s
+TimeoutStopSec=30s
+
+[Install]
+WantedBy=default.target

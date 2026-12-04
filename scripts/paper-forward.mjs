@@ -1,9 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, mkdtemp, open, realpath, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { normalizeBybitCandles } from '../trading/candles.mjs';
-import { advanceForward, createForward, nextForwardTime } from '../trading/forward.mjs';
+import { advanceForward, createForward, entryDecisions, nextForwardTime } from '../trading/forward.mjs';
 import { createPaper } from '../trading/paper.mjs';
 import { lookback } from '../trading/strategies.mjs';
 import { connectBybitMarket } from '../trading/bybit-ws.mjs';
@@ -118,10 +119,15 @@ async function requestCandles(first, last, signal) {
     category: 'spot', symbol, interval: '5', limit: String(requestLimit),
     start: String(first), end: String(last),
   });
-  const response = await fetch(url, {
-    signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
-    redirect: 'error',
-  });
+  const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(12_000)]);
+  const options = { signal: requestSignal, redirect: 'error' };
+  let response = await fetch(url, options);
+  if ([500, 502, 503, 504].includes(response.status) && !response.headers.has('retry-after')) {
+    log(`Bybit Spot: HTTP ${response.status}, повтор запроса свечей`, true);
+    await response.body?.cancel();
+    await delay(500, undefined, { signal: requestSignal });
+    response = await fetch(url, options);
+  }
   if (response.status === 429) {
     void response.body?.cancel().catch(() => {});
     throw new BybitRateLimitError('Bybit Spot: HTTP 429', response.headers.get('Retry-After'));
@@ -160,10 +166,10 @@ function observeMarket() {
     }
   });
   const timer=setInterval(()=>gate.observe(snapshot()),500);
-  return {snapshot,allows:time=>gate.allows(time,snapshot()),invalidate(){gate.reset();},close(){clearInterval(timer);stream.close();gate.reset();}};
+  return {runId:randomUUID(),observedSince:gate.observedSince,snapshot,allows:time=>gate.allows(time,snapshot()),invalidate(){gate.reset();},close(){clearInterval(timer);stream.close();gate.reset();}};
 }
 
-async function poll(statePath, signal, entryAllowed, recordFetch, result) {
+async function poll(statePath, signal, observation, recordFetch, result) {
   let state = await readState(statePath);
   if (!state) throw new Error('Контрольная точка пропала во время работы');
   state = await inhibitEntries(statePath, state);
@@ -174,17 +180,32 @@ async function poll(statePath, signal, entryAllowed, recordFetch, result) {
     const rows = await requestCandles(next - lookback * duration, last, signal);
     if (signal.aborted) return;
     recordFetch();
-    state = await inhibitEntries(statePath, state);
-    if(signal.aborted)return;
-    let blocked=0;
     const closedBefore=state.checkpoint.journal.length;
     const entryBefore=state.checkpoint.position?.entryTime;
-    state = advanceForward(state, rows, last + duration, {entryAllowed(time){
-      const allowed=entryAllowed(time)===true;
-      if(!allowed)blocked++;
-      return allowed;
-    }});
-    if(blocked)log('NO TRADE: свечей без разрешения новых входов: '+blocked);
+    state = await inhibitEntries(statePath, state);
+    if(signal.aborted)return;
+    const decisions = Object.fromEntries(entryDecisions.map(key => [key, 0]));
+    state = advanceForward(state, rows, last + duration, {
+      entryAllowed: time => observation?.allows(time) === true,
+      onEntryDecision: decision => { decisions[decision]++; },
+    });
+    const blocked = decisions.marketDataBlocked;
+    const source = !observation ? 'rest_only' : next !== latest ? 'catch_up' : blocked ? 'unconfirmed' : 'observed';
+    const previous = state.continuousObservation;
+    state.lastEntryObservation = {firstOpen:next,lastOpen:last,blocked,source,decisions};
+    if(source==='observed'){
+      const gateSince=observation.observedSince();
+      const extendsWindow=previous?.runId===observation.runId&&previous.gateSince===gateSince&&
+        previous.lastOpen===next-duration&&previous.firstOpen>=gateSince&&previous.firstOpen<=previous.lastOpen&&
+        Number.isSafeInteger(previous.firstOpen)&&previous.firstOpen%duration===0;
+      state.continuousObservation={runId:observation.runId,gateSince,firstOpen:extendsWindow?previous.firstOpen:next,lastOpen:next};
+    }else{
+      delete state.continuousObservation;
+    }
+    if(blocked)log(`NO TRADE: свечей без разрешения новых входов: ${blocked} (${source})`);
+    if(previous && (source!=='observed' || previous.firstOpen!==state.continuousObservation.firstOpen)) {
+      log(`Непрерывное наблюдение прервано: ${source==='observed' ? 'new_window' : source}`);
+    }
     await saveState(statePath, state);
     result.processed+=(last-next)/duration+1;
     result.blocked+=blocked;
@@ -246,7 +267,7 @@ async function main(args) {
       let retryAt = null;
       const result = { processed: 0, blocked: 0, lastCycleOutcome: 'no_closed_bars' };
       try {
-        await poll(statePath,controller.signal,time=>observation?.allows(time)===true,
+        await poll(statePath,controller.signal,observation,
           ()=>{status.lastRestSuccessAt=Date.now();}, result);
         if(controller.signal.aborted)break;
         consecutiveRateLimits = 0;

@@ -19,16 +19,24 @@ export function createBybitPublic(request = fetch) {
       if (result.symbol !== symbol || !Array.isArray(result.list) || (result.category !== undefined && result.category !== 'linear')) throw new Error('Invalid Bybit open interest page');
       for (const row of result.list) {
         const timestamp = Number(row?.timestamp), value = Number(row?.openInterest);
-        if (typeof row?.timestamp !== 'string' || !/^\d+$/.test(row.timestamp) || !Number.isSafeInteger(timestamp) || timestamp <= 0 || typeof row?.openInterest !== 'string' || !/^\d+(?:\.\d+)?$/.test(row.openInterest) || !Number.isFinite(value) || value < 0 || seen.has(timestamp)) throw new Error('Invalid or duplicate open interest record');
+        const validTimestamp = typeof row?.timestamp === 'string' && /^\d+$/.test(row.timestamp)
+          && Number.isSafeInteger(timestamp) && timestamp > 0;
+        const validValue = typeof row?.openInterest === 'string' && /^\d+(?:\.\d+)?$/.test(row.openInterest)
+          && Number.isFinite(value) && value >= 0;
+        if (!validTimestamp || !validValue || seen.has(timestamp) || (row.symbol !== undefined && row.symbol !== symbol)) {
+          throw new Error('Invalid or duplicate open interest record');
+        }
         seen.add(timestamp);
         rows.push({timestamp, openInterest:value});
       }
       cursor = result.nextPageCursor ?? '';
-      if (typeof cursor !== 'string' || (cursor && cursors.has(cursor))) throw new Error('Invalid Bybit pagination cursor');
+      if (typeof cursor !== 'string' || (cursor && (!result.list.length || cursors.has(cursor)))) throw new Error('Invalid Bybit pagination cursor');
       if (!cursor) break;
       cursors.add(cursor);
     }
-    return {category:'linear',symbol,rows:rows.sort((a,b)=>a.timestamp-b.timestamp),complete:!cursor,nextPageCursor:cursor};
+    rows.sort((a,b)=>a.timestamp-b.timestamp);
+    if (rows.some((row,index)=>index>0 && row.timestamp-rows[index-1].timestamp!==300000)) throw new Error('Gap in Bybit five-minute open interest history');
+    return {category:'linear',symbol,rows,complete:!cursor,nextPageCursor:cursor};
   }
   return Object.freeze({
     openInterestHistory,

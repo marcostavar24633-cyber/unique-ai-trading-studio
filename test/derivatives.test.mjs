@@ -9,7 +9,8 @@ const result=list=>Response.json({retCode:0,result:{symbol,category:'linear',lis
 const request=(open,fund)=>async url=>{
   assert.equal(url.searchParams.get('category'),'linear');
   assert.equal(url.searchParams.get('symbol'),symbol);
-  return result(url.pathname.endsWith('/open-interest')?open:fund);
+  if(url.pathname.endsWith('/open-interest'))return result(open);
+  return Response.json({retCode:0,result:{category:'linear',list:fund}});
 };
 
 test('derivative summaries sort observations and retain signed decimal funding rate',async()=>{

@@ -34,5 +34,5 @@ export function createLiveEntryGate({now=Date.now,maxObservationGapMs=5000}={}){
   function allows(candleOpen,state){
     return observe(state)&&Number.isSafeInteger(candleOpen)&&candleOpen>=since&&candleOpen<=now();
   }
-  return {reset,observe,allows};
+  return {reset,observe,allows,observedSince:()=>since};
 }

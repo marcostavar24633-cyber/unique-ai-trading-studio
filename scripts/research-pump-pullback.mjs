@@ -3,11 +3,13 @@ import {rsi,technical,structure} from '../trading/analytics.mjs';
 import {DAY,STEP,FIB,depth,confirmPullback,detectImpulses} from '../trading/pump-pullback.mjs';
 import {pumpMetrics,replayPump} from '../trading/pump-portfolio.mjs';
 
-import {pumpPaperCheckpoint} from '../trading/pump-paper-session.mjs';
+import {pumpPaperCheckpoint,validatePumpPaperVariant} from '../trading/pump-paper-session.mjs';
 
 const directory = process.argv[2] ?? 'pump-data';
 const output = process.argv[3] ?? 'pump-results';
 const read = async file => JSON.parse(await readFile(file,'utf8'));
+const paperVariant = process.argv[4]==='--paper' ? await read(process.argv[5]) : null;
+if (paperVariant) validatePumpPaperVariant(paperVariant);
 const manifest = await read(directory+'/manifest.json');
 const windowsManifest = await read(directory+'/windows/manifest.json');
 const {start,end} = manifest;
@@ -43,7 +45,7 @@ for (const symbol of Object.keys(manifest.coverage)) {
       const after=hit>=0?day.slice(hit+1):[];
       const continuation=after.some(row=>row[2]>peak);
       const falls=after.some(row=>row[3]<=base);
-      return {level,minutes:hit<0?null:hit*5+5,continuation,falls,signal:confirmPullback(event,post,level)};
+      return {level,minutes:hit<0?null:hit*5+5,continuation,falls,signal:confirmPullback(event,post,level,paperVariant?.retest)};
     });
     const funding=window?.funding.filter(row=>row[0]<=time).sort((a,b)=>a[0]-b[0]).at(-1)?.[1];
     const openInterest=oi.findLast(row=>row[0]<=time&&row[0]>=time-3600000)?.[1];
@@ -67,7 +69,7 @@ for (const symbol of Object.keys(manifest.coverage)) {
       candidates.get(result.level).push({symbol,time:at,impulse:time,base,peak,turnover,atr,mmr,tiers,bars,marks,funding:rates});
     }
   }
-  for(const event of detectImpulses(rows,start)) observe(event,'H1',bundle.windows.find(w=>event.time>=w.from&&event.time<w.to));
+  for(const event of detectImpulses(rows,start,false,paperVariant?.minTurnover)) observe(event,'H1',bundle.windows.find(w=>event.time>=w.from&&event.time<w.to));
   for(const window of bundle.windows){
     for(const event of detectImpulses(window.bars,start,true)) observe(event,'rolling60',window);
   }
@@ -118,8 +120,8 @@ for(const level of FIB){
   }
 }
 for(const list of candidates.values())list.sort((a,b)=>a.time-b.time||a.symbol.localeCompare(b.symbol));
-if(process.argv[4]==='--paper'){
-  const variant=await read(process.argv[5]);
+if(paperVariant){
+  const variant=paperVariant;
   const cutoff=process.argv[6]?Date.parse(process.argv[6]):end;
   if(cutoff>end)throw Error('Paper cutoff exceeds downloaded history');
   await mkdir(output,{recursive:true});

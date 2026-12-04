@@ -29,6 +29,14 @@ test('future evidence never permits historical entries',()=>{
   assert.equal(result.portfolio.positions.length,0);
   assert.equal(result.history.returnFraction,0);
 });
+test('undated evidence is not silently discarded in favor of valid windows',()=>{
+  const report=evidence();
+  report.windows.push({controlStart:start+30*duration});
+  const result=portfolioBacktest(make(),options(n,report));
+  assert.equal(result.routing.candidates,0);
+  assert.equal(result.routing.reasons.FUTURE_OR_INVALID_EVIDENCE,2*(n-64));
+  assert.equal(result.audit.accepted,0);
+});
 test('evidence becomes eligible only after its last required window closes',()=>{
   const result=portfolioBacktest(make(),options(n,evidence(50)));
   assert.ok(result.routing.candidates>0);

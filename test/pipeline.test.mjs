@@ -108,8 +108,15 @@ test('NO TRADE blocks a known entry but still processes the candle', () => {
   rows[50][4] += 1;
   rows[51] = [51, 153, 154, 152, 153, 10];
   const blocked = createPaper(settings), control = createPaper(settings);
-  advance(blocked, rows, 51, 'base', {allowEntry:false});
-  advance(control, rows, 51, 'base');
+  assert.equal(advance(blocked, rows, 51, 'base', {allowEntry:false}), 'marketDataBlocked');
+  assert.equal(advance(control, rows, 51, 'base'), 'entered');
+  const halted = createPaper(settings);
+  halted.setKillSwitch(true);
+  assert.equal(advance(halted, rows, 51, 'base'), 'accountBlocked');
+  assert.equal(advance(createPaper(settings), rows, 49, 'base'), 'noSignal');
+  const rejected = createPaper(settings, undefined, {approveEntry: () => false});
+  assert.equal(advance(rejected, rows, 51, 'base'), 'approvalRejected');
+  assert.equal(advance(createPaper({...settings,slippage:.05}), rows, 51, 'base'), 'invalidOrder');
   assert.equal(blocked.snapshot().position, null);
   assert.equal(blocked.snapshot().trades, 0);
   assert.equal(blocked.save().lastTime, 51);
@@ -145,4 +152,22 @@ test('fixed comparison evaluates eight strategies on identical independent windo
   const rerun = compareFixedStrategies(changed, settings);
   assert.deepEqual(rerun.map(r=>r.windows.slice(0,2)),results.map(r=>r.windows.slice(0,2)));
   assert.throws(()=>compareFixedStrategies(bars.slice(0,149),settings),RangeError);
+  let evaluated = 0;
+  const filtered = compareFixedStrategies(bars, settings, { approveEntry() { evaluated++; return false; } });
+  assert.ok(evaluated > 0);
+  assert.deepEqual(filtered.map(r=>r.windows.map(w=>[w.start,w.end])), results.map(r=>r.windows.map(w=>[w.start,w.end])));
+  assert.ok(filtered.every(r=>r.windows.every(w=>w.trades===0 && w.equity===settings.balance)));
+});
+
+test('15-minute Spot signals use closed groups and retain five-minute execution windows', () => {
+  const candles = Array.from({ length: 240 }, (_, index) => {
+    const open = 100 + 2 * index;
+    return [index * 300_000, open, open + 1, open - 1, open + 0.5, 10];
+  });
+  const [base] = compareFixedStrategies(candles, settings, { signal15m: true, includeJournal: true });
+  const [normal] = compareFixedStrategies(candles, settings);
+  assert.deepEqual(base.windows.map(w => [w.start, w.end]), normal.windows.map(w => [w.start, w.end]));
+  const journal = base.windows.flatMap(w => w.journal);
+  assert.ok(journal.length > 0);
+  assert.ok(journal.every(trade => trade.entryTime >= 50 * 900_000 && trade.entryTime % 900_000 === 0));
 });

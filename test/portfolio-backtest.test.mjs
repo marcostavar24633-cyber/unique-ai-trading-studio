@@ -26,6 +26,38 @@ test('future candles cannot change equity history for earlier execution bars',()
   const long=portfolioBacktest(full,opts(100));
   assert.deepEqual(long.series.slice(0,short.series.length),short.series);
 });
+test('opening liquidity uses previous candle volume and reports partial fills',()=>{
+  const series=make();
+  const options={...opts(100),volumeParticipation:0.01};
+  const result=portfolioBacktest(series,options);
+  assert.ok(result.execution.partialFills>0);
+  assert.ok(result.execution.fillFraction>0&&result.execution.fillFraction<1);
+  assert.deepEqual(Object.keys(result.execution.byMarket),['BTCUSDT','ETHUSDT']);
+  const markets=Object.values(result.execution.byMarket);
+  for(const field of ['requestedNotional','filledNotional','fullFills','partialFills','noLiquidity']){
+    assert.equal(markets.reduce((sum,market)=>sum+market[field],0),result.execution[field]);
+  }
+  for(const [symbol,market] of Object.entries(result.execution.byMarket)){
+    const filled=[...result.portfolio.positions,...result.portfolio.journal]
+      .filter(entry=>entry.symbol===symbol).reduce((sum,entry)=>sum+entry.qty*entry.entry,0);
+    assert.ok(Math.abs(market.filledNotional-filled)<1e-8);
+  }
+  const entries=[...result.portfolio.positions,...result.portfolio.journal];
+  const filled=entries.reduce((sum,entry)=>sum+entry.qty*entry.entry,0);
+  assert.ok(Math.abs(result.execution.filledNotional-filled)<1e-8);
+  assert.equal(result.execution.partialFills+result.execution.fullFills,result.audit.accepted);
+  for(const entry of [...result.portfolio.positions,...result.portfolio.journal])assert.ok(entry.qty<=0.1);
+  for(const item of Object.values(series))item.rows.at(-1)[5]=1e6;
+  assert.deepEqual(portfolioBacktest(series,options),result);
+
+  const noLiquidity=portfolioBacktest(series,{...options,volumeParticipation:0});
+  assert.equal(noLiquidity.audit.accepted,0);
+  assert.ok(noLiquidity.execution.noLiquidity>0);
+  assert.equal(noLiquidity.execution.filledNotional,0);
+  assert.ok(noLiquidity.execution.requestedNotional>0);
+  assert.equal(noLiquidity.execution.fillFraction,0);
+  assert.throws(()=>portfolioBacktest(series,{...options,volumeParticipation:1.01}),RangeError);
+});
 test('missing misaligned wrong-market and unclosed histories fail validation',()=>{
   for(const mutate of [
     s=>s.ETHUSDT.rows.splice(30,1),

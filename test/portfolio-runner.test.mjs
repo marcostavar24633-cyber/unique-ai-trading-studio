@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,writeFile,readFile} from 'node:fs/promises';
+import {mkdtemp,rm,writeFile,readFile,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {openPortfolioRunner} from '../trading/portfolio-runner.mjs';
@@ -24,6 +24,10 @@ test('committed portfolio and history survive restart with emergency stop',linux
   await runner.close();
   const next=await f.open();
   assert.deepEqual(next.snapshot(),before);
+  const {ino}=await stat(f.path);
+  await next.setKillSwitch(true);
+  assert.equal((await stat(f.path)).ino,ino);
+  assert.deepEqual(next.snapshot(),before);
   await next.step(batch(time+60000,90));
   assert.equal(next.snapshot().portfolio.positions.length,0);
   assert.equal(next.snapshot().history.netProfit,-100);
@@ -42,13 +46,28 @@ test('invalid batch requires recovery without changing last durable state',linux
   const f=await fixture(t),runner=await f.open();
   await runner.step(batch(time));
   const before=runner.snapshot();
-  await assert.rejects(runner.step(batch(time)),RangeError);
+  await assert.rejects(runner.step({ ...batch(time+60000), bars: {} }),RangeError);
   assert.throws(()=>runner.snapshot(),/requires recovery/);
   await runner.close();
   const next=await f.open();
   assert.deepEqual(next.snapshot(),before);
   await next.step(batch(time+60000));
   assert.equal(next.snapshot().history.observations,2);
+});
+test('repeated or older candles are rejected without interrupting the runner after restart',linux,async t=>{
+  const f=await fixture(t),runner=await f.open();
+  await runner.step(batch(time));
+  const before=runner.snapshot(),file=await readFile(f.path,'utf8');
+  await assert.rejects(runner.step(batch(time)),/already processed/);
+  assert.deepEqual(runner.snapshot(),before);
+  await runner.close();
+  const restarted=await f.open();
+  for(const stamp of [time,time-60000])await assert.rejects(restarted.step(batch(stamp,90)),/already processed/);
+  assert.equal(await readFile(f.path,'utf8'),file);
+  assert.deepEqual(restarted.snapshot(),before);
+  await restarted.step(batch(time+60000,90));
+  assert.equal(restarted.snapshot().history.observations,2);
+  assert.equal(restarted.snapshot().portfolio.journal.length,1);
 });
 test('storage failure blocks result publication and refuses corrupt restart',linux,async t=>{
   const f=await fixture(t),runner=await f.open();
@@ -64,4 +83,44 @@ test('storage failure blocks result publication and refuses corrupt restart',lin
   await writeFile(f.path,good);
   const restored=await f.open();
   assert.equal(restored.snapshot().portfolio.lastTime,time);
+});
+test('explicit recovery reloads the durable state under the same lock before replaying a failed candle',linux,async t=>{
+  const f=await fixture(t),runner=await f.open();
+  const stale=await readFile(f.path,'utf8');
+  await runner.step(batch(time));
+  const saved=await readFile(f.path,'utf8');
+  const before=runner.snapshot(),exit=batch(time+60000,90);
+  await writeFile(f.path,'{broken');
+  await assert.rejects(runner.step(exit),SyntaxError);
+  await assert.rejects(runner.recover(),SyntaxError);
+  await assert.rejects(f.open(),/already locked/);
+  assert.throws(()=>runner.snapshot(),/requires recovery/);
+  await writeFile(f.path,stale);
+  await assert.rejects(runner.recover(),/regression/);
+  await writeFile(f.path,saved);
+  await runner.recover();
+  assert.deepEqual(runner.snapshot(),before);
+  await runner.step(exit);
+  await assert.rejects(runner.step(exit),/already processed/);
+  assert.equal(runner.snapshot().portfolio.journal.length,1);
+  assert.equal(runner.snapshot().history.observations,2);
+});
+test('a partial entry cancels the remainder and survives restart as one funded position',linux,async t=>{
+  const f=await fixture(t),runner=await f.open();
+  const first=batch(time);
+  first.bars.ETHUSDT=[time,100,101,99,100,10];
+  first.signals.ETHUSDT={risk:5};
+  const decisions=await runner.step({...first,openingLiquidity:{BTCUSDT:2}});
+  assert.deepEqual(decisions,[{symbol:'BTCUSDT',allowed:true,reasons:[],execution:{requestedQty:10,filledQty:2,cancelledQty:8}},
+    {symbol:'ETHUSDT',allowed:false,reasons:['NO_OPENING_LIQUIDITY'],execution:{requestedQty:9.8,filledQty:0,cancelledQty:9.8}}]);
+  assert.equal(runner.snapshot().portfolio.cash,9800);
+  await runner.close();
+  const restored=await f.open();
+  assert.equal(restored.snapshot().portfolio.positions[0].requestedQty,10);
+  assert.equal(restored.snapshot().portfolio.positions[0].qty,2);
+  const exit=batch(time+60000,90);
+  await restored.step({...exit,openingLiquidity:{}});
+  assert.equal(restored.snapshot().portfolio.cash,9980);
+  assert.deepEqual(restored.snapshot().portfolio.journal.map(({requestedQty,qty,pnl})=>({requestedQty,qty,pnl})),
+    [{requestedQty:10,qty:2,pnl:-20}]);
 });
