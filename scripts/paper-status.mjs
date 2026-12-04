@@ -34,7 +34,8 @@ async function readHealth(path){
     }
     const ageMs=now-data.updatedAt;
     const status=data.phase==='stopped'?'stopped':ageMs>180000?'stale':data.phase;
-    return {status,updatedAt:new Date(data.updatedAt).toISOString(),ageMs,lastCycleOutcome:data.lastCycleOutcome,
+    return {status,startedAt:new Date(data.startedAt).toISOString(),
+      updatedAt:new Date(data.updatedAt).toISOString(),ageMs,lastCycleOutcome:data.lastCycleOutcome,
       streamReadyAtLastUpdate:ageMs<=180000&&data.streamReady&&status!=='stopped',
       ...(status === 'rate_limited' ? { retryAt: new Date(retryAt).toISOString() } : {}),
       ...Object.fromEntries(times.map(key=>[key,data[key]===null?null:new Date(data[key]).toISOString()])),
@@ -174,6 +175,7 @@ async function main(args) {
     if (now - (expected + barMs) > 90_000) issues.push('bars_overdue');
     console.log(JSON.stringify({ healthy: issues.length === 0, issues,
       runnerStatus: runnerHealth.status, closedBarsPending: backlog,
+      ...(runnerHealth.startedAt ? { runnerStartedAt: runnerHealth.startedAt } : {}),
       ...(runnerHealth.retryAt ? { retryAt: runnerHealth.retryAt } : {}) }));
     if (issues.length) process.exitCode = 2;
     return;

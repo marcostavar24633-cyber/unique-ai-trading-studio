@@ -23,7 +23,7 @@ test('private journal report distinguishes failures, downtime and missing sample
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), {
     from: start, to: end, expectedMinutes: 7, healthyMinutes: 2, unhealthyMinutes: 3,
-    missingMinutes: 2, longestWithoutHealthyMinutes: 4, unreadableRecords: 1,
+    missingMinutes: 2, runnerRunsObserved: 0, runnerStartsInWindow: 0, longestWithoutHealthyMinutes: 4, unreadableRecords: 1,
     issueMinutes: { poll_failed: 1, invalid_sample: 2, rate_limited: 1, stopped: 1 },
   });
   assert.doesNotMatch(result.stdout, /private/i);
@@ -35,4 +35,24 @@ test('private journal report identifies an empty window and rejects invalid peri
     [start, '2025-03-01T00:00:00Z'], [start, '2025-01-01T00:07:01Z']]) {
     assert.equal(run('', ...args).status, 1);
   }
+});
+
+test('private journal report counts observed runner starts without reusing stale or future timestamps', () => {
+  const running = runnerStartedAt => ({ healthy: true, issues: [], runnerStatus: 'running', runnerStartedAt });
+  const earlier = '2024-12-31T23:59:30.000Z';
+  const restarted = '2025-01-01T00:02:30.000Z';
+  const stopped = { healthy: false, issues: ['stale'], runnerStatus: 'stale',
+    runnerStartedAt: '2025-01-01T00:01:00.000Z' };
+  const result = run([
+    record(0, running(earlier)), record(1, running(earlier)), record(2, stopped),
+    record(3, { healthy: false, issues: ['starting'], runnerStatus: 'starting', runnerStartedAt: restarted }),
+    record(4, running(restarted)), record(5, running('2025-01-01T00:06:00.000Z')),
+    record(7, running('2025-01-01T00:07:00.000Z')),
+  ].join('\n'));
+  assert.equal(result.status, 0, result.stderr);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.runnerRunsObserved, 2);
+  assert.equal(report.runnerStartsInWindow, 1);
+  assert.equal(report.issueMinutes.starting, 1);
+  assert.equal(report.issueMinutes.stale, 1);
 });

@@ -2,6 +2,7 @@ import { createInterface } from 'node:readline';
 
 const minuteMs = 60_000;
 const maxMinutes = 31 * 24 * 60;
+const activeRunnerStatuses = new Set(['starting', 'running', 'poll_failed', 'rate_limited']);
 const knownIssues = new Set([
   'starting', 'poll_failed', 'rate_limited', 'stopped', 'stale', 'unavailable', 'invalid',
   'stream_not_ready', 'bars_overdue',
@@ -32,6 +33,7 @@ async function main([from, to, ...extra]) {
   }
 
   const samples = new Map();
+  const runnerStarts = new Set();
   let unreadableRecords = 0;
   for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
     if (!line.trim()) continue;
@@ -60,6 +62,13 @@ async function main([from, to, ...extra]) {
     } catch {
       // A checkpoint read failure produces stderr instead of a JSON sample.
     }
+    if (activeRunnerStatuses.has(sample?.runnerStatus) && typeof sample.runnerStartedAt === 'string') {
+      const started = Date.parse(sample.runnerStartedAt);
+      if (started >= 0 && started <= Number(timestamp) / 1000 &&
+          new Date(started).toISOString() === sample.runnerStartedAt) {
+        runnerStarts.add(started);
+      }
+    }
     if (sample?.healthy === true && sample.runnerStatus === 'running' &&
         Array.isArray(sample.issues) && sample.issues.length === 0) continue;
     if (sample?.healthy === false && Array.isArray(sample.issues) && sample.issues.length) {
@@ -86,7 +95,9 @@ async function main([from, to, ...extra]) {
       longestWithoutHealthyMinutes = Math.max(longestWithoutHealthyMinutes, ++streak);
     }
   }
+  const runnerStartsInWindow = [...runnerStarts].filter(time => time >= first * minuteMs).length;
   console.log(JSON.stringify({ from, to, expectedMinutes: end - first, ...counts,
+    runnerRunsObserved: runnerStarts.size, runnerStartsInWindow,
     longestWithoutHealthyMinutes, issueMinutes, unreadableRecords }, null, 2));
 }
 

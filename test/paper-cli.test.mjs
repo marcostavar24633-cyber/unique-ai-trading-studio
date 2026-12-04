@@ -170,6 +170,7 @@ test('private health check reports only monitoring fields and distinguishes unhe
   await publish();
   assert.deepEqual(JSON.parse((await run()).stdout), {
     healthy: true, issues: [], runnerStatus: 'running', closedBarsPending: 0,
+    runnerStartedAt: new Date(now).toISOString(),
   });
   await publish({ streamReady: false });
   await expectIssues(['stream_not_ready']);
