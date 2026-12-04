@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {downloadLinearHistory, downloadLinearResearchHistory, validateEsportsReplay} from '../trading/history-download.mjs';
+import {downloadLinearHistory, downloadLinearResearchHistory, validateEsportsReplay,validateLinearReplay,listReplayContracts} from '../trading/history-download.mjs';
 const end=1796000100000;
 function fixture({gap=false}={}){
  let calls=0;
@@ -101,4 +101,64 @@ test('ESPORTS import requires the four-hour funding schedule and aligned mark pr
  assert.throws(()=>validateEsportsReplay({...data,fundingEvents:fundingEvents.slice(1)}),/funding history/);
  fundingEvents[0].markPrice=101;
  assert.throws(()=>validateEsportsReplay(data),/Mark Price/);
+});
+
+test('linear replay imports another USDT contract with its declared funding schedule',()=>{
+ const duration=300000, symbol='WIFUSDT';
+ const rows=Array.from({length:24},(_,i)=>[i*duration,100,101,99,100,10]);
+ const markPriceRows=rows.map(row=>row.slice(0,5));
+ const fundingEvents=[0,3600000].map(time=>({time,rate:-0.001,symbol,markPrice:100}));
+ const data={source:'Bybit Linear',symbol,interval:'5m',fundingIntervalMinutes:60,
+  start:0,end:rows.length*duration,rows,markPriceRows,fundingEvents};
+ assert.equal(validateLinearReplay(data).symbol,symbol);
+ assert.deepEqual(validateLinearReplay(data).fundingEvents,fundingEvents);
+ assert.throws(()=>validateLinearReplay({...data,fundingIntervalMinutes:undefined}),/интервалом funding/);
+ assert.throws(()=>validateLinearReplay({...data,fundingEvents:fundingEvents.slice(1)}),/funding history/);
+ assert.throws(()=>validateLinearReplay({...data,fundingEvents:[{...fundingEvents[0],markPrice:99},fundingEvents[1]]}),/Mark Price/);
+ const tradeGap=rows.map(row=>[...row]); tradeGap[4][0]+=duration;
+ assert.throws(()=>validateLinearReplay({...data,rows:tradeGap}),/свечи/);
+});
+
+test('direct replay loads a ranged contract using its catalogue funding schedule',async()=>{
+ const contract='WIFUSDT', step=300000, start=3600000, end=start+2*3600000;
+ const fetcher=async url=>{
+  const params=url.searchParams;
+  const route=url.pathname.split('/').at(-1);
+  let list=[];
+  if(route==='instruments-info'){
+   list=[
+    {symbol:contract,quoteCoin:'USDT',status:'Trading',contractType:'LinearPerpetual',launchTime:'1',fundingInterval:60},
+    {symbol:'FAKEUSDT',quoteCoin:'USDT',status:'Trading',contractType:'LinearFutures',launchTime:'1',fundingInterval:60},
+   ];
+  }else if(route==='history'){
+   if(Number(params.get('endTime'))>=start)list=[0,1].map(i=>({
+    symbol:contract,fundingRateTimestamp:String(start+i*3600000),fundingRate:'0',
+   }));
+  }else{
+   assert.equal(Number(params.get('start')),start);
+   list=Array.from({length:24},(_,i)=>[start+i*step,100,101,99,100,...(route==='kline'?[10,1000]:[])].map(String));
+  }
+  return new Response(JSON.stringify({retCode:0,result:{category:'linear',symbol:contract,list}}));
+ };
+ const catalogue=await listReplayContracts({fetcher});
+ assert.deepEqual(catalogue,[{symbol:contract,fundingIntervalMinutes:60,launchTime:1}]);
+ const downloaded=await downloadLinearResearchHistory({symbol:contract,start,end,intervalMinutes:5,
+  fundingIntervalMinutes:catalogue[0].fundingIntervalMinutes,fetcher});
+ const result=validateLinearReplay(downloaded);
+ assert.equal(result.symbol,contract);
+ assert.equal(result.rows.length,24);
+ assert.equal(result.fundingEvents.length,2);
+});
+
+test('verified replay archive round-trips with funding schedule, prices and metadata',()=>{
+ const symbol='WIFUSDT',step=300000;
+ const rows=[[0,100,101,99,100,10],[step,100,101,99,100,10]];
+ const input={source:'Bybit Linear',symbol,interval:'5m',start:0,end:2*step,rows,
+  markPriceRows:rows.map(row=>row.slice(0,5)),fundingIntervalMinutes:60,
+  fundingEvents:[{symbol,time:0,markPrice:100,rate:0}],unrelated:'ignored'};
+ const original=validateLinearReplay(input);
+ const archive=JSON.parse(JSON.stringify(original.archive));
+ assert.equal(archive.unrelated,undefined);
+ assert.equal(archive.fundingIntervalMinutes,60);
+ assert.deepEqual(validateLinearReplay(archive),original);
 });

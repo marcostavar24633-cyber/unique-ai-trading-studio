@@ -1,5 +1,36 @@
 import {validateSnapshot} from './candles.mjs';
 
+const validLinearSymbol=symbol=>typeof symbol==='string' && /^[A-Z0-9]+USDT$/.test(symbol);
+
+export async function listReplayContracts({symbol,fetcher=fetch,signal}={}) {
+ if(symbol!==undefined && !validLinearSymbol(symbol)) throw new RangeError('Укажите символ бессрочного USDT-контракта.');
+ const contracts=new Map(), cursors=new Set();
+ let cursor='';
+ do {
+  signal?.throwIfAborted();
+  const url=new URL('https://api.bybit.com/v5/market/instruments-info');
+  url.search=new URLSearchParams({category:'linear',limit:1000,...(symbol&&{symbol}),...(cursor&&{cursor})});
+  const response=await fetcher(url,{signal,credentials:'omit'});
+  if(!response.ok)throw Error('Каталог Bybit HTTP '+response.status);
+  const {retCode,result}=await response.json();
+  if(retCode!==0||result?.category!=='linear'||!Array.isArray(result.list))throw Error('Некорректный каталог Bybit.');
+  for(const item of result.list){
+   const {fundingInterval:minutes,launchTime}=item;
+   if(item.contractType==='LinearPerpetual'&&item.quoteCoin==='USDT'&&item.status==='Trading'&&
+      validLinearSymbol(item.symbol)&&(!symbol||symbol===item.symbol)&&Number.isSafeInteger(minutes)&&minutes>0&&
+      Number.isSafeInteger(Number(launchTime))&&Number(launchTime)>0){
+    contracts.set(item.symbol,{symbol:item.symbol,fundingIntervalMinutes:minutes,launchTime:Number(launchTime)});
+   }
+  }
+  cursor=symbol?'':result.nextPageCursor;
+  if(cursor&&cursors.has(cursor))throw Error('Каталог Bybit повторил страницу.');
+  if(cursor)cursors.add(cursor);
+ }while(cursor);
+ signal?.throwIfAborted();
+ return [...contracts.values()].sort((a,b)=>a.symbol.localeCompare(b.symbol));
+}
+
+
 export function downloadLinearHistory(options){
  return downloadCandleHistory(options, false);
 }
@@ -12,12 +43,17 @@ function parseNumber(value){
  return typeof value==='string'&&value.trim()!=='' ? Number(value) : NaN;
 }
 
-async function downloadCandleHistory({symbol,days=90,intervalMinutes=5,end=Math.floor(Date.now()/(intervalMinutes*60000))*intervalMinutes*60000,fetcher=fetch,onProgress=()=>{},signal}={}, markPrice){
+async function downloadCandleHistory({symbol,days=90,start:requestedStart,intervalMinutes=5,end=Math.floor(Date.now()/(intervalMinutes*60000))*intervalMinutes*60000,fetcher=fetch,onProgress=()=>{},signal}={}, markPrice){
  const endpoint=markPrice?'mark-price-kline':'kline';
  const width=markPrice?5:6;
  const duration=intervalMinutes*60000;
- if(![1,5,15].includes(intervalMinutes)||!['BTCUSDT','ETHUSDT','SOLUSDT','ESPORTSUSDT'].includes(symbol)||!Number.isInteger(days)||days<1||days>90||!Number.isSafeInteger(end)||end%duration||end>Date.now())throw new RangeError('Invalid history request');
- const count=days*1440/intervalMinutes,start=end-count*duration,rows=[];
+ const start=requestedStart ?? end-days*86400000;
+ const count=(end-start)/duration,rows=[];
+ if(![1,5,15].includes(intervalMinutes)||!validLinearSymbol(symbol)||
+    (requestedStart===undefined&&!Number.isInteger(days))||
+    !Number.isSafeInteger(start)||start<0||start%duration||
+    !Number.isSafeInteger(end)||end%duration||end>Date.now()||
+    count<2||end-start>90*86400000)throw new RangeError('Invalid history request');
  let cursor=end-1;
  while(rows.length<count){
   signal?.throwIfAborted();
@@ -39,8 +75,8 @@ async function downloadCandleHistory({symbol,days=90,intervalMinutes=5,end=Math.
  return {source:'Bybit Linear',symbol,interval:intervalMinutes+'m',start,end,rows};
 }
 
-export async function downloadFundingHistory({symbol,start,end,fetcher=fetch,signal}){
- if(!['BTCUSDT','ETHUSDT','SOLUSDT','ESPORTSUSDT'].includes(symbol)||!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start>=end)throw new RangeError('Invalid funding range');
+export async function downloadFundingHistory({symbol,start,end,fetcher=fetch,signal,allowEmpty=false}){
+ if(!validLinearSymbol(symbol)||!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start>=end)throw new RangeError('Invalid funding range');
  const events=[];
  let cursor=end-1;
  while(cursor>=start){
@@ -59,13 +95,13 @@ export async function downloadFundingHistory({symbol,start,end,fetcher=fetch,sig
  }
  signal?.throwIfAborted();
  events.sort((a,b)=>a.time-b.time);
- if(!events.length||events.some((e,i)=>i&&e.time===events[i-1].time))throw Error('Missing or duplicate funding');
+ if((!allowEmpty&&!events.length)||events.some((e,i)=>i&&e.time===events[i-1].time))throw Error('Missing or duplicate funding');
  return events;
 }
 
 // Reject gaps and schedule changes rather than assuming zero funding.
 
-export async function downloadLinearResearchHistory({onProgress=()=>{},...options}={}){
+export async function downloadLinearResearchHistory({onProgress=()=>{},fundingIntervalMinutes,...options}={}){
  const candles=await downloadLinearHistory({
   ...options,onProgress:(count,total)=>onProgress('candles',count,total)
  });
@@ -74,14 +110,19 @@ export async function downloadLinearResearchHistory({onProgress=()=>{},...option
  });
  onProgress('funding');
  const events=await downloadFundingHistory({
-  ...options,start:candles.start,end:candles.end
+  ...options,start:candles.start,end:candles.end,allowEmpty:fundingIntervalMinutes!==undefined
  });
- const fundingEvents=alignResearchFunding(candles,markPrices.rows,events);
- return {...candles,markPriceRows:markPrices.rows,fundingEvents};
+ const fundingEvents=alignResearchFunding(candles,markPrices.rows,events,fundingIntervalMinutes);
+ return {...candles,markPriceRows:markPrices.rows,fundingEvents,
+  ...(fundingIntervalMinutes===undefined?{}:{fundingIntervalMinutes})};
 }
 
-export function alignResearchFunding({symbol,start,end,interval},markPriceRows,events){
- const fundingInterval=(symbol==='ESPORTSUSDT'?4:8)*3600000;
+export function alignResearchFunding({symbol,start,end,interval},markPriceRows,events,
+ fundingIntervalMinutes=symbol==='ESPORTSUSDT'?240:480){
+ const candleDuration=Number.parseInt(interval??'5m',10)*60000;
+ const fundingInterval=fundingIntervalMinutes*60000;
+ if(!Number.isSafeInteger(fundingIntervalMinutes)||fundingIntervalMinutes<=0||
+    fundingIntervalMinutes>1440||fundingInterval%candleDuration) throw Error('Unsupported funding schedule');
  const firstFunding=Math.ceil(start/fundingInterval)*fundingInterval;
  const expectedCount=Math.ceil((end-firstFunding)/fundingInterval);
  if(!Array.isArray(events)||events.length!==expectedCount||events.some((event,index)=>
@@ -92,6 +133,33 @@ export function alignResearchFunding({symbol,start,end,interval},markPriceRows,e
  return events.map(({time,rate})=>({
   time,rate,symbol,markPrice:markPriceRows[(time-start)/(Number.parseInt(interval??'5m',10)*60000)][1]
  }));
+}
+
+export function validateLinearReplay(data) {
+ const duration=({'1m':60000,'5m':300000,'15m':900000})[data?.interval];
+ const {symbol,start,end,rows,markPriceRows,fundingEvents,fundingIntervalMinutes}=data??{};
+ const defaultMinutes={ESPORTSUSDT:240,BTCUSDT:480,ETHUSDT:480,SOLUSDT:480};
+ const minutes=fundingIntervalMinutes ?? defaultMinutes[symbol];
+ const fundingInterval=minutes*60000;
+ const count=(end-start)/duration;
+ if(data?.source!=='Bybit Linear'||typeof symbol!=='string'||!/^[A-Z0-9]+USDT$/.test(symbol)||
+    !duration||!Number.isSafeInteger(start)||start<0||start%duration||
+    !Number.isSafeInteger(end)||end%duration||end>Date.now()||
+    !Number.isSafeInteger(count)||count<2||end-start>90*86400000||
+    !Number.isSafeInteger(minutes)||minutes<=0||minutes>1440||fundingInterval%duration||
+    !Array.isArray(rows)||rows.length!==count||!Array.isArray(markPriceRows)||markPriceRows.length!==count||
+    markPriceRows.some(row=>!Array.isArray(row)||row.length!==5)){
+  throw new RangeError('Требуется полная история Bybit Linear с интервалом funding и свечами Mark Price.');
+ }
+ validateSnapshot(rows,duration,end,count);
+ validateSnapshot(markPriceRows.map(row=>[...row,0]),duration,end,count);
+ const expected=alignResearchFunding(data,markPriceRows,fundingEvents,minutes);
+ if(expected.some((event,index)=>event.markPrice!==fundingEvents[index].markPrice)){
+  throw new RangeError('Цена финансирования не совпадает с Mark Price.');
+ }
+ const archive={source:'Bybit Linear',symbol,interval:data.interval,start,end,
+  fundingIntervalMinutes:minutes,rows,markPriceRows,fundingEvents:expected};
+ return {symbol,rows,duration,fundingEvents:expected,archive};
 }
 
 export function validateEsportsReplay(data){

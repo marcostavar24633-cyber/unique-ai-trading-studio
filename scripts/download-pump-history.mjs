@@ -1,38 +1,52 @@
-import {writeFile} from 'node:fs/promises';
-import {createPumpScanner} from '../trading/pump-scanner.mjs';
-import {normalizeBybitCandles,validateSnapshot} from '../trading/candles.mjs';
-const [output,daysArg='30',...requested]=process.argv.slice(2);
-const days=Number(daysArg),duration=300000;
-if(!output||!Number.isInteger(days)||days<4||days>90||!requested.length||requested.length>30||
- new Set(requested).size!==requested.length||requested.some(s=>!/^[A-Z0-9]{2,30}$/.test(s)))
- throw new Error('Usage: node scripts/download-pump-history.mjs output.json 30 SYMBOLUSDT [SYMBOLUSDT...]');
-const request=(url,options={})=>fetch(url,{...options,signal:AbortSignal.timeout(15000)});
-const universe=await createPumpScanner(request).universe();
-if(requested.some(s=>!universe.includes(s))) throw new Error('Symbol not in active USDT perpetual universe');
-const end=Math.floor(Date.now()/duration)*duration,start=end-days*86400000,count=(end-start)/duration;
-const datasets=[];
-for(const symbol of requested){
- let cursor=end-1;
- const rows=[];
- while(rows.length<count){
-  const url=new URL('https://api.bybit.com/v5/market/kline');
-  url.search=new URLSearchParams({category:'linear',symbol,interval:'5',start:String(start),end:String(cursor),limit:String(Math.min(1000,count-rows.length))});
-  const response=await request(url);
-  if(!response.ok) throw new Error(symbol+' HTTP '+response.status);
-  const body=await response.json();
-  if(body.retCode!==0||body.result?.category!=='linear'||body.result?.symbol!==symbol||!Array.isArray(body.result.list)||!body.result.list.length)
-   throw new Error(symbol+' invalid or empty history page');
-  const page=normalizeBybitCandles(body.result.list);
-  if(page[0][0]<start||page.at(-1)[0]>cursor) throw new Error(symbol+' page outside requested range');
-  rows.push(...page);
-  cursor=page[0][0]-1;
-  await new Promise(resolve=>setTimeout(resolve,250));
- }
- rows.sort((a,b)=>a[0]-b[0]);
- if(rows.length!==count||rows[0][0]!==start) throw new Error(symbol+' incomplete history');
- validateSnapshot(rows,duration,end,count);
- datasets.push({source:'Bybit Linear',symbol,interval:'5m',start,end,rows});
- console.error(symbol+': '+rows.length+' verified candles');
+import {mkdir, writeFile} from 'node:fs/promises';
+
+const directory = process.argv[2] ?? 'pump-data';
+const end = Date.parse(process.argv[3] ?? new Date().toISOString().slice(0, 13) + ':00:00Z');
+const days = Number(process.argv[4] ?? 30);
+const hour = 3600000;
+if (!Number.isInteger(days) || days < 1 || !Number.isFinite(end) || end % hour) throw Error('Expected aligned UTC end and positive day count');
+const start = end - days * 24 * hour;
+const base = process.env.BYBIT_PUBLIC_BASE ?? 'https://api.bybit.com';
+await mkdir(directory, {recursive:true});
+
+import {request,candles} from '../trading/bybit-pump-data.mjs';
+
+const listings = new Map(), errors = [];
+for (const status of ['Trading','Closed','Delivering']) {
+  try {
+    let cursor = '';
+    const visited = new Set();
+    do {
+      if (visited.has(cursor)) throw Error('Repeated instrument cursor');
+      visited.add(cursor);
+      const result = await request('instruments-info', {status, limit:1000, ...(cursor && {cursor})});
+      for (const instrument of result.list) {
+        if (instrument.contractType === 'LinearPerpetual' && instrument.quoteCoin === 'USDT' &&
+          /^[A-Z0-9]+$/.test(instrument.symbol) && Number(instrument.launchTime) < end &&
+          (!Number(instrument.deliveryTime) || Number(instrument.deliveryTime) > start)) listings.set(instrument.symbol,instrument);
+      }
+      cursor = result.nextPageCursor;
+    } while (cursor);
+  } catch (error) {
+    errors.push({status,error:error.message});
+  }
 }
-await writeFile(output,JSON.stringify({source:'Bybit Linear',datasets}),{flag:'wx'});
-console.error('Export saved: '+output);
+if (!listings.size) throw Error('Empty universe: ' + JSON.stringify(errors));
+const instruments = [...listings.values()];
+let index = 0;
+const coverage = {};
+await Promise.all(Array.from({length:10}, async () => {
+  while (index < instruments.length) {
+    const instrument = instruments[index++];
+    const {symbol} = instrument;
+    try {
+      const rows = await candles('kline',symbol,60,start-26*hour,end);
+      coverage[symbol] = rows.length;
+      await writeFile(directory+'/'+symbol+'.json', JSON.stringify({instrument,rows}));
+    } catch (error) {
+      errors.push({symbol,error:error.message});
+    }
+  }
+}));
+await writeFile(directory+'/manifest.json',JSON.stringify({start,end,source:base,instruments:instruments.length,coverage,errors},null,2));
+console.log(JSON.stringify({instruments:instruments.length,downloaded:Object.keys(coverage).length,errors:errors.length}));
