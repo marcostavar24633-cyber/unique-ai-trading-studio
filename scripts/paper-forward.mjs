@@ -8,7 +8,7 @@ import { createPaper } from '../trading/paper.mjs';
 import { lookback } from '../trading/strategies.mjs';
 import { connectBybitMarket } from '../trading/bybit-ws.mjs';
 import { createLiveTrades } from '../trading/live-trades.mjs';
-import { createLiveEntryGate } from '../trading/live-entry-gate.mjs';
+import { createLiveEntryGate, entryFeedStatus } from '../trading/live-entry-gate.mjs';
 import { acquirePaperLock } from './paper-lock.mjs';
 
 const duration = 5 * 60 * 1000;
@@ -229,6 +229,7 @@ async function main(args) {
     try{
       await saveState(statePath+'.health.json',{
         ...status,phase,updatedAt,retryAt,streamReady:phase!=='stopped'&&ws?.ready===true,
+        entryFeedStatus: ws && phase === 'running' ? entryFeedStatus(ws, updatedAt) : null,
       });
     }catch(error){
       log('Не удалось сохранить статус Paper Trading: '+error.message,true);

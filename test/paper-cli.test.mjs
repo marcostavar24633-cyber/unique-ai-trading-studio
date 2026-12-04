@@ -172,6 +172,10 @@ test('private health check reports only monitoring fields and distinguishes unhe
     healthy: true, issues: [], runnerStatus: 'running', closedBarsPending: 0,
     runnerStartedAt: new Date(now).toISOString(),
   });
+  await publish({ entryFeedStatus: 'book_stale' });
+  assert.equal(JSON.parse((await run()).stdout).entryFeedStatus, 'book_stale');
+  await publish({ entryFeedStatus: 'unexpected private value' });
+  assert.ok(!('entryFeedStatus' in JSON.parse((await run()).stdout)));
   await publish({ streamReady: false });
   await expectIssues(['stream_not_ready']);
   await publish({ phase: 'poll_failed' });

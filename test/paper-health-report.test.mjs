@@ -15,16 +15,18 @@ const run = (input, ...args) => spawnSync(process.execPath, [
 test('private journal report distinguishes failures, downtime and missing samples', () => {
   const ok = { healthy: true, issues: [], runnerStatus: 'running' };
   const failed = { healthy: false, issues: ['poll_failed'] };
+  const warming = { ...ok, entryFeedStatus: 'warming_up' };
   const result = run([
-    record(-1, ok), record(0, ok), record(1, failed), record(1, ok), record(1, failed),
+    record(-1, ok), record(0, ok), record(1, failed), record(1, warming), record(1, warming), record(1, failed),
     record(3, 'Private checkpoint path'), record(4, { healthy: false, issues: ['rate_limited', 'stopped', 'private'] }),
-    record(5, ok), record(7, ok), 'corrupt input',
+    record(5, { ...ok, entryFeedStatus: 'ready' }), record(7, ok), 'corrupt input',
   ].join('\n'));
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), {
     from: start, to: end, expectedMinutes: 7, healthyMinutes: 2, unhealthyMinutes: 3,
     missingMinutes: 2, runnerRunsObserved: 0, runnerStartsInWindow: 0, longestWithoutHealthyMinutes: 4, unreadableRecords: 1,
     issueMinutes: { poll_failed: 1, invalid_sample: 2, rate_limited: 1, stopped: 1 },
+    entryFeedMinutes: { warming_up: 1, ready: 1 },
   });
   assert.doesNotMatch(result.stdout, /private/i);
 });

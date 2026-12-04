@@ -1,4 +1,5 @@
 import { createInterface } from 'node:readline';
+import { entryFeedStatuses } from '../trading/live-entry-gate.mjs';
 
 const minuteMs = 60_000;
 const maxMinutes = 31 * 24 * 60;
@@ -34,6 +35,7 @@ async function main([from, to, ...extra]) {
 
   const samples = new Map();
   const runnerStarts = new Set();
+  const entryFeedSlots = new Map();
   let unreadableRecords = 0;
   for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
     if (!line.trim()) continue;
@@ -69,6 +71,11 @@ async function main([from, to, ...extra]) {
         runnerStarts.add(started);
       }
     }
+    if (sample?.runnerStatus === 'running' && entryFeedStatuses.includes(sample.entryFeedStatus)) {
+      const slots = entryFeedSlots.get(sample.entryFeedStatus) ?? new Set();
+      slots.add(slot);
+      entryFeedSlots.set(sample.entryFeedStatus, slots);
+    }
     if (sample?.healthy === true && sample.runnerStatus === 'running' &&
         Array.isArray(sample.issues) && sample.issues.length === 0) continue;
     if (sample?.healthy === false && Array.isArray(sample.issues) && sample.issues.length) {
@@ -96,9 +103,10 @@ async function main([from, to, ...extra]) {
     }
   }
   const runnerStartsInWindow = [...runnerStarts].filter(time => time >= first * minuteMs).length;
+  const entryFeedMinutes = Object.fromEntries([...entryFeedSlots].map(([status, slots]) => [status, slots.size]));
   console.log(JSON.stringify({ from, to, expectedMinutes: end - first, ...counts,
     runnerRunsObserved: runnerStarts.size, runnerStartsInWindow,
-    longestWithoutHealthyMinutes, issueMinutes, unreadableRecords }, null, 2));
+    longestWithoutHealthyMinutes, issueMinutes, entryFeedMinutes, unreadableRecords }, null, 2));
 }
 
 main(process.argv.slice(2)).catch(error => {

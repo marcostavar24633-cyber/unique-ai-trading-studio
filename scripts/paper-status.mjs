@@ -4,6 +4,7 @@ import { constants } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { createPaper } from '../trading/paper.mjs';
 import { advanceForward, nextForwardTime } from '../trading/forward.mjs';
+import { entryFeedStatuses } from '../trading/live-entry-gate.mjs';
 import { tradeMetrics } from '../trading/trade-metrics.mjs';
 import { acquirePaperLock } from './paper-lock.mjs';
 
@@ -37,6 +38,8 @@ async function readHealth(path){
     return {status,startedAt:new Date(data.startedAt).toISOString(),
       updatedAt:new Date(data.updatedAt).toISOString(),ageMs,lastCycleOutcome:data.lastCycleOutcome,
       streamReadyAtLastUpdate:ageMs<=180000&&data.streamReady&&status!=='stopped',
+      ...(status === 'running' && entryFeedStatuses.includes(data.entryFeedStatus)
+        ? { entryFeedStatus: data.entryFeedStatus } : {}),
       ...(status === 'rate_limited' ? { retryAt: new Date(retryAt).toISOString() } : {}),
       ...Object.fromEntries(times.map(key=>[key,data[key]===null?null:new Date(data[key]).toISOString()])),
       ...Object.fromEntries(counters.map(key=>[key,data[key]]))};
@@ -175,6 +178,7 @@ async function main(args) {
     if (now - (expected + barMs) > 90_000) issues.push('bars_overdue');
     console.log(JSON.stringify({ healthy: issues.length === 0, issues,
       runnerStatus: runnerHealth.status, closedBarsPending: backlog,
+      ...(runnerHealth.entryFeedStatus ? { entryFeedStatus: runnerHealth.entryFeedStatus } : {}),
       ...(runnerHealth.startedAt ? { runnerStartedAt: runnerHealth.startedAt } : {}),
       ...(runnerHealth.retryAt ? { retryAt: runnerHealth.retryAt } : {}) }));
     if (issues.length) process.exitCode = 2;
