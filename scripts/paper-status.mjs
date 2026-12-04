@@ -36,8 +36,17 @@ async function readHealth(path){
   }
 }
 
-async function main(path) {
-  if (!path) throw new Error('Укажите путь к сохранённой виртуальной сессии');
+async function main(args) {
+  const usage = 'node scripts/paper-status.mjs [--check] /path/to/state.json';
+  if (args.length === 1 && args[0] === '--help') {
+    console.log(usage);
+    return;
+  }
+  const check = args[0] === '--check';
+  const [path] = check ? args.slice(1) : args;
+  if (!path || path.startsWith('--') || args.length !== (check ? 2 : 1)) {
+    throw new Error(usage);
+  }
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   let state;
   try {
@@ -49,11 +58,6 @@ async function main(path) {
   if (state?.symbol !== 'ETHUSDT' || state.interval !== '5') throw new Error('Файл состояния должен содержать сессию ETHUSDT 5m');
   if (state.config?.balance !== 50) throw new Error('Начальный баланс сессии должен быть 50 USDT');
   advanceForward(state, [], state.startedAt);
-  const engine = createPaper(state.config, state.checkpoint);
-  const account = engine.snapshot();
-  const journal = engine.journal();
-  const metrics = tradeMetrics(journal);
-  const lastClosedTrade = journal.at(-1) ?? null;
   const barMs = 5 * 60_000;
   const expected = nextForwardTime(state);
   const now = Date.now();
@@ -61,10 +65,29 @@ async function main(path) {
     throw new Error('Контрольная точка содержит будущие временные отметки');
   }
   const backlog = Math.max(0, Math.floor((now - expected) / barMs));
+  const runnerHealth = await readHealth(path);
+  if (check) {
+    const issues = [];
+    if (runnerHealth.status !== 'running') issues.push(runnerHealth.status);
+    if (runnerHealth.status === 'running' && !runnerHealth.streamReadyAtLastUpdate) {
+      issues.push('stream_not_ready');
+    }
+    // A closed candle can wait for the next one-minute poll.
+    if (now - (expected + barMs) > 90_000) issues.push('bars_overdue');
+    console.log(JSON.stringify({ healthy: issues.length === 0, issues,
+      runnerStatus: runnerHealth.status, closedBarsPending: backlog }));
+    if (issues.length) process.exitCode = 2;
+    return;
+  }
+  const engine = createPaper(state.config, state.checkpoint);
+  const account = engine.snapshot();
+  const journal = engine.journal();
+  const metrics = tradeMetrics(journal);
+  const lastClosedTrade = journal.at(-1) ?? null;
   const lastProcessedBarAgeMs = state.lastTime === null ? null : Math.max(0, now - (state.lastTime + barMs));
   const iso = time => new Date(time).toISOString();
   console.log(JSON.stringify({
-    runnerHealth:await readHealth(path),
+    runnerHealth,
     mode: 'paper', symbol: state.symbol, strategy: state.strategy, interval: state.interval,
     startedAt: iso(state.startedAt), lastBarOpen: state.lastTime === null ? null : iso(state.lastTime),
     nextBarClose: iso(expected + barMs), closedBarsPending: backlog,
@@ -77,7 +100,7 @@ async function main(path) {
     killSwitch: account.killSwitch,
   }, null, 2));
 }
-main(process.argv[2]).catch(error => {
+main(process.argv.slice(2)).catch(error => {
   console.error(error.message);
   process.exitCode = 1;
 });

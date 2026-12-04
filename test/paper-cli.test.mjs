@@ -139,3 +139,46 @@ test('private runner status distinguishes a stale heartbeat, a failure and an op
   assert.equal((await report()).runnerHealth.status,'invalid');
   assert.equal((await report()).cash,50);
 });
+
+test('private health check reports only monitoring fields and distinguishes unhealthy from unreadable state', async t => {
+  const { createForward } = await import('../trading/forward.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'paper-monitor-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'paper.json');
+  const run = () => exec(process.execPath, ['scripts/paper-status.mjs', '--check', path]);
+  const now = Date.now() - 1000;
+  const recent = JSON.stringify(createForward({ startedAt: now }));
+  const healthPath = path + '.health.json';
+  const health = {
+    version: 1, phase: 'running', startedAt: now, updatedAt: now, streamReady: true,
+    lastCycleSuccessAt: now, lastRestSuccessAt: null, lastFailureAt: null,
+    lastCycleOutcome: 'no_closed_bars', failures: 0, consecutiveFailures: 0, processed: 0, blocked: 0,
+  };
+  const publish = (changes = {}) => writeFile(healthPath, JSON.stringify({ ...health, ...changes }));
+  const expectIssues = issues => assert.rejects(run(), error => {
+    assert.equal(error.code, 2);
+    const report = JSON.parse(error.stdout);
+    assert.equal(report.healthy, false);
+    assert.deepEqual(report.issues, issues);
+    return true;
+  });
+
+  await assert.rejects(run(), { code: 1 });
+  await writeFile(path, recent);
+  await expectIssues(['unavailable']);
+  await publish();
+  assert.deepEqual(JSON.parse((await run()).stdout), {
+    healthy: true, issues: [], runnerStatus: 'running', closedBarsPending: 0,
+  });
+  await publish({ streamReady: false });
+  await expectIssues(['stream_not_ready']);
+  await publish({ phase: 'poll_failed' });
+  await expectIssues(['poll_failed']);
+  await publish({ phase: 'stopped' });
+  await expectIssues(['stopped']);
+  await publish();
+  const overdue = JSON.stringify(createForward({ startedAt: now - 3_600_000 }));
+  await writeFile(path, overdue);
+  await expectIssues(['bars_overdue']);
+  assert.equal(await readFile(path, 'utf8'), overdue);
+});
