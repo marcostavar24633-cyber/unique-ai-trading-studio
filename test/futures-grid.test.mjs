@@ -263,12 +263,23 @@ test('paper-step requires liquidity admission for entries and still closes saved
     const sha256 = createHash('sha256').update(JSON.stringify(state)).digest('hex');
     writeFileSync(statePath, JSON.stringify({ version: 1, state, sha256 }));
     writeFileSync(configPath, JSON.stringify({ ...options, impulsePause: { calmBars: 2, range: 0.1 } }));
+    const auditArgs = [cli, 'paper-status', statePath, '--audit'];
+    const audit = () => JSON.parse(execFileSync(process.execPath, auditArgs, { encoding: 'utf8' }));
+    const openAudit = audit();
+    assert.equal(openAudit.ok, true);
+    assert.equal(openAudit.openPositions, 1);
+    assert.equal(openAudit.totals.margin, state.report.margin);
+    assert(Math.abs(openAudit.totals.unrealizedPnl - state.report.unrealizedPnl) < 1e-8);
     const resumed = step();
     assert.equal(resumed.entries, 1);
     assert.equal(resumed.liquidityBlockedBars, 1);
     assert.equal(resumed.cycles, 1);
     assert.equal(resumed.openPositions.length, 0);
     assert.deepEqual(step(), resumed);
+    const closedAudit = audit();
+    assert.equal(closedAudit.ok, true);
+    assert.equal(closedAudit.closedTrades, 1);
+    assert.equal(closedAudit.openPositions, 0);
     const savedBeforeExport = readFileSync(statePath);
     const csv = execFileSync(process.execPath, [cli, 'paper-status', statePath, '--trades-csv'], { encoding: 'utf8' });
     const [header, row, end] = csv.split('\r\n');
@@ -306,6 +317,14 @@ test('paper-step requires liquidity admission for entries and still closes saved
     assert.equal(changed.status, 1);
     assert.match(changed.stderr, /Параметры сетки или интервал изменились/);
     assert.deepEqual(readFileSync(statePath), saved);
+
+    const edited = JSON.parse(saved);
+    edited.state.report.cash += 1;
+    edited.sha256 = createHash('sha256').update(JSON.stringify(edited.state)).digest('hex');
+    writeFileSync(statePath, JSON.stringify(edited));
+    const mismatch = spawnSync(process.execPath, auditArgs, { encoding: 'utf8' });
+    assert.equal(mismatch.status, 1);
+    assert.deepEqual(JSON.parse(mismatch.stdout).mismatches.map(row => row.field), ['cash']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

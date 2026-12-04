@@ -83,6 +83,36 @@ node scripts/futures-grid.mjs paper-status /path/to/private/grid.json --trades-c
 
 Время входа и выхода указано в UTC. В каждой строке есть две комиссии, funding, чистый P/L и причина закрытия. Отрицательный `funding_paid_usdt` означает начисление на счёт. Пока закрытых сделок нет, CSV содержит только заголовок.
 
+Проверить бухгалтерию контрольной точки можно отдельной командой:
+
+```bash
+node scripts/futures-grid.mjs paper-status /path/to/private/grid.json --audit
+```
+
+Команда сверяет закрытые сделки, остаток, нереализованный P/L по последнему Mark Price, комиссии, funding, маржу и капитал. При расхождении выводит поле, сохранённое и рассчитанное значения и завершает работу с кодом 1. Проверка сверяет арифметику сохранённого состояния. Для повторной загрузки и сверки свечей используется `paper-live`.
+
+### Воспроизведение технической проверки XRPUSDT
+
+Для проверки минутного runner на данных 4 декабря использовался отдельный файл состояния и такой профиль:
+
+```json
+{"lower":0.76,"upper":0.89,"steps":6,"leverage":2,"balance":50,"direction":"short","spacing":"arithmetic","liquidityCheck":true}
+```
+
+Сохраните профиль как `grid-test.json`. Для проверки догрузки создайте начальное состояние из двух закрытых минутных свечей, затем запустите runner с тем же интервалом. Для проверки одного пакета добавьте `--once`. После контрольного SIGTERM повторите запуск с тем же файлом состояния.
+
+```bash
+mkdir -p grid-check
+node scripts/futures-grid.mjs capture XRPUSDT 2026-12-04T06:07:00Z 2026-12-04T06:09:00Z 1 > grid-check/seed.json
+node scripts/futures-grid.mjs paper-step grid-test.json grid-check/seed.json grid-check/state.json
+node scripts/futures-grid.mjs paper-live grid-test.json XRPUSDT grid-check/state.json 1
+node scripts/futures-grid.mjs paper-status grid-check/state.json --summary
+node scripts/futures-grid.mjs paper-status grid-check/state.json --audit
+node scripts/futures-grid.mjs paper-status grid-check/state.json --trades-csv > grid-check/trades.csv
+```
+
+При повторении с более свежими данными выберите недавний двухминутный снимок и диапазон для технической проверки. Если среда использует настроенный HTTP-прокси, запустите сетевые команды с `node --use-env-proxy`.
+
 Для просмотра работающего бумажного бота сохраните вывод `paper-status` в JSON и откройте его на странице. Публичный терминал не хранит приватную контрольную точку. CLI остаётся отдельной точкой запуска Paper Trading.
 
 Кнопка «Сравнить варианты» строит до 18 сочетаний. Она меняет количество шагов, плечо и вид сетки, используя один и тот же снимок для всех допустимых вариантов. Сортировка доступна по чистому P/L и просадке. Отклонённые варианты показывают причину. «Отчёт» открывает расчёт строки, а «Применить» переносит её три параметра в форму.

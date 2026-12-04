@@ -7,6 +7,7 @@ import { acquirePaperLock } from './paper-lock.mjs';
 import { downloadLinearResearchHistory, validateLinearReplay } from '../trading/history-download.mjs';
 import { advanceFuturesGrid, replayFuturesGrid, sameFuturesGrid } from '../trading/futures-grid.mjs';
 import { gridLiquidity, gridLiquidityInWindow, inspectGridLiquidity } from '../trading/futures-grid-liquidity.mjs';
+import { auditGridCheckpoint } from '../trading/futures-grid-audit.mjs';
 import { gridJournalCsv } from '../trading/paper-journal.mjs';
 import { checkedPlan, marketRules } from '../trading/futures-grid-market.mjs';
 
@@ -168,12 +169,18 @@ async function runLive(config, symbol, path, intervalMinutes, once) {
 }
 
 async function main([mode, ...args]) {
-  const usage = 'futures-grid.mjs capture SYMBOL START_UTC END_UTC [1|5|15] | plan/replay CONFIG.json SNAPSHOT.json | paper-step CONFIG.json SNAPSHOT.json STATE.json | paper-live CONFIG.json SYMBOL STATE.json [1|5|15] [--once] | paper-status STATE.json [--summary|--trades-csv]';
+  const usage = 'futures-grid.mjs capture SYMBOL START_UTC END_UTC [1|5|15] | plan/replay CONFIG.json SNAPSHOT.json | paper-step CONFIG.json SNAPSHOT.json STATE.json | paper-live CONFIG.json SYMBOL STATE.json [1|5|15] [--once] | paper-status STATE.json [--summary|--trades-csv|--audit]';
   if (mode === '--help') return console.log(usage);
   if (mode === 'paper-status' &&
-      (args.length === 1 || (args.length === 2 && ['--summary', '--trades-csv'].includes(args[1])))) {
+      (args.length === 1 || (args.length === 2 && ['--summary', '--trades-csv', '--audit'].includes(args[1])))) {
     const state = await loadCheckpoint(args[0]);
     if (args[1] === '--trades-csv') return process.stdout.write(gridJournalCsv(state.report));
+    if (args[1] === '--audit') {
+      const audit = auditGridCheckpoint(state);
+      console.log(JSON.stringify(audit, null, 2));
+      if (!audit.ok) process.exitCode = 1;
+      return;
+    }
     const output = args[1] === '--summary' ? summarizeCheckpoint(state, Date.now()) : state.report;
     return console.log(JSON.stringify(output, null, 2));
   }
