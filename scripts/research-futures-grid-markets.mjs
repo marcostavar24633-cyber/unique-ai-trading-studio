@@ -37,8 +37,14 @@ function configuration(history, mode, startIndex) {
   const quantile = fraction => prices[Math.floor((prices.length - 1) * fraction)];
   const fraction = mode.quantile ?? 0.10;
   const weeklyMove = close / preceding[0][1] - 1;
-  const direction = mode.direction === 'weeklyTrend' ?
-    weeklyMove >= 0.02 ? 'long' : weeklyMove <= -0.02 ? 'short' : 'neutral' : mode.direction;
+  let direction = mode.direction;
+  if (direction === 'weeklyTrend') direction = weeklyMove >= 0.02 ? 'long' : weeklyMove <= -0.02 ? 'short' : 'neutral';
+  if (direction === 'fundingCarry') {
+    const open = history.rows[startIndex][0];
+    const previousFunding = history.fundingEvents.reduce((sum, event) =>
+      event.time >= open - weekMs && event.time < open ? sum + event.rate : sum, 0);
+    direction = previousFunding > 0 ? 'short' : previousFunding < 0 ? 'long' : 'neutral';
+  }
 
   const lower = Math.min(quantile(fraction), close * 0.975);
   const upper = Math.max(quantile(1 - fraction), close * 1.025);
@@ -76,7 +82,7 @@ function evaluate(snapshot, history, mode, week) {
     catch (error) { return [label, { rejected: error.message }]; }
     const report = replayFuturesGrid(settings, snapshot.instrument, window);
     return [label, { pnl: report.accountPnl, drawdown: report.maxDrawdown, cycles: report.cycles,
-      stopped: report.stopped, shifts: report.shifts.length, exposureBlocks: report.exposureBlocks,
+      stopped: report.stopped, shifts: report.shifts.length, fundingPaid: report.fundingPaid, exposureBlocks: report.exposureBlocks,
       maxEntryExposure: report.maxEntryExposure, impulseCount: report.impulseCount }];
   }));
   return { mode, from, to, priorTurnover, directionUsed: config.direction, lower: config.lower, upper: config.upper, ...results };
@@ -142,13 +148,14 @@ async function main([directory, flag, ...extra]) {
   const expanded = flag === '--expanded';
   const fills = flag === '--fills';
   const daily = flag === '--daily';
+  const funding = flag === '--funding';
   const trend = flag === '--trend';
-  const liquid = flag === '--liquid' || regime || expanded || trend || fills || daily;
-  if (!directory || extra.length || (flag !== undefined && !guardStudy && !liquid)) throw Error('Укажите каталог снимков Bybit и необязательный флаг --guards, --liquid, --regime, --expanded, --trend, --fills или --daily.');
+  const liquid = flag === '--liquid' || regime || expanded || trend || fills || daily || funding;
+  if (!directory || extra.length || (flag !== undefined && !guardStudy && !liquid)) throw Error('Укажите каталог снимков Bybit и необязательный флаг --guards, --liquid, --regime, --expanded, --trend, --fills, --daily или --funding.');
   const markets = [];
   let commonStart;
   const universe = guardStudy ? ['ESPORTSUSDT', 'SOLUSDT', 'XRPUSDT', 'DOGEUSDT'] :
-    expanded ? expandedSymbols : trend ? trendSymbols : daily ? dailySymbols : symbols;
+    expanded ? expandedSymbols : trend || funding ? trendSymbols : daily ? dailySymbols : symbols;
   for (const symbol of universe) {
     const snapshot = JSON.parse(await readFile(join(directory, symbol + '.json'), 'utf8'));
     const { archive: history } = validateLinearReplay(snapshot.history);
@@ -170,9 +177,9 @@ async function main([directory, flag, ...extra]) {
       markets.push({ symbol, calibration, selected, controls, passed: controls.length === 2 && controls.every(passes) });
       continue;
     }
-    if (trend) {
+    if (trend || funding) {
       const pairs = [
-        { direction: 'weeklyTrend', trailing: true },
+        { direction: funding ? 'fundingCarry' : 'weeklyTrend', trailing: true },
         { direction: 'long', trailing: true },
         { direction: 'short', trailing: true },
         { direction: 'neutral', trailing: true },
@@ -198,7 +205,7 @@ async function main([directory, flag, ...extra]) {
     markets.push({ symbol, calibration, selected, controls, passed: controls.length === 2 && controls.every(passes), fillStress });
   }
   console.log(JSON.stringify({ base: daily ? { ...base, steps: 4, fillThroughBps: 10, maxOpenNotional: 35, impulsePause: { range: 0.02, calmBars: 2 } } : base, costs, minCycles, drawdownLimit, cashBaseline: 0, ...(regime ? { regime: { maxDayMove: 0.03, maxWeekMove: 0.10, maxOpenNotional: 35 } } : {}), ...(liquid ? { liquidity: { minTurnover: liquidStudy.minTurnover,
-    maxSpreadBpsForPaper: liquidStudy.maxSpreadBpsForPaper, testedConfigurationsPerMarket: daily ? modes.length : trend ? 4 : liquidStudy.candidates.length * (expanded ? 2 : 1) } } : {}), markets }, null, 2));
+    maxSpreadBpsForPaper: liquidStudy.maxSpreadBpsForPaper, testedConfigurationsPerMarket: daily ? modes.length : trend || funding ? 4 : liquidStudy.candidates.length * (expanded ? 2 : 1) } } : {}), markets }, null, 2));
 }
 
 main(process.argv.slice(2)).catch(error => {
