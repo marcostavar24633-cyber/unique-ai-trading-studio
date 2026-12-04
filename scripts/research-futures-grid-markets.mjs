@@ -6,6 +6,7 @@ import { replayFuturesGrid } from '../trading/futures-grid.mjs';
 
 const symbols = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'DOGEUSDT'];
 const expandedSymbols = ['ADAUSDT', 'LINKUSDT', 'AVAXUSDT', 'LTCUSDT', 'BNBUSDT'];
+const trendSymbols = ['SOLUSDT', 'XRPUSDT', 'DOGEUSDT', 'ADAUSDT', 'LINKUSDT'];
 const weekMs = 7 * 86400000;
 const minCycles = 5;
 const drawdownLimit = 0.10;
@@ -34,10 +35,14 @@ function configuration(history, mode, startIndex) {
   const prices = preceding.map(row => row[4]).sort((a, b) => a - b);
   const quantile = fraction => prices[Math.floor((prices.length - 1) * fraction)];
   const fraction = mode.quantile ?? 0.10;
+  const weeklyMove = close / preceding[0][1] - 1;
+  const direction = mode.direction === 'weeklyTrend' ?
+    weeklyMove >= 0.02 ? 'long' : weeklyMove <= -0.02 ? 'short' : 'neutral' : mode.direction;
+
   const lower = Math.min(quantile(fraction), close * 0.975);
   const upper = Math.max(quantile(1 - fraction), close * 1.025);
   return { ...base, steps: mode.steps ?? base.steps, leverage: mode.leverage ?? base.leverage,
-    lower, upper, direction: mode.direction,
+    lower, upper, direction,
     maxOpenNotional: mode.maxOpenNotional, impulsePause: mode.impulsePause,
     trailing: mode.trailing ? { direction: 'both', min: lower * 0.90, max: upper * 1.10 } : null };
 }
@@ -73,7 +78,7 @@ function evaluate(snapshot, history, mode, week) {
       stopped: report.stopped, shifts: report.shifts.length, exposureBlocks: report.exposureBlocks,
       maxEntryExposure: report.maxEntryExposure, impulseCount: report.impulseCount }];
   }));
-  return { mode, from, to, priorTurnover, lower: config.lower, upper: config.upper, ...results };
+  return { mode, from, to, priorTurnover, directionUsed: config.direction, lower: config.lower, upper: config.upper, ...results };
 }
 
 function passes(result) {
@@ -85,11 +90,13 @@ async function main([directory, flag, ...extra]) {
   const guardStudy = flag === '--guards';
   const regime = flag === '--regime';
   const expanded = flag === '--expanded';
-  const liquid = flag === '--liquid' || regime || expanded;
-  if (!directory || extra.length || (flag !== undefined && !guardStudy && !liquid)) throw Error('Укажите каталог снимков Bybit и необязательный флаг --guards, --liquid, --regime или --expanded.');
+  const trend = flag === '--trend';
+  const liquid = flag === '--liquid' || regime || expanded || trend;
+  if (!directory || extra.length || (flag !== undefined && !guardStudy && !liquid)) throw Error('Укажите каталог снимков Bybit и необязательный флаг --guards, --liquid, --regime, --expanded или --trend.');
   const markets = [];
   let commonStart;
-  const universe = guardStudy ? ['ESPORTSUSDT', 'SOLUSDT', 'XRPUSDT', 'DOGEUSDT'] : expanded ? expandedSymbols : symbols;
+  const universe = guardStudy ? ['ESPORTSUSDT', 'SOLUSDT', 'XRPUSDT', 'DOGEUSDT'] :
+    expanded ? expandedSymbols : trend ? trendSymbols : symbols;
   for (const symbol of universe) {
     const snapshot = JSON.parse(await readFile(join(directory, symbol + '.json'), 'utf8'));
     const { archive: history } = validateLinearReplay(snapshot.history);
@@ -100,6 +107,20 @@ async function main([directory, flag, ...extra]) {
       const variants = guards.map(mode => {
         const controls = [1, 2, 3].map(week => evaluate(snapshot, history, mode, week));
         return { mode, controls, passed: controls.every(passes) };
+      });
+      markets.push({ symbol, variants });
+      continue;
+    }
+    if (trend) {
+      const pairs = [
+        { direction: 'weeklyTrend', trailing: true },
+        { direction: 'long', trailing: true },
+        { direction: 'short', trailing: true },
+        { direction: 'neutral', trailing: true },
+      ].map(mode => ({ ...mode, quantile: 0.10, maxOpenNotional: 35, impulsePause: { range: 0.02, calmBars: 2 } }));
+      const variants = pairs.map(mode => {
+        const [calibration, ...controls] = [1, 2, 3].map(week => evaluate(snapshot, history, mode, week));
+        return { mode, calibration, controls, passed: passes(calibration) && controls.every(passes) };
       });
       markets.push({ symbol, variants });
       continue;
@@ -115,7 +136,7 @@ async function main([directory, flag, ...extra]) {
     markets.push({ symbol, calibration, selected, controls, passed: controls.length === 2 && controls.every(passes) });
   }
   console.log(JSON.stringify({ base, costs, minCycles, drawdownLimit, cashBaseline: 0, ...(regime ? { regime: { maxDayMove: 0.03, maxWeekMove: 0.10, maxOpenNotional: 35 } } : {}), ...(liquid ? { liquidity: { minTurnover: liquidStudy.minTurnover,
-    maxSpreadBpsForPaper: liquidStudy.maxSpreadBpsForPaper, testedConfigurationsPerMarket: liquidStudy.candidates.length * (expanded ? 2 : 1) } } : {}), markets }, null, 2));
+    maxSpreadBpsForPaper: liquidStudy.maxSpreadBpsForPaper, testedConfigurationsPerMarket: trend ? 4 : liquidStudy.candidates.length * (expanded ? 2 : 1) } } : {}), markets }, null, 2));
 }
 
 main(process.argv.slice(2)).catch(error => {

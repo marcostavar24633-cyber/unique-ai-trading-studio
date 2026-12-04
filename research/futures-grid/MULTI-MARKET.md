@@ -120,3 +120,25 @@ for symbol in ADAUSDT LINKUSDT AVAXUSDT LTCUSDT BNBUSDT; do
 done
 node scripts/research-futures-grid-markets.mjs snapshots-expanded --expanded > expanded.json
 ```
+
+## Смена направления по предыдущей неделе
+
+Для серии 19 июня – 17 июля 2026 года, границы 17:30 по Баку, используется один набор параметров во всех вариантах: скользящая сетка 6/2×, диапазон 10–90%, лимит открытого номинала 35 USDT и импульсная пауза. При росте предыдущей недели от 2% выбирается Long, при падении от 2% — Short, иначе Neutral. Направление известно до начала каждой недели. Первая неделя задаёт диапазон, вторая используется для допуска, третья и четвёртая — отложенные. Направления Long, Short и Neutral сравниваются с теми же параметрами и тем же периодом.
+
+| Контракт | Стрессовый P/L адаптивного варианта при калибровке | Стрессовый P/L на контроле |
+|---|---:|---:|
+| SOLUSDT | −3,63 USDT | +0,38 / +0,79 USDT |
+| XRPUSDT | −0,86 USDT | −0,42 / +0,48 USDT |
+| DOGEUSDT | +0,01 USDT, 2 цикла | −0,35 / +0,73 USDT |
+| ADAUSDT | −3,67 USDT | −1,29 / +1,37 USDT |
+| LINKUSDT | −0,87 USDT | +0,96 / +0,53 USDT |
+
+Положительные контрольные окна показаны для диагностики, поскольку адаптивный вариант не прошёл калибровку ни на одном рынке. Фиксированный Short DOGE дал +0,63 и +0,73 USDT на контроле, но в калибровке закрыл только два цикла. Ни один из четырёх вариантов направления не прошёл полные критерии. В этой серии выбор направления из доходности прошлой недели не подтвердил устойчивого преимущества.
+
+```bash
+mkdir -p snapshots-trend
+for symbol in SOLUSDT XRPUSDT DOGEUSDT ADAUSDT LINKUSDT; do
+  node scripts/futures-grid.mjs capture "$symbol" 2026-06-19T13:30:00Z 2026-07-17T13:30:00Z > "snapshots-trend/$symbol.json"
+done
+node scripts/research-futures-grid-markets.mjs snapshots-trend --trend > trend.json
+```
