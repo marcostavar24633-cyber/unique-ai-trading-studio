@@ -122,8 +122,9 @@ async function runLive(config, symbol, path, intervalMinutes, once) {
           const end = latestClosedEnd(Date.now(), duration);
           const start = state?.cursor ?? end - 2 * duration;
           if (!state || end - start >= 2 * duration) {
+            const batchEnd = Math.min(end, start + 288 * duration);
             const history = await downloadLinearResearchHistory({ symbol, start,
-              end: Math.min(end, start + 288 * duration), intervalMinutes,
+              end: batchEnd, intervalMinutes,
               fundingIntervalMinutes: rules.instrument.fundingInterval, signal: controller.signal });
             const updated = advanceFuturesGrid(grid, history, state, { seedOnly: !state, entryFrom: Math.max(entryFrom, end - duration),
               entryAdmitted: time => !grid.liquidityCheck || admission.get(time) === true });
@@ -133,7 +134,8 @@ async function runLive(config, symbol, path, intervalMinutes, once) {
             console.log(JSON.stringify({ cursor: state.cursor, equity: state.report.equity,
               cycles: state.report.cycles, breakoutPause: state.report.breakoutPause,
               impulseBarsRemaining: state.report.impulseBarsRemaining, liquidityBlockedBars: state.report.liquidityBlockedBars, stopped: state.report.stopped }));
-            if (state.report.stopped) return;
+            if (state.report.stopped || once) return;
+            if (batchEnd < end) continue;
           } else if (once) {
             console.log(JSON.stringify({ cursor: state.cursor, updated: false }));
           }
