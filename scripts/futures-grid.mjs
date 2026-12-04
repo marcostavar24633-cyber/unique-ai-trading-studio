@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { acquirePaperLock } from './paper-lock.mjs';
 import { downloadLinearResearchHistory, validateLinearReplay } from '../trading/history-download.mjs';
 import { advanceFuturesGrid, replayFuturesGrid, sameFuturesGrid } from '../trading/futures-grid.mjs';
+import { gridLiquidity, inspectGridLiquidity } from '../trading/futures-grid-liquidity.mjs';
 import { checkedPlan, marketRules } from '../trading/futures-grid-market.mjs';
 
 const readJson = async path => JSON.parse(await readFile(path, 'utf8'));
@@ -65,6 +66,7 @@ async function runLive(config, symbol, path, intervalMinutes, once) {
   try {
     await withGridLock(path, async (statePath, state) => {
       let rules, nextRulesAt = 0;
+      const admission = new Map();
       while (!controller.signal.aborted) {
         try {
           if (state?.report.stopped) {
@@ -78,19 +80,37 @@ async function runLive(config, symbol, path, intervalMinutes, once) {
           const { grid } = checkedPlan(config, rules);
           if (state && (state.interval !== intervalMinutes + 'm' ||
               !sameFuturesGrid(state.grid, grid))) throw new RangeError('Конфигурация сохранённого бота изменилась.');
+          const now = Date.now();
+          const nextOpen = (Math.floor(now / duration) + 1) * duration;
+          if (grid.liquidityCheck && nextOpen - now <= gridLiquidity.maxLeadMs) {
+            for (const time of admission.keys()) if (time < nextOpen - 2 * duration) admission.delete(time);
+            admission.delete(nextOpen);
+            try {
+              const price = (state?.report.levels ?? grid.levels).at(-1);
+              const sample = await inspectGridLiquidity(symbol, price * grid.qty, { signal: controller.signal });
+              if (sample.sampledAt < nextOpen && nextOpen - sample.sampledAt <= gridLiquidity.maxLeadMs) {
+                admission.set(nextOpen, sample.allowed);
+                console.log(JSON.stringify({ barOpen: nextOpen, liquidity: sample }));
+              }
+            } catch (error) {
+              if (controller.signal.aborted) return;
+              console.error('Ликвидность: ' + error.message);
+            }
+          }
           const end = Math.floor((Date.now() - 15000) / duration) * duration;
           const start = state?.cursor ?? end - 2 * duration;
           if (!state || end - start >= 2 * duration) {
             const history = await downloadLinearResearchHistory({ symbol, start,
               end: Math.min(end, start + 288 * duration), intervalMinutes,
               fundingIntervalMinutes: rules.instrument.fundingInterval, signal: controller.signal });
-            const updated = advanceFuturesGrid(grid, history, state, { seedOnly: !state, entryFrom: Math.max(entryFrom, end - duration) });
+            const updated = advanceFuturesGrid(grid, history, state, { seedOnly: !state, entryFrom: Math.max(entryFrom, end - duration),
+              entryAdmitted: time => !grid.liquidityCheck || admission.get(time) === true });
             if (controller.signal.aborted) return;
             await commitCheckpoint(statePath, updated);
             state = updated;
             console.log(JSON.stringify({ cursor: state.cursor, equity: state.report.equity,
               cycles: state.report.cycles, breakoutPause: state.report.breakoutPause,
-              impulseBarsRemaining: state.report.impulseBarsRemaining, stopped: state.report.stopped }));
+              impulseBarsRemaining: state.report.impulseBarsRemaining, liquidityBlockedBars: state.report.liquidityBlockedBars, stopped: state.report.stopped }));
             if (state.report.stopped) return;
           } else if (once) {
             console.log(JSON.stringify({ cursor: state.cursor, updated: false }));

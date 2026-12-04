@@ -174,3 +174,12 @@ test('impulse pause uses closed data, persists across restart and permits existi
   assert.equal(result.report.journal[0].exitTime, 900000);
   assert.equal(result.report.entries, 2);
 });
+
+test('missing liquidity admission blocks fresh entries but keeps exits working', () => {
+  const grid = planFuturesGrid({ ...config, liquidityCheck: true }, instrument);
+  const bars = [[103, 104, 102, 103], [103, 104, 99, 102], [102, 106, 94, 105]];
+  const output = advanceFuturesGrid(grid, history(bars), null, { entryAdmitted: time => time === 600000 });
+  assert.equal(output.report.entries, 1);
+  assert.equal(output.report.liquidityBlockedBars, 1);
+  assert.equal(output.report.cycles, 1);
+});

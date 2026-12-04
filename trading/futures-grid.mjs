@@ -28,7 +28,7 @@ function readFilters(instrument) {
 export function planFuturesGrid(config, instrument) {
   const { lower, upper, steps, balance, leverage, direction, spacing,
     reserve = 0.2, makerFee = 0.0002, takerFee = 0.00055, slippage = 0.001,
-    walletBalance = balance, maintenanceRate, stopLoss = 0.2, takeProfit = null, trailing = null, maxNotional = null, breakoutPauseSteps = 2, maxOpenNotional = null, impulsePause = null } = config ?? {};
+    walletBalance = balance, maintenanceRate, stopLoss = 0.2, takeProfit = null, trailing = null, maxNotional = null, breakoutPauseSteps = 2, maxOpenNotional = null, impulsePause = null, liquidityCheck = false } = config ?? {};
   const f = readFilters(instrument);
   if (![lower, upper, balance, walletBalance, leverage, reserve, makerFee, takerFee, slippage, maintenanceRate, stopLoss].every(Number.isFinite) ||
       !['long', 'short', 'neutral'].includes(direction) || !['arithmetic', 'geometric'].includes(spacing) ||
@@ -44,6 +44,7 @@ export function planFuturesGrid(config, instrument) {
   if (!Number.isInteger(breakoutPauseSteps) || breakoutPauseSteps < 1 || breakoutPauseSteps > 400) {
     throw new RangeError('Порог сильного пробоя должен быть от 1 до 400 шагов сетки.');
   }
+  if (typeof liquidityCheck !== 'boolean') throw new RangeError('Проверка ликвидности принимает true или false.');
   if (maxOpenNotional !== null && (!Number.isFinite(maxOpenNotional) || maxOpenNotional <= 0)) {
     throw new RangeError('Лимит открытого номинала должен быть больше нуля.');
   }
@@ -82,7 +83,7 @@ export function planFuturesGrid(config, instrument) {
   });
   return { symbol: instrument.symbol, marginMode: 'cross', balance, walletBalance, leverage, direction, spacing, levels, bands, qty, budget,
     makerFee, takerFee, slippage, maintenanceRate, stopLoss, takeProfit, marginRate,
-    trailing, tick: f.tick, minNotional: f.minNotional, maxNotional, breakoutPauseSteps, maxOpenNotional, impulsePause };
+    trailing, tick: f.tick, minNotional: f.minNotional, maxNotional, breakoutPauseSteps, maxOpenNotional, impulsePause, liquidityCheck };
 }
 
 export function replayFuturesGrid(config, instrument, history) {
@@ -92,11 +93,11 @@ export function replayFuturesGrid(config, instrument, history) {
 }
 
 export function sameFuturesGrid(previous, current) {
-  return JSON.stringify({ breakoutPauseSteps: 2, maxOpenNotional: null, impulsePause: null, ...previous }) ===
-    JSON.stringify({ breakoutPauseSteps: 2, maxOpenNotional: null, impulsePause: null, ...current });
+  return JSON.stringify({ breakoutPauseSteps: 2, maxOpenNotional: null, impulsePause: null, liquidityCheck: false, ...previous }) ===
+    JSON.stringify({ breakoutPauseSteps: 2, maxOpenNotional: null, impulsePause: null, liquidityCheck: false, ...current });
 }
 
-export function advanceFuturesGrid(grid, history, checkpoint = null, { seedOnly = false, entryFrom = 0 } = {}) {
+export function advanceFuturesGrid(grid, history, checkpoint = null, { seedOnly = false, entryFrom = 0, entryAdmitted = () => true } = {}) {
   const { symbol, rows, duration, fundingEvents, archive } = validateLinearReplay(history);
   if (symbol !== grid.symbol) throw new RangeError('История относится к другому инструменту.');
   if (checkpoint && (checkpoint.interval !== history.interval ||
@@ -122,6 +123,7 @@ export function advanceFuturesGrid(grid, history, checkpoint = null, { seedOnly 
   let impulseBarsRemaining = saved?.impulseBarsRemaining ?? 0;
   let impulseCount = saved?.impulseCount ?? 0, exposureBlocks = saved?.exposureBlocks ?? 0;
   let maxEntryExposure = saved?.maxEntryExposure ?? 0;
+  let liquidityBlockedBars = saved?.liquidityBlockedBars ?? 0;
   const pauseEvents = [...(saved?.pauseEvents ?? [])];
   const step = (grid.levels.at(-1) - grid.levels[0]) / (levels.length - 1);
   const ratio = (grid.levels.at(-1) / grid.levels[0]) ** (1 / (levels.length - 1));
@@ -241,7 +243,10 @@ export function advanceFuturesGrid(grid, history, checkpoint = null, { seedOnly 
       activeSide ?? (previous >= (levels[0] + levels.at(-1)) / 2 ? 1 : -1);
     const alreadyOpen = new Set(positions.keys());
     const entriesPaused = pauseForBreakout(time, high, low, last);
-    if (!entriesPaused && impulseBarsRemaining === 0 && time >= entryFrom && previous >= levels[0] && previous <= levels.at(-1) &&
+    const eligibleTime = time >= entryFrom;
+    const admitted = eligibleTime && entryAdmitted(time);
+    if (eligibleTime && !admitted) liquidityBlockedBars++;
+    if (!entriesPaused && impulseBarsRemaining === 0 && admitted && previous >= levels[0] && previous <= levels.at(-1) &&
         open >= levels[0] && open <= levels.at(-1)) {
       let notional = [...positions.values()].reduce((total, lot) => total + lot.entry * grid.qty, 0);
       let exposure = Math.max(notional, positions.size * grid.qty * markOpen);
@@ -280,14 +285,14 @@ export function advanceFuturesGrid(grid, history, checkpoint = null, { seedOnly 
     if (grid.takeProfit !== null && equity(markClose) >= grid.walletBalance + grid.balance * grid.takeProfit) stop('take_profit', time, last);
     const impulseWasPaused = impulseBarsRemaining > 0;
     observeImpulse(rows[i], previous);
-    if (!stopped && !entriesPaused && !impulseWasPaused && impulseBarsRemaining === 0 && time >= entryFrom) shift(time, last);
+    if (!stopped && !entriesPaused && !impulseWasPaused && impulseBarsRemaining === 0 && admitted) shift(time, last);
   }
   const lastTrade = rows[lastIndex], lastMark = archive.markPriceRows[lastIndex];
   if (stopped) updateDrawdown(lastMark[4]);
   const finalEquity = equity(lastMark[4]);
   const report = { mode: 'forward-paper', symbol, interval: history.interval,
     from: saved?.from ?? (seedOnly ? lastTrade[0] + duration : history.start), to: lastTrade[0] + duration,
-    grid, levels, shifts, breakoutPause, pauseEvents, impulseBarsRemaining, impulseCount, exposureBlocks, maxEntryExposure, stopped, stoppedAt, entries, cycles: journal.filter(trade => trade.reason === 'grid').length, journal,
+    grid, levels, shifts, breakoutPause, pauseEvents, impulseBarsRemaining, impulseCount, exposureBlocks, maxEntryExposure, liquidityBlockedBars, stopped, stoppedAt, entries, cycles: journal.filter(trade => trade.reason === 'grid').length, journal,
     openPositions: [...positions.values()], cash, equity: finalEquity, unrealizedPnl: finalEquity - cash,
     accountPnl: finalEquity - grid.walletBalance, gridPnl, fees, fundingPaid, maxDrawdown, maxMargin, margin };
   return { grid, interval: history.interval, cursor: lastTrade[0], lastTrade, lastMark, peak, report };

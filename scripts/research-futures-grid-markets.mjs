@@ -54,6 +54,15 @@ function evaluate(snapshot, history, mode, week) {
     const rejected = 'Расчётный оборот предыдущих 24 часов ниже порога ликвидности.';
     return { mode, from, to, priorTurnover, standard: { rejected }, stress: { rejected } };
   }
+  if (mode.regime) {
+    const last = history.rows[first - 1][4];
+    const dayMove = Math.abs(last / history.rows[first - 288][1] - 1);
+    const weekMove = Math.abs(last / history.rows[first - weekMs / 300000][1] - 1);
+    if (dayMove > 0.03 || weekMove > 0.10) {
+      const idle = { pnl: 0, drawdown: 0, cycles: 0, stopped: null, rejected: 'Слишком сильное направленное движение до начала недели.' };
+      return { mode, from, to, priorTurnover, dayMove, weekMove, standard: idle, stress: idle };
+    }
+  }
   const results = Object.fromEntries(Object.entries(costs).map(([label, makerFee]) => {
     let settings;
     try { ({ settings } = checkedPlan({ ...config, makerFee }, snapshot)); }
@@ -73,8 +82,9 @@ function passes(result) {
 
 async function main([directory, flag, ...extra]) {
   const guardStudy = flag === '--guards';
-  const liquid = flag === '--liquid';
-  if (!directory || extra.length || (flag !== undefined && !guardStudy && !liquid)) throw Error('Укажите каталог снимков Bybit и необязательный флаг --guards или --liquid.');
+  const regime = flag === '--regime';
+  const liquid = flag === '--liquid' || regime;
+  if (!directory || extra.length || (flag !== undefined && !guardStudy && !liquid)) throw Error('Укажите каталог снимков Bybit и необязательный флаг --guards, --liquid или --regime.');
   const markets = [];
   let commonStart;
   for (const symbol of guardStudy ? ['ESPORTSUSDT', 'SOLUSDT', 'XRPUSDT', 'DOGEUSDT'] : symbols) {
@@ -91,12 +101,15 @@ async function main([directory, flag, ...extra]) {
       markets.push({ symbol, variants });
       continue;
     }
-    const calibration = (liquid ? liquidStudy.candidates : modes).map(mode => evaluate(snapshot, history, mode, 1));
+    const candidates = liquid ? liquidStudy.candidates : modes;
+    const calibration = candidates.map(mode => evaluate(snapshot, history, regime ? {
+      ...mode, regime: true, maxOpenNotional: 35, impulsePause: { range: 0.02, calmBars: 2 },
+    } : mode, 1));
     const selected = calibration.filter(passes).sort((a, b) => b.stress.pnl - a.stress.pnl)[0] ?? null;
     const controls = selected ? [2, 3].map(week => evaluate(snapshot, history, selected.mode, week)) : [];
     markets.push({ symbol, calibration, selected, controls, passed: controls.length === 2 && controls.every(passes) });
   }
-  console.log(JSON.stringify({ base, costs, minCycles, drawdownLimit, cashBaseline: 0, ...(liquid ? { liquidity: { minTurnover: liquidStudy.minTurnover,
+  console.log(JSON.stringify({ base, costs, minCycles, drawdownLimit, cashBaseline: 0, ...(regime ? { regime: { maxDayMove: 0.03, maxWeekMove: 0.10, maxOpenNotional: 35 } } : {}), ...(liquid ? { liquidity: { minTurnover: liquidStudy.minTurnover,
     maxSpreadBpsForPaper: liquidStudy.maxSpreadBpsForPaper, testedConfigurationsPerMarket: liquidStudy.candidates.length } } : {}), markets }, null, 2));
 }
 

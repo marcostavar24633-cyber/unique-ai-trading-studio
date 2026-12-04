@@ -81,3 +81,20 @@ for symbol in BTCUSDT ETHUSDT SOLUSDT XRPUSDT DOGEUSDT; do
 done
 node scripts/research-futures-grid-markets.mjs snapshots-liquid --liquid > liquid.json
 ```
+
+## Проверка режима рынка и стакана
+
+Период с 14 августа по 11 сентября 2026 года, границы 17:30 по Баку. Первая неделя задаёт диапазон, вторая используется для калибровки, две последующие отложены. В режиме `--regime` заранее заданы максимальное абсолютное изменение цены 3% за предыдущие сутки и 10% за предыдущую неделю, лимит входного номинала 35 USDT и пауза после импульса 2% до двух спокойных закрытий. При нарушении порога стратегия остаётся в USDT с P/L 0.
+
+На старте недели калибровки дневные движения BTC, ETH, SOL, XRP и DOGE составили 7,20%, 4,32%, 4,27%, 15,08% и 7,32%, а недельные — от 20,31% до 38,18%. Все пять рынков отклонены на калибровке, отложенные тесты для `--regime` не выполнялись. Без фильтра режима базовый `--liquid` выбрал SOL Long 6/2× и получил +0,76 / +0,37 USDT в двух отложенных неделях после стрессовых издержек. Это результат отдельной серии, в сентябрьской калибровке параметры диапазона SOL отличались и отложенные недели вместе не прошли.
+
+```bash
+mkdir -p snapshots-regime
+for symbol in BTCUSDT ETHUSDT SOLUSDT XRPUSDT DOGEUSDT; do
+  node scripts/futures-grid.mjs capture "$symbol" 2026-08-14T13:30:00Z 2026-09-11T13:30:00Z > "snapshots-regime/$symbol.json"
+done
+node scripts/research-futures-grid-markets.mjs snapshots-regime --regime > regime.json
+node scripts/research-futures-grid-markets.mjs snapshots-regime --liquid > baseline.json
+```
+
+Отдельный замер публичного стакана перед бумажным запуском пропустил SOL, XRP и DOGE. ESPORTSUSDT отклонён с оборотом около 1,20 млн USDT за сутки и спредом 10,31 б.п. Параметры стакана измерялись в текущем потоке API и не использовались как исторические.
