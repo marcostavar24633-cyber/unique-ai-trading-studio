@@ -275,13 +275,26 @@ WebSocket-проверка подтверждает получение данн�
 Код 1 означает, что одна из проверок завершилась неуспешно. Постоянство
 диска и журнала systemd проверяется отдельно на хосте.
 
-На приватном хосте шаблон `deploy/eth50-paper.service` запускает отдельный
-процесс через systemd. Разместите проверенную копию проекта в
-`/opt/unique-ai-trading-studio` и проверьте доступность Node.js 24 для службы.
-Установите unit и проверьте его на самом хосте перед запуском. Состояние
-хранится в `StateDirectory` systemd с правами 0700. Для существующего счёта
-сначала перенесите его контрольную точку с ограниченными правами доступа.
-Проверьте журнал службы и свежесть свечей перед началом отсчёта 72 часов.
+После успешной проверки разместите проверенную копию проекта в
+`/opt/unique-ai-trading-studio`. Каталог и файлы должны принадлежать
+администратору и быть закрыты на запись для обычных пользователей. Установите
+runner, сервис мониторинга и таймер одной командой.
+
+```sh
+cd /opt/unique-ai-trading-studio
+sudo bash scripts/eth50-install-units.sh --install
+```
+
+Команда проверяет файлы через systemd, устанавливает их и выполняет
+`daemon-reload`. При отличающейся локальной конфигурации она выводит путь
+к конфликту. Для подготовки файлов в отдельном существующем каталоге
+доступен режим `--stage DIRECTORY`.
+
+Состояние хранится в `StateDirectory` systemd с правами 0700. Для существующего
+счёта подготовьте перенос контрольной точки с ограниченными правами доступа
+до запуска. После подготовки запустите службу командой
+`sudo systemctl enable --now eth50-paper.service`. Проверьте журнал службы
+и свежесть свечей перед началом отсчёта 72 часов.
 
 Проверить состояние счёта можно из второго терминала:
 
@@ -310,9 +323,6 @@ sudo node /opt/unique-ai-trading-studio/scripts/paper-status.mjs --check /var/li
 принадлежать администратору и быть закрыт на запись для обычных пользователей.
 
 ```sh
-sudo install -m 0644 deploy/eth50-paper-health.service deploy/eth50-paper-health.timer /etc/systemd/system/
-sudo systemd-analyze verify /etc/systemd/system/eth50-paper-health.service /etc/systemd/system/eth50-paper-health.timer
-sudo systemctl daemon-reload
 sudo systemctl enable --now eth50-paper-health.timer
 systemctl list-timers eth50-paper-health.timer
 sudo journalctl -u eth50-paper-health.service --since '15 minutes ago' --no-pager
