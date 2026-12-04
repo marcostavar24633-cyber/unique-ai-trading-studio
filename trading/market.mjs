@@ -1,7 +1,7 @@
 const workerUrl = 'https://unique-ai-trading-studio.marcostavar24633.workers.dev/api/klines';
 const bybitUrl = 'https://api.bybit.com/v5/market/kline';
 
-export function createMarketClient(request = fetch, { now = Date.now, recoveryMs = 60000 } = {}) {
+export function createMarketClient(request = fetch, { now = Date.now, recoveryMs = 60000, useWorker = () => true } = {}) {
   let useDirect = false;
   let retryWorkerAt = 0;
 
@@ -16,7 +16,8 @@ export function createMarketClient(request = fetch, { now = Date.now, recoveryMs
   return async function candles(params, timeout = 12000) {
     let source = 'Bybit Spot напрямую';
     let result;
-    if (!useDirect || now() >= retryWorkerAt) {
+    const directOnly = !useWorker(params.symbol);
+    if (!directOnly && (!useDirect || now() >= retryWorkerAt)) {
       try {
         result = await get(workerUrl, params, timeout);
       } catch (error) {
@@ -32,7 +33,7 @@ export function createMarketClient(request = fetch, { now = Date.now, recoveryMs
         source = 'Bybit Spot через Cloudflare Workers';
       }
     }
-    if (useDirect) result = await get(bybitUrl, { ...params, category: 'spot' }, timeout);
+    if (directOnly || useDirect) result = await get(bybitUrl, { ...params, category: 'spot' }, timeout);
     const { response, data } = result;
     if (!response.ok) throw new Error(`${source}: HTTP ${response.status}`);
     const market = data?.result;

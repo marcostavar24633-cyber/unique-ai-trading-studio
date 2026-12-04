@@ -66,7 +66,8 @@
   </nav>
 </header>
 <main id="workspace">
-  <div id="marketControls" class="toolbar" aria-label="Рынок и таймфрейм"><label>Актив <select id="symbol"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option></select></label><label>Таймфрейм <select id="interval"><option>1m</option><option>5m</option><option selected>15m</option><option>1h</option><option>4h</option><option>1d</option></select></label><button id="refresh">Обновить</button></div>
+  <div id="marketControls" class="toolbar" aria-label="Рынок и таймфрейм"><label>Поиск пары <input id="spotSearch" type="search" autocomplete="off" placeholder="Например, TON или USDC"></label><label>Актив <select id="symbol"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option></select></label><label>Таймфрейм <select id="interval"><option>1m</option><option>5m</option><option selected>15m</option><option>1h</option><option>4h</option><option>1d</option></select></label><button id="refresh">Обновить</button></div>
+<p id="spotCatalogStatus" class="muted" role="status"></p>
   <section id="marketView" class="workspace-view" aria-label="Рынок">
     <div class="panel market-chart"><div id="price">—</div><p class="muted" aria-label="Легенда EMA"><span style="color:#43d6a2">EMA 20</span> · <span style="color:#65c9f3">EMA 50</span> · <span style="color:#b69cf4">EMA 100</span> · <span style="color:#f3d567">EMA 200</span></p><canvas id="chart" role="img" aria-label="График японских свечей"></canvas><p class="muted" id="source">Загрузка котировок Bybit Spot…</p></div>
     <div class="workspace-grid">
@@ -102,8 +103,8 @@
       <div class="toolbar"><label>Режим входа <select id="paperMode"><option value="auto">По стратегии</option><option value="manual">Ручной</option></select></label>
 <button id="paperStart">Запустить на новых свечах</button> <button id="paperStop" disabled>Закрыть сессию</button>
 <div id="paperManualControls" hidden>
-<label>Стоп, USDT <input id="paperManualStop" type="number" min="0" step="any"></label>
-<label>Цель, USDT <input id="paperManualTarget" type="number" min="0" step="any"></label>
+<label>Цена стопа <input id="paperManualStop" type="number" min="0" step="any"></label>
+<label>Цена цели <input id="paperManualTarget" type="number" min="0" step="any"></label>
 <button id="paperManualLong" disabled>Запланировать лонг</button>
 <button id="paperManualShort" disabled>Запланировать шорт</button>
 <button id="paperManualCancel" disabled>Отменить вход</button>
@@ -118,7 +119,7 @@
 <label>Лимит просадки (%) <input id="drawdown" type="number" min="0.01" max="100" step="0.01" value="5"></label>
 <p class="muted">Лимиты применяются и к бэктесту. Гэп может увеличить убыток. Просадка считается по закрытиям свечей с учётом исполнения.</p>
 <label>Комиссия за сторону (%) <input id="btFee" type="number" min="0" max="5" step="0.01" value="0.1"></label><br><label>Проскальзывание (%) <input id="btSlip" type="number" min="0" max="5" step="0.01" value="0.05"></label><br></details>
-      <details class="panel disclosure"><summary>Последние сделки</summary><div class="scan-scroll"><table><caption id="paperJournalCaption">Последние виртуальные сделки</caption><thead><tr><th>Время выхода</th><th>Причина</th><th>P/L, USDT</th></tr></thead><tbody id="paperJournal"></tbody></table></div></details>
+      <details class="panel disclosure"><summary>Последние сделки</summary><div class="scan-scroll"><table><caption id="paperJournalCaption">Последние виртуальные сделки</caption><thead><tr><th>Время выхода</th><th>Причина</th><th id="paperPnlUnit">P/L, USDT</th></tr></thead><tbody id="paperJournal"></tbody></table></div></details>
     </div>
   </section>
   <section id="replayDialog" class="workspace-view panel" aria-label="Исторический повтор" hidden><div class="toolbar"><h2>Исторический повтор</h2><button id="replaySetupBack" hidden>Новый повтор</button></div>
@@ -313,7 +314,8 @@ import { createLiveEntryGate } from "./trading/live-entry-gate.mjs";
 import { extendedIndicators } from "./trading/indicators.mjs";
 import { closedAt, normalizeBybitCandles, validateHistory, validateSnapshot } from "./trading/candles.mjs";
 import { createMarketClient } from "./trading/market.mjs";
-const fetchCandles = createMarketClient();
+import { isSpotSymbol, listSpotMarkets } from "./trading/spot-catalog.mjs";
+const fetchCandles = createMarketClient(fetch, { useWorker: symbol => referencePairs.includes(symbol) });
 const $=id=>document.getElementById(id);let candles=[],closedSnapshot=[],snapshotMarket='',seq=0;
 const intervalCodes={'1m':'1','5m':'5','15m':'15','1h':'60','4h':'240','1d':'D'};
 const intervalMs=value=>value==='D'?86400000:Number(value)*60000;
@@ -427,12 +429,52 @@ function showExtended(rows) {
 }
 $('vwapAnchor').onchange = () => showExtended(closedCandles());
 
-async function load(){const id=++seq,s=$('symbol').value,t=$('interval').value, cutoff=Date.now();$('status').textContent='Загрузка '+s;try{const {list,source}=await fetchCandles({symbol:s,interval:intervalCodes[t],limit:'301'});const rows=normalizeBybitCandles(list);if(rows.length<16)throw Error('Недостаточно данных');if(id!==seq)return;candles=rows;closedSnapshot=validateSnapshot(closed(rows,intervalCodes[t],cutoff),intervalMs(intervalCodes[t]),cutoff);snapshotMarket=s+':'+t;$('source').textContent=source+' · обновление каждые 30 секунд.';showTechnical(closedCandles());updatePaper(s,t);$('price').textContent=s+' · '+rows.at(-1)[4].toLocaleString('ru-RU',{maximumFractionDigits:4});$('rsi').textContent=rsi(closedCandles().map(a=>a[4]))?.toFixed(1)??"—";$('status').textContent='Получено '+new Date().toLocaleTimeString('ru-RU');draw()}catch(e){if(id!==seq)return;candles=[];closedSnapshot=[];$('source').textContent='Котировки недоступны';showTechnical([]);draw();if(paper?.active&&paper.symbol===s&&paper.period===t)markPaperDataUnavailable('Котировки недоступны. Ожидаем обновления.');$('price').textContent='—';$('rsi').textContent='—';$('status').textContent='NO TRADE · Данные недоступны: '+e.message}}
+async function load(){const id=++seq,s=$('symbol').value,t=$('interval').value, cutoff=Date.now();$('status').textContent='Загрузка '+s;try{const {list,source}=await fetchCandles({symbol:s,interval:intervalCodes[t],limit:'301'});const rows=normalizeBybitCandles(list);if(rows.length<16)throw Error('Недостаточно данных');if(id!==seq)return;candles=rows;closedSnapshot=validateSnapshot(closed(rows,intervalCodes[t],cutoff),intervalMs(intervalCodes[t]),cutoff);snapshotMarket=s+':'+t;$('source').textContent=source+' · обновление каждые 30 секунд.';showTechnical(closedCandles());updatePaper(s,t);$('price').textContent=s+' · '+rows.at(-1)[4].toLocaleString('ru-RU',{maximumSignificantDigits:8});$('rsi').textContent=rsi(closedCandles().map(a=>a[4]))?.toFixed(1)??"—";$('status').textContent='Получено '+new Date().toLocaleTimeString('ru-RU');draw()}catch(e){if(id!==seq)return;candles=[];closedSnapshot=[];$('source').textContent='Котировки недоступны';showTechnical([]);draw();if(paper?.active&&paper.symbol===s&&paper.period===t)markPaperDataUnavailable('Котировки недоступны. Ожидаем обновления.');$('price').textContent='—';$('rsi').textContent='—';$('status').textContent='NO TRADE · Данные недоступны: '+e.message}}
 $('symbol').onchange=$('interval').onchange=()=>{candles=[];closedSnapshot=[];showTechnical([]);draw();$('price').textContent=$('rsi').textContent='—';load()};$('refresh').onclick=load;window.addEventListener('resize',draw);
 
-const pairs=['BTCUSDT','ETHUSDT','SOLUSDT','XRPUSDT','DOGEUSDT','ADAUSDT','AVAXUSDT','LINKUSDT','DOTUSDT','LTCUSDT'];let scanData=[];
-for(const s of pairs.slice(3))$('symbol').add(new Option(s,s));
-function renderScan(){const body=$('scanRows');body.replaceChildren();const key=$('sort').value;for(const a of [...scanData].sort((a,b)=>(b[key]??-1)-(a[key]??-1))){const tr=body.insertRow(),b=document.createElement('button');b.textContent=a.s;b.onclick=()=>{$('symbol').value=a.s;$('symbol').dispatchEvent(new Event('change'))};tr.insertCell().append(b);for(const v of [a.label,a.vol==null?'—':a.vol.toFixed(2),a.low,a.high])tr.insertCell().textContent=typeof v==='number'?v.toLocaleString('ru-RU',{maximumSignificantDigits:7}):v??'—'}}
+const referencePairs = ['BTCUSDT','ETHUSDT','SOLUSDT','XRPUSDT','DOGEUSDT','ADAUSDT','AVAXUSDT','LINKUSDT','DOTUSDT','LTCUSDT'];
+let spotMarkets = new Map(referencePairs.map(symbol => [symbol, {
+  symbol, baseCoin: symbol.slice(0, -4), quoteCoin: 'USDT',
+}]));
+let scanData = [];
+const marketUnits = symbol => spotMarkets.get(symbol) ?? {
+  baseCoin: symbol.endsWith('USDT') ? symbol.slice(0, -4) : 'ед.',
+  quoteCoin: symbol.endsWith('USDT') ? 'USDT' : 'в валюте котировки',
+};
+
+function renderSpotMarkets() {
+  const select = $('symbol');
+  const current = select.value || 'BTCUSDT';
+  const query = $('spotSearch').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const options = [...spotMarkets.values()]
+    .filter(({ symbol, baseCoin, quoteCoin }) => [symbol, baseCoin, quoteCoin].some(value => value.includes(query)))
+    .sort((a, b) => a.symbol.localeCompare(b.symbol))
+    .map(({ symbol, baseCoin, quoteCoin }) => new Option(baseCoin + '/' + quoteCoin, symbol));
+  if (!options.some(option => option.value === current)) options.unshift(new Option(current, current));
+  select.replaceChildren(...options);
+  select.value = current;
+}
+$('spotSearch').addEventListener('input', renderSpotMarkets);
+
+let spotCatalogLoading = false;
+async function refreshSpotCatalog() {
+  if (spotCatalogLoading) return;
+  spotCatalogLoading = true;
+  try {
+    spotMarkets = await listSpotMarkets();
+    renderSpotMarkets();
+    $('spotCatalogStatus').textContent = 'Bybit Spot · ' + spotMarkets.size + ' активных пар';
+  } catch {
+    $('spotCatalogStatus').textContent = 'Каталог Bybit недоступен. Доступно пар: ' + spotMarkets.size + '.';
+  } finally {
+    spotCatalogLoading = false;
+  }
+}
+renderSpotMarkets();
+$('refresh').addEventListener('click', refreshSpotCatalog);
+window.addEventListener('online', refreshSpotCatalog);
+
+function renderScan(){const body=$('scanRows');body.replaceChildren();const key=$('sort').value;for(const a of [...scanData].sort((a,b)=>(b[key]??-1)-(a[key]??-1))){const tr=body.insertRow(),b=document.createElement('button');b.textContent=a.s;b.onclick=()=>{$('spotSearch').value='';renderSpotMarkets();$('symbol').value=a.s;$('symbol').dispatchEvent(new Event('change'))};tr.insertCell().append(b);for(const v of [a.label,a.vol==null?'—':a.vol.toFixed(2),a.low,a.high])tr.insertCell().textContent=typeof v==='number'?v.toLocaleString('ru-RU',{maximumSignificantDigits:7}):v??'—'}}
 const scanButton = $('scan');
 const scanStatus = $('scanStatus');
 let scanGeneration = 0;
@@ -445,6 +487,7 @@ $('interval').addEventListener('change', () => {
 });
 async function scanMarket() {
   const generation = ++scanGeneration;
+  const pairs = [...new Set([$('symbol').value, ...referencePairs])];
   const period = $('interval').value;
   const interval = intervalCodes[period];
   const duration = intervalMs(interval);
@@ -579,10 +622,11 @@ const config = () => ({ ...defaults, fee: percent('btFee'), slippage: percent('b
 const money = value => value.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const rate = value => (value * 100).toFixed(2) + '%';
 function stats(result, balance) {
+  const { quoteCoin } = marketUnits($('symbol').value);
   const m = result.metrics;
-  const amount = value => value === null ? '—' : money(value) + ' USDT';
+  const amount = value => value === null ? '—' : money(value) + ' ' + quoteCoin;
   return [
-    `доходность ${rate(result.equity / balance - 1)} · просадка ${rate(result.maxDrawdown)} · сделок ${result.trades} · комиссии ${money(result.fees)} USDT`,
+    `доходность ${rate(result.equity / balance - 1)} · просадка ${rate(result.maxDrawdown)} · сделок ${result.trades} · комиссии ${money(result.fees)} ${quoteCoin}`,
     `чистый результат ${amount(m.netProfit)} · прибыльных ${m.winRate === null ? '—' : rate(m.winRate)} · Profit Factor ${m.profitFactor?.toFixed(2) ?? '—'}`,
     `среднее на сделку ${amount(m.expectancy)} · средний выигрыш ${amount(m.averageWin)} · средний убыток ${amount(m.averageLoss)} · серия убытков до ${m.longestLossStreak}`,
   ].join('\n');
@@ -1641,7 +1685,7 @@ function recordPaperExecution(before, time) {
   const closed = after.trades > before.trades ? engine.journal().slice(before.trades) : [];
   const opened = !before.position && (after.position || closed[0]);
   if (opened) recordPaperEvent(`Открыта позиция ${(opened.side ?? 'long').toUpperCase()} по ${opened.entry.toPrecision(7)}`, time);
-  for (const trade of closed) recordPaperEvent(`Позиция закрыта · ${trade.reason} · ${money(trade.pnl)} USDT`, time);
+  for (const trade of closed) recordPaperEvent(`Позиция закрыта · ${trade.reason} · ${money(trade.pnl)} ${paper.quoteCoin ?? marketUnits(paper.symbol).quoteCoin}`, time);
   for (const [field, label] of [['dailyHalted', 'Дневной лимит потерь'], ['weeklyHalted', 'Недельный лимит потерь'], ['halted', 'Лимит просадки']]) {
     if (after[field] && !before[field]) recordPaperEvent(label + ' заблокировал новые входы', time);
   }
@@ -1672,7 +1716,7 @@ function restorePaper() {
     if (!raw) return;
     const { checkpoint, ...session } = JSON.parse(raw);
     const { symbol, period, strategy, last, firstEntry, active, settings, mode = 'auto', pending } = session;
-    if (!pairs.includes(symbol) || !Object.hasOwn(intervalCodes, period) ||
+    if (!isSpotSymbol(symbol) || !Object.hasOwn(intervalCodes, period) ||
       !Object.hasOwn(strategies, strategy) || !['auto','manual'].includes(mode) ||
       (pending != null && (!active || mode !== 'manual' ||
         !['long','short'].includes(pending.side) || !Number.isSafeInteger(pending.time) ||
@@ -1689,6 +1733,7 @@ function restorePaper() {
     paper = { ...session, mode, engine, events, marketUnavailable: session.marketUnavailable === true };
     $('paperMode').value = mode;
     if (active) {
+      if (![...$('symbol').options].some(option => option.value === symbol)) $('symbol').add(new Option(symbol, symbol));
       $('symbol').value = symbol;
       $('interval').value = period;
       $('strategyType').value = strategy;
@@ -1702,6 +1747,8 @@ function restorePaper() {
 }
 function renderPaper(note = '') {
   const { engine, symbol, period, strategy } = paper;
+  const { baseCoin, quoteCoin } = paper.quoteCoin ? paper : marketUnits(symbol);
+  $('paperPnlUnit').textContent = 'P/L, ' + quoteCoin;
   const state = engine.snapshot();
   const journal = engine.journal();
   const { netProfit, winRate } = tradeMetrics(journal);
@@ -1717,9 +1764,9 @@ function renderPaper(note = '') {
   const status = [
     `${symbol} · ${period} · ${manual?'Ручной вход':strategies[strategy]}`,
     paper.pending ? `Ожидает ${paper.pending.side.toUpperCase()} · стоп ${paper.pending.stop} · цель ${paper.pending.target}` : '',
-    `Средства ${money(state.equity)} USDT · свободно ${money(state.cash)} USDT · просадка ${rate(state.maxDrawdown)}`,
-    journal.length ? `Закрыто сделок: ${journal.length} · чистый результат ${money(netProfit)} USDT · прибыльных ${rate(winRate)}` : 'Закрытых сделок пока нет',
-    state.position ? `Открыта ${(state.position.side??'long').toUpperCase()} · объём ${state.position.qty.toPrecision(7)} ${symbol.slice(0,-4)} · вход ${state.position.entry.toPrecision(7)} · стоп ${state.position.stop.toPrecision(7)} · цель ${state.position.target.toPrecision(7)}` : 'Открытой позиции нет',
+    `Средства ${money(state.equity)} ${quoteCoin} · свободно ${money(state.cash)} ${quoteCoin} · просадка ${rate(state.maxDrawdown)}`,
+    journal.length ? `Закрыто сделок: ${journal.length} · чистый результат ${money(netProfit)} ${quoteCoin} · прибыльных ${rate(winRate)}` : 'Закрытых сделок пока нет',
+    state.position ? `Открыта ${(state.position.side??'long').toUpperCase()} · объём ${state.position.qty.toPrecision(7)} ${baseCoin} · вход ${state.position.entry.toPrecision(7)} · стоп ${state.position.stop.toPrecision(7)} · цель ${state.position.target.toPrecision(7)}` : 'Открытой позиции нет',
     state.killSwitch ? 'Аварийная остановка. Новые входы отключены до конца сессии.' : '',
     state.dailyHalted ? 'Достигнут дневной лимит потерь UTC.' : '',
     state.weeklyHalted ? 'Достигнут недельный лимит потерь UTC.' : '',
@@ -1849,7 +1896,7 @@ $('paperStart').onclick = () => {
     const mode=$('paperMode').value;
     if(mode==='manual'&&duration>900000)throw Error('Для ручной сессии выберите 1, 5 или 15 минут.');
     const engine = createPaper(settings,undefined,{allowShort:mode==='manual',futuresMargin:mode==='manual'});
-    paper = { engine, settings, symbol, period, mode, strategy: $('strategyType').value, last,
+    paper = { engine, settings, symbol, period, mode, ...marketUnits(symbol), strategy: $('strategyType').value, last,
       firstEntry: Math.ceil(Date.now() / duration) * duration, active: true };
     recordPaperEvent('Виртуальная сессия запущена');
     $('paperStart').disabled = true;
@@ -1929,11 +1976,11 @@ $('flowRefresh').onclick = async () => {
   }
   const format = value => value.toLocaleString('ru-RU', { maximumSignificantDigits: 8 });
   const timestamp = time => new Date(time).toLocaleTimeString('ru-RU');
-  const unit = symbol.slice(0, -4);
+  const { baseCoin: unit, quoteCoin } = marketUnits(symbol);
   flowResult.textContent = [
     symbol + ' · Bybit Spot',
     book.status === 'fulfilled'
-      ? `Стакан ${timestamp(book.value.time)} · Bid ${format(book.value.bid)} / Ask ${format(book.value.ask)} USDT · спред ${format(book.value.spreadBps)} б.п.`
+      ? `Стакан ${timestamp(book.value.time)} · Bid ${format(book.value.bid)} / Ask ${format(book.value.ask)} ${quoteCoin} · спред ${format(book.value.spreadBps)} б.п.`
       : 'Стакан недоступен.',
     book.status === 'fulfilled'
       ? `Объём ${book.value.bidLevels} / ${book.value.askLevels} уровней: ${format(book.value.bidDepth)} / ${format(book.value.askDepth)} ${unit} · дисбаланс ${rate(book.value.imbalance)}`
@@ -2014,8 +2061,8 @@ setInterval(()=>{
   liveStatus.textContent=tape?'Bybit Spot · Стакан, свечи и сделки доступны. Не является торговым сигналом.':remaining>0?'NO TRADE · Накопление окна сделок: '+remaining+' с.':'NO TRADE · Нет актуальной ленты сделок для Order Flow.';
   liveTradeNode.textContent=tape?'Сделки за последние 60 с (наблюдаемый поток): '+tape.count+' · Buy '+tape.buy.toPrecision(6)+' / Sell '+tape.sell.toPrecision(6)+' · Δ '+tape.delta.toPrecision(6):'Лента сделок недоступна.';
   liveFootprint.textContent=tape?'Footprint · до 5 цен с наибольшим объёмом за 60 с\n'+tape.footprint.map(level=>
-    level.price+' USDT · Buy '+level.buy.toPrecision(6)+' / Sell '+level.sell.toPrecision(6)+' · Δ '+level.delta.toPrecision(6)).join('\n'):'';
-  liveBookNode.textContent='Bid '+liveBook.bid+' / Ask '+liveBook.ask+' USDT · спред '+liveBook.spreadBps.toFixed(2)+' б.п. · дисбаланс '+(100*liveBook.imbalance).toFixed(1)+'% · '+new Date(liveBook.time).toLocaleTimeString('ru-RU');
+    level.price+' '+marketUnits($('symbol').value).quoteCoin+' · Buy '+level.buy.toPrecision(6)+' / Sell '+level.sell.toPrecision(6)+' · Δ '+level.delta.toPrecision(6)).join('\n'):'';
+  liveBookNode.textContent='Bid '+liveBook.bid+' / Ask '+liveBook.ask+' '+marketUnits($('symbol').value).quoteCoin+' · спред '+liveBook.spreadBps.toFixed(2)+' б.п. · дисбаланс '+(100*liveBook.imbalance).toFixed(1)+'% · '+new Date(liveBook.time).toLocaleTimeString('ru-RU');
 },500);
 window.addEventListener('pagehide',()=>{liveEnabled=false;stopLive();$('liveFlowToggle').textContent='Включить живой поток Bybit';});
 
@@ -2114,8 +2161,8 @@ matrixButton.onclick=async()=>{
   const series={};
   matrixButton.disabled=true;matrixOutput.replaceChildren();matrixStatus.textContent='Загрузка синхронных свечей Spot…';
   try{
-    for(let i=0;i<pairs.length;i+=2){
-      await Promise.all(pairs.slice(i,i+2).map(async symbol=>{
+    for(let i=0;i<referencePairs.length;i+=2){
+      await Promise.all(referencePairs.slice(i,i+2).map(async symbol=>{
         try{
           const {list}=await fetchCandles({symbol,interval,limit:'50',end});
           series[symbol]={symbol,category:'spot',rows:normalizeBybitCandles(list)};
@@ -2176,6 +2223,8 @@ $('historyDownload').onclick=async()=>{
  finally{button.disabled=false;$('historyCancel').disabled=true;historyController=null;}
 };
 restorePaper();
+refreshSpotCatalog();
 load();
 setInterval(load,30000);
+setInterval(refreshSpotCatalog,15*60000);
 </script></body></html>
