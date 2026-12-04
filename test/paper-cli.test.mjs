@@ -177,6 +177,20 @@ test('private health check reports only monitoring fields and distinguishes unhe
   await expectIssues(['poll_failed']);
   await publish({ phase: 'stopped' });
   await expectIssues(['stopped']);
+  const retryAt = now + 240_000;
+  await publish({ phase: 'rate_limited', retryAt });
+  await assert.rejects(run(), error => {
+    assert.equal(error.code, 2);
+    const report = JSON.parse(error.stdout);
+    assert.deepEqual(report.issues, ['rate_limited']);
+    assert.equal(report.retryAt, new Date(retryAt).toISOString());
+    return true;
+  });
+  const old = now - 240_000;
+  await publish({ phase: 'rate_limited', retryAt, startedAt: old,
+    updatedAt: old, lastCycleSuccessAt: old });
+  await expectIssues(['stale']);
+
   await publish();
   const overdue = JSON.stringify(createForward({ startedAt: now - 3_600_000 }));
   await writeFile(path, overdue);
@@ -347,15 +361,22 @@ test('ETH50 respects Bybit retry delays and resumes polling after the limit clea
   await writeFile(preload, `
     import timers from 'node:timers/promises';
     import { syncBuiltinESMExports } from 'node:module';
-    Date.now = () => ${now};
+    import { readFileSync } from 'node:fs';
+    let clock = ${now};
+    Date.now = () => clock;
     globalThis.WebSocket = class extends EventTarget { close() {} };
     const delay = timers.setTimeout;
+    let attempts = 0;
     timers.setTimeout = (ms, value, options) => {
-      console.log('scheduled wait ' + ms);
-      return delay(ms === 60000 ? ms : 0, value, options);
+      const health = JSON.parse(readFileSync(process.argv[2] + '.health.json', 'utf8'));
+      console.log('scheduled wait ' + JSON.stringify({
+        attempts, ms, phase: health.phase, updatedAt: health.updatedAt, retryAt: health.retryAt,
+      }));
+      if (attempts === 4) return delay(ms, value, options);
+      clock += ms;
+      return delay(0, value, options);
     };
     syncBuiltinESMExports();
-    let attempts = 0;
     globalThis.fetch = async url => {
       switch (++attempts) {
         case 1: return new Response(null, { status: 429, headers: { 'Retry-After': '300' } });
@@ -385,15 +406,32 @@ test('ETH50 respects Bybit retry delays and resumes polling after the limit clea
   let stdout = '';
   for await (const chunk of child.stdout) {
     stdout += chunk;
-    if (stdout.includes('scheduled wait 60000\n')) child.kill('SIGTERM');
+    if (stdout.includes('scheduled wait {"attempts":4,')) child.kill('SIGTERM');
   }
   assert.deepEqual(await closed, [0, null], stderr);
-  assert.deepEqual([...stdout.matchAll(/scheduled wait (\d+)/g)].map(match => Number(match[1])),
-    [300_000, 360_000, 480_000, 60_000]);
+  const waits = stdout.split('\n').filter(line => line.startsWith('scheduled wait '))
+    .map(line => JSON.parse(line.slice('scheduled wait '.length)));
+  let expectedAt = now;
+  for (const [index, duration] of [300_000, 360_000, 480_000].entries()) {
+    const samples = waits.filter(wait => wait.attempts === index + 1);
+    assert.equal(samples.reduce((sum, sample) => sum + sample.ms, 0), duration);
+    const retryAt = expectedAt + duration;
+    for (const sample of samples) {
+      assert.equal(sample.phase, 'rate_limited');
+      assert.equal(sample.updatedAt, expectedAt);
+      assert.equal(sample.retryAt, retryAt);
+      assert.ok(sample.ms <= 60_000);
+      expectedAt += sample.ms;
+    }
+  }
+  assert.deepEqual(waits.at(-1), {
+    attempts: 4, ms: 60_000, phase: 'running', updatedAt: expectedAt, retryAt: null,
+  });
   const health = JSON.parse(await readFile(path + '.health.json', 'utf8'));
   assert.equal(health.phase, 'stopped');
   assert.equal(health.failures, 3);
   assert.equal(health.consecutiveFailures, 0);
-  assert.equal(health.processed, 3);
-  assert.equal(health.blocked, 3);
+  assert.equal(health.processed, 6);
+  assert.equal(health.blocked, 6);
+  assert.equal(health.retryAt, null);
 });

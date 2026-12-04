@@ -14,7 +14,11 @@ async function readHealth(path){
     const now=Date.now();
     const times=['lastCycleSuccessAt','lastRestSuccessAt','lastFailureAt'];
     const counters=['failures','consecutiveFailures','processed','blocked'];
-    if(data?.version!==1||!['starting','running','poll_failed','stopped'].includes(data.phase)||
+    const retryAt = data?.retryAt ?? null;
+    const validRetry = data?.phase === 'rate_limited'
+      ? Number.isSafeInteger(retryAt) && retryAt > data.startedAt && retryAt <= 8_640_000_000_000_000
+      : retryAt === null;
+    if(data?.version!==1||!['starting','running','poll_failed','rate_limited','stopped'].includes(data.phase)||!validRetry||
       !Number.isSafeInteger(data.startedAt)||data.startedAt<0||!Number.isSafeInteger(data.updatedAt)||
       data.updatedAt<data.startedAt||data.updatedAt>now||typeof data.streamReady!=='boolean'||
       ![null,'no_closed_bars','processed_bars','opened_position','closed_trade'].includes(data.lastCycleOutcome)||
@@ -27,6 +31,7 @@ async function readHealth(path){
     const status=data.phase==='stopped'?'stopped':ageMs>180000?'stale':data.phase;
     return {status,updatedAt:new Date(data.updatedAt).toISOString(),ageMs,lastCycleOutcome:data.lastCycleOutcome,
       streamReadyAtLastUpdate:ageMs<=180000&&data.streamReady&&status!=='stopped',
+      ...(status === 'rate_limited' ? { retryAt: new Date(retryAt).toISOString() } : {}),
       ...Object.fromEntries(times.map(key=>[key,data[key]===null?null:new Date(data[key]).toISOString()])),
       ...Object.fromEntries(counters.map(key=>[key,data[key]]))};
   }catch(error){
@@ -75,7 +80,8 @@ async function main(args) {
     // A closed candle can wait for the next one-minute poll.
     if (now - (expected + barMs) > 90_000) issues.push('bars_overdue');
     console.log(JSON.stringify({ healthy: issues.length === 0, issues,
-      runnerStatus: runnerHealth.status, closedBarsPending: backlog }));
+      runnerStatus: runnerHealth.status, closedBarsPending: backlog,
+      ...(runnerHealth.retryAt ? { retryAt: runnerHealth.retryAt } : {}) }));
     if (issues.length) process.exitCode = 2;
     return;
   }

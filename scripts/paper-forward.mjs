@@ -226,13 +226,13 @@ async function main(args) {
   let observation;
   const status={version:1,startedAt:Date.now(),lastCycleSuccessAt:null,lastRestSuccessAt:null,
     lastFailureAt:null,failures:0,consecutiveFailures:0,processed:0,blocked:0,lastCycleOutcome:null};
-  async function publishStatus(phase){
+  async function publishStatus(phase, retryAt = null){
     if(once)return;
     const updatedAt=Date.now();
     const ws=observation?.snapshot();
     try{
       await saveState(statePath+'.health.json',{
-        ...status,phase,updatedAt,streamReady:phase!=='stopped'&&ws?.ready===true,
+        ...status,phase,updatedAt,retryAt,streamReady:phase!=='stopped'&&ws?.ready===true,
       });
     }catch(error){
       log('Не удалось сохранить статус Paper Trading: '+error.message,true);
@@ -244,6 +244,7 @@ async function main(args) {
     let consecutiveRateLimits = 0;
     while (!controller.signal.aborted) {
       let waitMs = pollInterval;
+      let retryAt = null;
       const result = { processed: 0, blocked: 0, lastCycleOutcome: 'no_closed_bars' };
       try {
         await poll(statePath,controller.signal,time=>observation?.allows(time)===true,
@@ -261,24 +262,27 @@ async function main(args) {
         status.lastFailureAt=Date.now();
         status.processed = result.processed;
         status.blocked = result.blocked;
-        await publishStatus('poll_failed');
-        log('NO TRADE: ошибка цикла Paper Trading: '+error.message, true);
         if (error instanceof BybitRateLimitError) {
           consecutiveRateLimits++;
           const backoff = Math.min(15 * pollInterval, pollInterval * 2 ** Math.min(consecutiveRateLimits, 4));
           waitMs = Math.max(backoff, error.retryAfterMs);
+          retryAt = Math.min(Date.now() + waitMs, 8_640_000_000_000_000);
           log(`Следующий опрос Bybit через ${Math.ceil(waitMs / 1000)} с`);
         } else {
           consecutiveRateLimits = 0;
         }
+        await publishStatus(retryAt === null ? 'poll_failed' : 'rate_limited', retryAt);
+        log('NO TRADE: ошибка цикла Paper Trading: '+error.message, true);
       }
       if (once) break;
       try {
-        // Node timers overflow above a signed 32-bit delay.
         for (let remaining = waitMs; remaining > 0 && !controller.signal.aborted;) {
-          const chunk = Math.min(remaining, 2_147_483_647);
+          const chunk = Math.min(remaining, pollInterval);
           await delay(chunk, undefined, { signal: controller.signal });
           remaining -= chunk;
+          if (remaining > 0 && !controller.signal.aborted) {
+            await publishStatus('rate_limited', retryAt);
+          }
         }
       } catch (error) {
         if (!controller.signal.aborted) throw error;

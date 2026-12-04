@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline';
 const minuteMs = 60_000;
 const maxMinutes = 31 * 24 * 60;
 const knownIssues = new Set([
-  'starting', 'poll_failed', 'stopped', 'stale', 'unavailable', 'invalid',
+  'starting', 'poll_failed', 'rate_limited', 'stopped', 'stale', 'unavailable', 'invalid',
   'stream_not_ready', 'bars_overdue',
 ]);
 
