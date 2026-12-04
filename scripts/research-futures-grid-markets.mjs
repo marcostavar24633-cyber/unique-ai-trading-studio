@@ -185,14 +185,27 @@ async function xrpSettlement(path) {
     drawdownLimit, cashBaseline: 0, controls, passed: controls.every(control => control.settledPassed) }, null, 2));
 }
 
-async function compareXrpProfiles(path, profiles) {
-  const { snapshot, history } = await readXrpStudy(path);
+async function compareXrpProfiles(paths, profiles) {
+  const datasets = await Promise.all(paths.map(readXrpStudy));
+  datasets.sort((a, b) => a.history.start - b.history.start);
+  if (datasets.some(({ history }, index) => index > 0 && history.start < datasets[index - 1].history.end)) {
+    throw Error('Снимки XRPUSDT пересекаются.');
+  }
+  const combined = datasets.length > 1;
   const variants = profiles.map(profile => {
-    const controls = [1, 2, 3].map(week =>
-      evaluate(snapshot, history, profile, week, { closeAtEnd: true }));
-    return { profile, controls, passedWeeks: controls.filter(passes).length, passed: controls.every(passes) };
+    const controls = datasets.flatMap(({ snapshot, history }) => [1, 2, 3].map(week =>
+      evaluate(snapshot, history, profile, week, { closeAtEnd: true })));
+    const summary = combined ? Object.fromEntries(Object.keys(costs).map(label => {
+      const runs = controls.map(row => row[label]).filter(run => !run.rejected);
+      return [label, { completedWeeks: runs.length, rejectedWeeks: controls.length - runs.length,
+        pnl: runs.length ? runs.reduce((sum, run) => sum + run.pnl, 0) : null,
+        maxDrawdown: runs.length ? Math.max(...runs.map(run => run.drawdown)) : null,
+        cycles: runs.reduce((sum, run) => sum + run.cycles, 0),
+        stops: runs.filter(run => run.stopped).length }];
+    })) : undefined;
+    return { profile, controls, passedWeeks: controls.filter(passes).length, passed: controls.every(passes), summary };
   });
-  console.log(JSON.stringify({ symbol: history.symbol, base, costs, minCycles,
+  console.log(JSON.stringify({ symbol: 'XRPUSDT', base, costs, minCycles,
     drawdownLimit, cashBaseline: 0, variants }, null, 2));
 }
 
@@ -235,17 +248,20 @@ async function pooled(directories) {
 }
 
 async function main([directory, flag, ...extra]) {
+  if (directory === '--xrp-stop') {
+    if (!flag) throw Error('Для --xrp-stop укажите один или несколько снимков XRPUSDT.');
+    const profiles = [0.05, 0.075, base.stopLoss].map(stopLoss => ({ ...fixedXrpProfile, steps: 8, stopLoss }));
+    return compareXrpProfiles([flag, ...extra], profiles);
+  }
   const xrpStudies = new Map([
     ['--xrp-holdout', xrpHoldout],
     ['--xrp-settlement', xrpSettlement],
-    ['--xrp-exposure', path => compareXrpProfiles(path,
+    ['--xrp-exposure', path => compareXrpProfiles([path],
       [15, 25, fixedXrpProfile.maxOpenNotional].map(maxOpenNotional => ({ ...fixedXrpProfile, maxOpenNotional })))],
-    ['--xrp-density', path => compareXrpProfiles(path,
+    ['--xrp-density', path => compareXrpProfiles([path],
       [4, base.steps, 8].map(steps => ({ ...fixedXrpProfile, steps })))],
-    ['--xrp-range', path => compareXrpProfiles(path,
+    ['--xrp-range', path => compareXrpProfiles([path],
       [0.05, fixedXrpProfile.quantile, 0.20].map(quantile => ({ ...fixedXrpProfile, steps: 8, quantile })))],
-    ['--xrp-stop', path => compareXrpProfiles(path,
-      [0.05, 0.075, base.stopLoss].map(stopLoss => ({ ...fixedXrpProfile, steps: 8, stopLoss })))],
   ]);
   if (xrpStudies.has(directory)) {
     if (!flag || extra.length) throw Error('Для ' + directory + ' укажите путь к одному снимку XRPUSDT.');
