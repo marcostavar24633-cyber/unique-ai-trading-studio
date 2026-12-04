@@ -5,12 +5,22 @@ import {tradeMetrics} from './trade-metrics.mjs';
 
 export const manualPumpExit = Object.freeze({sl:0.03,activation:0.05,distance:0.03,activationTimeout:10800000});
 
-export function randomReplayStart(rows, duration, {pump=false,maxHoldMinutes=0,random=Math.random}={}) {
+function validateManualPumpExit({sl,activation,distance,activationTimeout}={}) {
+  if ([sl,activation,distance].some(value=>!Number.isFinite(value)||value<0.001||value>0.25) ||
+      !Number.isSafeInteger(activationTimeout)||activationTimeout%60000||
+      activationTimeout<300000||activationTimeout>86400000) {
+    throw new RangeError('Проверьте параметры выхода Pump Pullback.');
+  }
+  return {sl,activation,distance,activationTimeout};
+}
+
+export function randomReplayStart(rows, duration, {pump=false,pumpSettings=manualPumpExit,maxHoldMinutes=0,random=Math.random}={}) {
   if (!Number.isSafeInteger(duration) || duration<=0 ||
       !Number.isSafeInteger(maxHoldMinutes) || maxHoldMinutes<0) {
     throw new RangeError('Некорректный таймфрейм или лимит времени.');
   }
-  const exitTime=pump?manualPumpExit.activationTimeout:maxHoldMinutes*60000;
+  const activationTimeout=pump?validateManualPumpExit(pumpSettings).activationTimeout:0;
+  const exitTime=maxHoldMinutes*60000||activationTimeout;
   const futureBars=1+Math.ceil(exitTime/duration);
   const last=rows.length-1-futureBars;
   if (last<0) throw new RangeError('Для случайного старта загрузите период с запасом свечей на выбранный сценарий выхода.');
@@ -20,7 +30,8 @@ export function randomReplayStart(rows, duration, {pump=false,maxHoldMinutes=0,r
   return rows[first+Math.floor(sample*(last-first+1))][0];
 }
 
-export function createManualReplay(rows, duration, firstVisibleTime, settings, {fundingEvents=[], breakEven=false, maxHoldMinutes=0, pump=false}={}) {
+export function createManualReplay(rows, duration, firstVisibleTime, settings, {fundingEvents=[], breakEven=false, maxHoldMinutes=0, pump=false, pumpSettings=manualPumpExit, oneEntryPerDay=false}={}) {
+  if(typeof oneEntryPerDay!=='boolean')throw new TypeError('Некорректный лимит входов.');
   const end = rows.at(-1)?.[0] + duration;
   validateSnapshot(rows, duration, end, 2);
   let cursor = rows.findIndex(([time]) => time === firstVisibleTime);
@@ -37,18 +48,25 @@ export function createManualReplay(rows, duration, firstVisibleTime, settings, {
     }
     funding.set(event.time,event);
   }
+  const exitSettings=pump?validateManualPumpExit(pumpSettings):null;
   const engineOptions = {
     allowShort: !pump, futuresMargin: true, protectiveStops: !pump && breakEven ? 'breakEven' : false,
-    pumpExit:pump?{...manualPumpExit,duration}:null,
+    pumpExit:pump?{...exitSettings,duration}:null,
   };
   const engine = createPaper(settings,undefined,engineOptions);
   let pending = null;
+  let lastEntryDay;
+  const utcDay=time=>Math.floor(time/86400000);
+  const nextEntryDay=()=>utcDay(rows[cursor][0]+duration);
+  const dailyEntryBlocked=()=>oneEntryPerDay&&lastEntryDay===nextEntryDay();
+  const skippedDayTimes=[];
   let exitQueued = false;
   let comparison = null;
   const activeComparisons=new Set();
   const automaticExits=new Map();
 
   function queue(side, stop, target) {
+    if(dailyEntryBlocked())throw new Error('Лимит: один исполненный вход в сутки UTC.');
     if (pending || cursor === rows.length - 1 || !engine.canEnter(rows[cursor][0] + duration)) {
       throw new Error('Вход недоступен. Проверьте позицию, остаток истории и лимиты.');
     }
@@ -86,12 +104,12 @@ export function createManualReplay(rows, duration, firstVisibleTime, settings, {
   }
 
   function pumpOrder(open) {
-    return {side:'long',stop:open*(1+settings.slippage)*(1-manualPumpExit.sl),target:Number.MAX_VALUE};
+    return {side:'long',stop:open*(1+settings.slippage)*(1-exitSettings.sl),target:Number.MAX_VALUE};
   }
 
   function pumpRisk(state) {
     const position=state.position;
-    if (!position && (cursor===rows.length-1 || !engine.canEnter(rows[cursor][0]+duration))) return null;
+    if (!position && (cursor===rows.length-1 || dailyEntryBlocked() || !engine.canEnter(rows[cursor][0]+duration))) return null;
     const reference=rows[cursor][4];
     const levels=pumpOrder(reference);
     const order=position ?? sizeLong(state.cash,reference,Math.abs(reference-levels.stop),settings,levels);
@@ -100,6 +118,14 @@ export function createManualReplay(rows, duration, firstVisibleTime, settings, {
     const stopProceeds=order.qty*stop*(1-settings.slippage)*(1-settings.fee);
     return {estimated:!position,entry:order.entry,stop,qty:order.qty,notional:order.entry*order.qty,
       lossAtStop:order.cost-stopProceeds};
+  }
+
+  function finishAtTimeLimit(simulator, candleTime) {
+    if (!maxHoldMinutes) return;
+    const position=simulator.snapshot().position;
+    if(position&&candleTime+duration-position.entryTime>=maxHoldMinutes*60000){
+      simulator.finish('Лимит времени');
+    }
   }
 
   function step() {
@@ -117,10 +143,12 @@ export function createManualReplay(rows, duration, firstVisibleTime, settings, {
       activeComparisons.add(comparison);
     }
     engine.step(row, signal, settlement, {manualExit:exitQueued});
+    finishAtTimeLimit(engine,row[0]);
     if (exitQueued && comparison) comparison.manual=engine.journal().at(-1);
     exitQueued=false;
     for (const item of activeComparisons) {
       item.shadow.step(row,null,settlement);
+      finishAtTimeLimit(item.shadow,row[0]);
       if (!item.shadow.snapshot().position) {
         item.automatic=item.shadow.journal().at(-1);
         automaticExits.set(item.automatic.entryTime,item.automatic);
@@ -128,13 +156,12 @@ export function createManualReplay(rows, duration, firstVisibleTime, settings, {
         activeComparisons.delete(item);
       }
     }
-    const position=engine.snapshot().position;
-    if(!pump&&position&&maxHoldMinutes>0&&row[0]+duration-position.entryTime>=maxHoldMinutes*60000){
-      engine.finish('Лимит времени');
-    }
     cursor++;
     pending = null;
     const state = engine.snapshot();
+    if(oneEntryPerDay&&order&&(state.position?.entryTime===row[0]||state.trades>tradeCount)){
+      lastEntryDay=utcDay(row[0]);
+    }
     if (state.trades > tradeCount) return 'exit';
     if (order && !state.position) return 'rejected';
     return 'step';
@@ -149,10 +176,26 @@ export function createManualReplay(rows, duration, firstVisibleTime, settings, {
     return result;
   }
 
+  function canAdvanceToNextDay(position) {
+    return oneEntryPerDay&&!pending&&!position&&utcDay(rows.at(-1)[0])>nextEntryDay();
+  }
+
+  function runToNextDay() {
+    if(!canAdvanceToNextDay(engine.snapshot().position))return false;
+    const day=nextEntryDay();
+    if(!dailyEntryBlocked())skippedDayTimes.push(day*86400000);
+    while(nextEntryDay()===day)step();
+    return true;
+  }
+
   function runToComparisonExit() {
     if (!comparison?.shadow || pending || engine.snapshot().position) return 'idle';
     while (comparison.shadow && cursor<rows.length-1) step();
     return comparison.shadow?'end':'exit';
+  }
+
+  function reportedExitTime(trade) {
+    return trade.exitTime+(trade.reason==='Лимит времени'?duration:0);
   }
 
   function describeTrade(trade) {
@@ -166,7 +209,7 @@ export function createManualReplay(rows, duration, firstVisibleTime, settings, {
     for(let i=start;i<endIndex+Number(reason==='Лимит времени');i++){
       favorableR=Math.max(favorableR,sign*(rows[i][sign===1?2:3]-entry)/risk);
     }
-    return {...trade,favorableR,netR:pnl/(qty*risk)};
+    return {...trade,reportedExitTime:reportedExitTime(trade),favorableR,netR:pnl/(qty*risk)};
   }
 
   function summarizeComparisons(journal) {
@@ -184,6 +227,18 @@ export function createManualReplay(rows, duration, firstVisibleTime, settings, {
     return {...summary,difference:summary.manualPnl-summary.automaticPnl};
   }
 
+  function dailyJournal(journal,position) {
+    if(!oneEntryPerDay)return [];
+    const dayOf=time=>utcDay(time)*86400000;
+    const days=skippedDayTimes.map(day=>({day,status:'skipped'}));
+    for(const trade of journal){
+      days.push({day:dayOf(trade.entryTime),status:'closed',entryTime:trade.entryTime,
+        exitTime:trade.reportedExitTime,pnl:trade.pnl,reason:trade.reason});
+    }
+    if(position)days.push({day:dayOf(position.entryTime),status:'open',entryTime:position.entryTime});
+    return days.sort((a,b)=>a.day-b.day);
+  }
+
   function view() {
     const state=engine.snapshot();
     const position=state.position;
@@ -195,13 +250,15 @@ export function createManualReplay(rows, duration, firstVisibleTime, settings, {
     };
     let exitPlan=null;
     if (pump && position) {
-      const trailingActive=position.peak>=position.entry*(1+manualPumpExit.activation);
+      const trailingActive=position.peak>=position.entry*(1+exitSettings.activation);
       const visibleClose=rows[cursor][0]+duration;
+      const holdCloseTime=position.entryTime+Math.ceil(maxHoldMinutes*60000/duration)*duration;
       exitPlan={
         trailingActive,
         timeoutPending:position.timeoutPending,
+        ...(maxHoldMinutes?{holdCloseTime,holdMinutesRemaining:Math.ceil((holdCloseTime-visibleClose)/60000)}:{}),
         minutesRemaining:trailingActive?null:
-          Math.max(0,Math.ceil((position.entryTime+manualPumpExit.activationTimeout-visibleClose)/60000)),
+          Math.max(0,Math.ceil((position.entryTime+exitSettings.activationTimeout-visibleClose)/60000)),
       };
     }
     return {
@@ -216,33 +273,43 @@ export function createManualReplay(rows, duration, firstVisibleTime, settings, {
       pending: !!pending,
       exitQueued,
       ended: cursor === rows.length - 1,
-      canEnter: !pending && cursor < rows.length - 1 && engine.canEnter(rows[cursor][0] + duration)
+      dailyEntryBlocked: dailyEntryBlocked(),
+      skippedDays:skippedDayTimes.length,
+      dailyJournal:dailyJournal(journal,position),
+      canAdvanceToNextDay: canAdvanceToNextDay(position),
+      canEnter: !dailyEntryBlocked() && !pending && cursor < rows.length - 1 && engine.canEnter(rows[cursor][0] + duration)
     };
   }
-  function journalCsv(symbol) {
+  function journalCsv(symbol, include=()=>true) {
     if (typeof symbol!=='string' || !/^[A-Z0-9/_-]+$/.test(symbol)) throw new RangeError('Некорректный символ для отчёта.');
     const header=['symbol','timeframe_minutes','profile','side','entry_utc','exit_utc','entry_price',
       'exit_price','initial_stop','quantity','net_pnl_usdt','net_r','favorable_r','exit_reason'];
-    if (pump) header.push('auto_exit_utc','auto_exit_price','auto_net_pnl_usdt',
+    if (pump) header.push('pump_stop_pct','pump_activation_pct','pump_trailing_pct','pump_timeout_minutes','auto_exit_utc','auto_exit_price','auto_net_pnl_usdt',
       'auto_exit_reason','manual_minus_auto_usdt');
-    const records=engine.journal().map(describeTrade).map(trade=>{
+    if(oneEntryPerDay)header.push('max_entries_per_utc_day');
+    if(pump&&maxHoldMinutes)header.push('pump_max_hold_minutes');
+    const records=engine.journal().filter(include).map(describeTrade).map(trade=>{
       const record=[
         symbol,duration/60000,pump?'pump-pullback':'manual-levels',trade.side??'long',
-        new Date(trade.entryTime).toISOString(),new Date(trade.exitTime).toISOString(),
+        new Date(trade.entryTime).toISOString(),new Date(trade.reportedExitTime).toISOString(),
         trade.entry,trade.exitPrice,trade.initialStop??trade.stop,trade.qty,trade.pnl,
         trade.netR,trade.favorableR,trade.reason,
       ];
       if (pump) {
+        record.push(exitSettings.sl*100,exitSettings.activation*100,exitSettings.distance*100,
+          exitSettings.activationTimeout/60000);
         const automatic=automaticExits.get(trade.entryTime);
-        if (automatic) record.push(new Date(automatic.exitTime).toISOString(),automatic.exitPrice,
+        if (automatic) record.push(new Date(reportedExitTime(automatic)).toISOString(),automatic.exitPrice,
           automatic.pnl,automatic.reason,trade.pnl-automatic.pnl);
         else record.push(null,null,null,null,null);
       }
+      if(oneEntryPerDay)record.push(1);
+      if(pump&&maxHoldMinutes)record.push(maxHoldMinutes);
       return record;
     });
     const csvRows=[header,...records].map(row=>row.map(value=>
       value===null?'':typeof value==='string'?'"'+value.replaceAll('"','""')+'"':String(value)).join(','));
     return csvRows.join('\r\n')+'\r\n';
   }
-  return {queue, queueExit, cancelQueuedOrder, step, runToExit, runToComparisonExit, view, journalCsv};
+  return {queue, queueExit, cancelQueuedOrder, step, runToExit, runToComparisonExit, runToNextDay, view, journalCsv};
 }

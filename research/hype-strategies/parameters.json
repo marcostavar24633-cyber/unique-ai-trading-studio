@@ -1,0 +1,37 @@
+{
+  "start": "2026-02-05T00:00:00.000Z",
+  "controlStart": "2026-05-01T00:00:00.000Z",
+  "finalStart": "2026-06-20T00:00:00.000Z",
+  "end": "2026-09-03T00:00:00.000Z",
+  "account": {
+    "balance": 50,
+    "fee": 0.001,
+    "slippage": 0.0005,
+    "risk": 0.01,
+    "exposure": 0.25,
+    "drawdown": 0.05,
+    "dailyLoss": 0.01,
+    "weeklyLoss": 0.03
+  },
+  "admission": {
+    "trades": 50,
+    "drawdown": 0.1
+  },
+  "instruments": 599,
+  "manifestErrors": [],
+  "candidateDays": 210,
+  "coverage": {
+    "train": 85,
+    "control": 50,
+    "final": 75
+  },
+  "missing": [],
+  "freeze": {
+    "manual": null,
+    "automatic": {
+      "rule": "range",
+      "filter": "stoch",
+      "exit": "base"
+    }
+  }
+}
