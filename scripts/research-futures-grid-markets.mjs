@@ -56,7 +56,7 @@ function configuration(history, mode, startIndex) {
     trailing: mode.trailing ? { direction: 'both', min: lower * 0.90, max: upper * 1.10 } : null };
 }
 
-function evaluate(snapshot, history, mode, week, { closeAtEnd = false } = {}) {
+function evaluate(snapshot, history, mode, week, { closeAtEnd = false, wallets } = {}) {
   const from = history.start + week * weekMs;
   const to = from + weekMs;
   const first = (from - history.start) / 300000, end = (to - history.start) / 300000;
@@ -81,11 +81,14 @@ function evaluate(snapshot, history, mode, week, { closeAtEnd = false } = {}) {
   const results = Object.fromEntries(Object.entries(costs).map(([label, defaultFee]) => {
     const makerFee = label === 'stress' ? mode.stressMakerFee ?? defaultFee : defaultFee;
     let settings;
-    try { ({ settings } = checkedPlan({ ...config, makerFee }, snapshot)); }
+    const walletBalance = wallets?.[label] ?? config.walletBalance;
+    const balance = Math.min(config.balance, walletBalance);
+    try { ({ settings } = checkedPlan({ ...config, makerFee, balance, walletBalance }, snapshot)); }
     catch (error) { return [label, { rejected: error.message }]; }
     const report = replayFuturesGrid(settings, snapshot.instrument, window, { closeAtEnd });
     return [label, { pnl: report.accountPnl, drawdown: report.maxDrawdown, cycles: report.cycles,
       stopped: report.stopped === 'window_close' ? null : report.stopped,
+      ...(wallets ? { openingWallet: walletBalance, closingWallet: report.equity, budget: balance } : {}),
       ...(closeAtEnd ? { settledPositions: report.journal.filter(trade => trade.reason === 'window_close').length } : {}),
       shifts: report.shifts.length, fundingPaid: report.fundingPaid, exposureBlocks: report.exposureBlocks,
       maxEntryExposure: report.maxEntryExposure, impulseCount: report.impulseCount }];
@@ -187,20 +190,34 @@ async function xrpSettlement(path) {
     drawdownLimit, cashBaseline: 0, controls, passed: controls.every(control => control.settledPassed) }, null, 2));
 }
 
-async function compareXrpProfiles(paths, profiles) {
+async function compareXrpProfiles(paths, profiles, { carryWallet = false } = {}) {
   const datasets = await Promise.all(paths.map(readXrpStudy));
   datasets.sort((a, b) => a.history.start - b.history.start);
   if (datasets.some(({ history }, index) => index > 0 && history.start < datasets[index - 1].history.end)) {
     throw Error('Снимки XRPUSDT пересекаются.');
   }
-  const includeSummary = datasets.length > 1 || profiles.some(profile => profile.regime);
+  const includeSummary = carryWallet || datasets.length > 1 || profiles.some(profile => profile.regime);
   const variants = profiles.map(profile => {
-    const controls = datasets.flatMap(({ snapshot, history }) => [1, 2, 3].map(week =>
-      evaluate(snapshot, history, profile, week, { closeAtEnd: true })));
+    const wallets = carryWallet ? Object.fromEntries(Object.keys(costs).map(label => [label, base.walletBalance])) : undefined;
+    const controls = datasets.flatMap(({ snapshot, history }) => [1, 2, 3].map(week => {
+      const row = evaluate(snapshot, history, profile, week, { closeAtEnd: true, wallets });
+      if (wallets) {
+        for (const label of Object.keys(wallets)) wallets[label] = row[label].closingWallet ?? wallets[label];
+      }
+      return row;
+    }));
     const skippedWeeks = controls.filter(row => row.skipped).length;
     const summary = includeSummary ? Object.fromEntries(Object.keys(costs).map(label => {
       const runs = controls.map(row => row[label]).filter(run => !run.rejected);
-      return [label, { completedWeeks: runs.length, rejectedWeeks: controls.length - runs.length - skippedWeeks,
+      let closeDrawdown = 0;
+      if (wallets) {
+        let peak = base.walletBalance;
+        for (const { closingWallet } of runs) {
+          peak = Math.max(peak, closingWallet);
+          closeDrawdown = Math.max(closeDrawdown, 1 - closingWallet / peak);
+        }
+      }
+      return [label, { ...(wallets ? { closingWallet: wallets[label], closeDrawdown } : {}), completedWeeks: runs.length, rejectedWeeks: controls.length - runs.length - skippedWeeks,
         ...(profile.regime ? { skippedWeeks } : {}),
         pnl: runs.length || skippedWeeks ? runs.reduce((sum, run) => sum + run.pnl, 0) : null,
         maxDrawdown: runs.length || skippedWeeks ? Math.max(0, ...runs.map(run => run.drawdown)) : null,
@@ -257,13 +274,14 @@ async function main([directory, flag, ...extra]) {
     ['--xrp-stop', [0.05, xrpEightStep.stopLoss, base.stopLoss].map(stopLoss => ({ ...xrpEightStep, stopLoss }))],
     ['--xrp-regime', [xrpEightStep, { ...xrpEightStep, regime: true }]],
     ['--xrp-fills', [0, xrpEightStep.fillThroughBps, 25].map(fillThroughBps => ({ ...xrpEightStep, fillThroughBps }))],
+    ['--xrp-wallet', [xrpEightStep.fillThroughBps, 25].map(fillThroughBps => ({ ...xrpEightStep, fillThroughBps }))],
     ['--xrp-costs', [xrpEightStep.fillThroughBps, 25].flatMap(fillThroughBps =>
       [costs.stress, 0.00175, 0.002, 0.0025, 0.003].map(stressMakerFee =>
         ({ ...xrpEightStep, fillThroughBps, stressMakerFee })))],
   ]);
   if (xrpMultiStudies.has(directory)) {
     if (!flag) throw Error('Для ' + directory + ' укажите один или несколько снимков XRPUSDT.');
-    return compareXrpProfiles([flag, ...extra], xrpMultiStudies.get(directory));
+    return compareXrpProfiles([flag, ...extra], xrpMultiStudies.get(directory), { carryWallet: directory === '--xrp-wallet' });
   }
   const xrpStudies = new Map([
     ['--xrp-holdout', xrpHoldout],
