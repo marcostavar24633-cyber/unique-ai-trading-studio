@@ -130,7 +130,7 @@ async function main([mode, ...args]) {
     const start = Date.parse(from), end = Date.parse(to), intervalMinutes = Number(interval);
     if (!/^[A-Z0-9]+USDT$/.test(symbol) || ![1, 5, 15].includes(intervalMinutes) ||
         !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end > Date.now()) throw Error(usage);
-    const rules = await marketRules(symbol, controller.signal);
+    const rules = await marketRules(symbol);
     const history = await downloadLinearResearchHistory({ symbol, start, end, intervalMinutes,
       fundingIntervalMinutes: rules.instrument.fundingInterval, signal: AbortSignal.timeout(180000) });
     return console.log(JSON.stringify({ capturedAt: new Date().toISOString(), ...rules, history: validateLinearReplay(history).archive }));
