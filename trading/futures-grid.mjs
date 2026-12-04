@@ -89,9 +89,9 @@ export function planFuturesGrid(config, instrument) {
     trailing, tick: f.tick, minNotional: f.minNotional, maxNotional, breakoutPauseSteps, maxOpenNotional, impulsePause, liquidityCheck, fillThroughBps };
 }
 
-export function replayFuturesGrid(config, instrument, history) {
+export function replayFuturesGrid(config, instrument, history, { closeAtEnd = false } = {}) {
   const grid = planFuturesGrid(config, instrument);
-  const { report } = advanceFuturesGrid(grid, history);
+  const { report } = advanceFuturesGrid(grid, history, null, { closeAtEnd });
   return { ...report, mode: 'historical-paper', to: history.end };
 }
 
@@ -100,7 +100,7 @@ export function sameFuturesGrid(previous, current) {
     JSON.stringify({ breakoutPauseSteps: 2, maxOpenNotional: null, impulsePause: null, liquidityCheck: false, fillThroughBps: 0, ...current });
 }
 
-export function advanceFuturesGrid(grid, history, checkpoint = null, { seedOnly = false, entryFrom = 0, entryAdmitted = () => true } = {}) {
+export function advanceFuturesGrid(grid, history, checkpoint = null, { seedOnly = false, entryFrom = 0, entryAdmitted = () => true, closeAtEnd = false } = {}) {
   const { symbol, rows, duration, fundingEvents, archive } = validateLinearReplay(history);
   if (symbol !== grid.symbol) throw new RangeError('История относится к другому инструменту.');
   if (checkpoint && (checkpoint.interval !== history.interval ||
@@ -294,6 +294,7 @@ export function advanceFuturesGrid(grid, history, checkpoint = null, { seedOnly 
     if (!stopped && !entriesPaused && !impulseWasPaused && impulseBarsRemaining === 0 && admitted) shift(time, last);
   }
   const lastTrade = rows[lastIndex], lastMark = archive.markPriceRows[lastIndex];
+  if (!stopped && closeAtEnd && positions.size) stop('window_close', history.end, lastTrade[4]);
   if (stopped) updateDrawdown(lastMark[4]);
   const finalEquity = equity(lastMark[4]);
   const report = { mode: 'forward-paper', symbol, interval: history.interval,

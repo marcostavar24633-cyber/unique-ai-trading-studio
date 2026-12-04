@@ -202,3 +202,16 @@ test('limit execution can require a price penetration margin in either direction
   assert.equal(output.journal[0].entry, 100);
   assert.equal(output.journal[0].exit, 95);
 });
+
+test('a bounded replay can close residual lots at the last trade close with fees and slippage', () => {
+  const snapshot = history([[103, 104, 102, 103], [103, 104, 99, 102]]);
+  const open = replayFuturesGrid(config, instrument, snapshot);
+  const closed = replayFuturesGrid(config, instrument, snapshot, { closeAtEnd: true });
+  assert.equal(open.openPositions.length, 1);
+  assert.equal(closed.openPositions.length, 0);
+  assert.equal(closed.journal[0].reason, 'window_close');
+  assert.equal(closed.journal[0].exitTime, snapshot.end);
+  assert.equal(closed.journal[0].exit, 102 * (1 - closed.grid.slippage));
+  assert(closed.accountPnl < open.accountPnl);
+  assert.equal(closed.gridPnl, 0);
+});
