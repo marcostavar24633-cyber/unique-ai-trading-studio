@@ -78,7 +78,8 @@ function evaluate(snapshot, history, mode, week, { closeAtEnd = false } = {}) {
       return { mode, from, to, priorTurnover, dayMove, weekMove, skipped: true, standard: idle, stress: idle };
     }
   }
-  const results = Object.fromEntries(Object.entries(costs).map(([label, makerFee]) => {
+  const results = Object.fromEntries(Object.entries(costs).map(([label, defaultFee]) => {
+    const makerFee = label === 'stress' ? mode.stressMakerFee ?? defaultFee : defaultFee;
     let settings;
     try { ({ settings } = checkedPlan({ ...config, makerFee }, snapshot)); }
     catch (error) { return [label, { rejected: error.message }]; }
@@ -256,6 +257,9 @@ async function main([directory, flag, ...extra]) {
     ['--xrp-stop', [0.05, xrpEightStep.stopLoss, base.stopLoss].map(stopLoss => ({ ...xrpEightStep, stopLoss }))],
     ['--xrp-regime', [xrpEightStep, { ...xrpEightStep, regime: true }]],
     ['--xrp-fills', [0, xrpEightStep.fillThroughBps, 25].map(fillThroughBps => ({ ...xrpEightStep, fillThroughBps }))],
+    ['--xrp-costs', [xrpEightStep.fillThroughBps, 25].flatMap(fillThroughBps =>
+      [costs.stress, 0.00175, 0.002, 0.0025, 0.003].map(stressMakerFee =>
+        ({ ...xrpEightStep, fillThroughBps, stressMakerFee })))],
   ]);
   if (xrpMultiStudies.has(directory)) {
     if (!flag) throw Error('Для ' + directory + ' укажите один или несколько снимков XRPUSDT.');
