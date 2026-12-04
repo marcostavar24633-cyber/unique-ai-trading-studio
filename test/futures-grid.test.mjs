@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkedPlan } from '../trading/futures-grid-market.mjs';
-import { advanceFuturesGrid, planFuturesGrid, replayFuturesGrid } from '../trading/futures-grid.mjs';
+import { advanceFuturesGrid, planFuturesGrid, replayFuturesGrid, sameFuturesGrid } from '../trading/futures-grid.mjs';
 
 const symbol = 'TESTUSDT';
 const instrument = { symbol, status: 'Trading', contractType: 'LinearPerpetual', quoteCoin: 'USDT',
@@ -223,6 +223,16 @@ test('a bounded replay can close residual lots at the last trade close with fees
   assert.equal(closed.gridPnl, 0);
 });
 
+test('grid comparison accepts legacy defaults but rejects reordered levels', () => {
+  const grid = planFuturesGrid(config, instrument);
+  const legacy = { ...grid };
+  for (const key of ['breakoutPauseSteps', 'maxOpenNotional', 'impulsePause', 'liquidityCheck', 'fillThroughBps']) {
+    delete legacy[key];
+  }
+  assert(sameFuturesGrid(legacy, grid));
+  assert(!sameFuturesGrid({ ...grid, levels: [...grid.levels].reverse() }, grid));
+});
+
 test('paper-step requires liquidity admission for entries and still closes saved positions', () => {
   const dir = mkdtempSync(join(tmpdir(), 'grid-paper-step-'));
   try {
@@ -230,7 +240,7 @@ test('paper-step requires liquidity admission for entries and still closes saved
     const configPath = join(dir, 'config.json');
     const snapshotPath = join(dir, 'snapshot.json');
     const statePath = join(dir, 'state.json');
-    const options = { ...config, liquidityCheck: true };
+    const options = { ...config, liquidityCheck: true, impulsePause: { range: 0.1, calmBars: 2 } };
     const bars = [[103, 104, 102, 103], [103, 104, 99, 102], [102, 106, 94, 105]];
     const snapshot = { instrument, history: history(bars),
       risk: { symbol, isLowestRisk: 1, maintenanceMargin: '0.05', maxLeverage: '10', riskLimitValue: '10000' } };
@@ -252,6 +262,7 @@ test('paper-step requires liquidity admission for entries and still closes saved
     const state = advanceFuturesGrid(grid, history(bars.slice(0, 2)), null, { entryAdmitted: () => true });
     const sha256 = createHash('sha256').update(JSON.stringify(state)).digest('hex');
     writeFileSync(statePath, JSON.stringify({ version: 1, state, sha256 }));
+    writeFileSync(configPath, JSON.stringify({ ...options, impulsePause: { calmBars: 2, range: 0.1 } }));
     const resumed = step();
     assert.equal(resumed.entries, 1);
     assert.equal(resumed.liquidityBlockedBars, 1);
@@ -273,6 +284,13 @@ test('paper-step requires liquidity admission for entries and still closes saved
     const behind = status(1_515_000, '--summary');
     assert.equal(behind.state, 'behind');
     assert.equal(behind.pendingCandles, 1);
+
+    const saved = readFileSync(statePath);
+    writeFileSync(configPath, JSON.stringify({ ...options, impulsePause: { calmBars: 3, range: 0.1 } }));
+    const changed = spawnSync(process.execPath, args, { encoding: 'utf8' });
+    assert.equal(changed.status, 1);
+    assert.match(changed.stderr, /Параметры сетки или интервал изменились/);
+    assert.deepEqual(readFileSync(statePath), saved);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

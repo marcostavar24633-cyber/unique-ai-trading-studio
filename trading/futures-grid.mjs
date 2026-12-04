@@ -96,8 +96,15 @@ export function replayFuturesGrid(config, instrument, history, { closeAtEnd = fa
 }
 
 export function sameFuturesGrid(previous, current) {
-  return JSON.stringify({ breakoutPauseSteps: 2, maxOpenNotional: null, impulsePause: null, liquidityCheck: false, fillThroughBps: 0, ...previous }) ===
-    JSON.stringify({ breakoutPauseSteps: 2, maxOpenNotional: null, impulsePause: null, liquidityCheck: false, fillThroughBps: 0, ...current });
+  const defaults = {
+    breakoutPauseSteps: 2, maxOpenNotional: null, impulsePause: null,
+    liquidityCheck: false, fillThroughBps: 0,
+  };
+  const orderedJson = grid => JSON.stringify({ ...defaults, ...grid }, (_key, value) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+    return Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]));
+  });
+  return orderedJson(previous) === orderedJson(current);
 }
 
 export function advanceFuturesGrid(grid, history, checkpoint = null, { seedOnly = false, entryFrom = 0, entryAdmitted = () => true, closeAtEnd = false } = {}) {
