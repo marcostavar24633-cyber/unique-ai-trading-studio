@@ -11,6 +11,7 @@ const dailySymbols = ['SOLUSDT', 'XRPUSDT', 'DOGEUSDT'];
 const weekMs = 7 * 86400000;
 const minCycles = 5;
 const drawdownLimit = 0.10;
+const regimeLimits = { maxDayMove: 0.03, maxWeekMove: 0.10 };
 const base = { steps: 6, leverage: 2, balance: 50, walletBalance: 50,
   spacing: 'arithmetic', reserve: 0.2, stopLoss: 0.15 };
 const modes = ['long', 'short', 'neutral'].flatMap(direction => [false, true].map(trailing => ({ direction, trailing })));
@@ -72,9 +73,9 @@ function evaluate(snapshot, history, mode, week, { closeAtEnd = false } = {}) {
     const last = history.rows[first - 1][4];
     const dayMove = Math.abs(last / history.rows[first - 288][1] - 1);
     const weekMove = Math.abs(last / history.rows[first - weekMs / 300000][1] - 1);
-    if (dayMove > 0.03 || weekMove > 0.10) {
+    if (dayMove > regimeLimits.maxDayMove || weekMove > regimeLimits.maxWeekMove) {
       const idle = { pnl: 0, drawdown: 0, cycles: 0, stopped: null, rejected: 'Слишком сильное направленное движение до начала недели.' };
-      return { mode, from, to, priorTurnover, dayMove, weekMove, standard: idle, stress: idle };
+      return { mode, from, to, priorTurnover, dayMove, weekMove, skipped: true, standard: idle, stress: idle };
     }
   }
   const results = Object.fromEntries(Object.entries(costs).map(([label, makerFee]) => {
@@ -191,15 +192,17 @@ async function compareXrpProfiles(paths, profiles) {
   if (datasets.some(({ history }, index) => index > 0 && history.start < datasets[index - 1].history.end)) {
     throw Error('Снимки XRPUSDT пересекаются.');
   }
-  const combined = datasets.length > 1;
+  const includeSummary = datasets.length > 1 || profiles.some(profile => profile.regime);
   const variants = profiles.map(profile => {
     const controls = datasets.flatMap(({ snapshot, history }) => [1, 2, 3].map(week =>
       evaluate(snapshot, history, profile, week, { closeAtEnd: true })));
-    const summary = combined ? Object.fromEntries(Object.keys(costs).map(label => {
+    const skippedWeeks = controls.filter(row => row.skipped).length;
+    const summary = includeSummary ? Object.fromEntries(Object.keys(costs).map(label => {
       const runs = controls.map(row => row[label]).filter(run => !run.rejected);
-      return [label, { completedWeeks: runs.length, rejectedWeeks: controls.length - runs.length,
-        pnl: runs.length ? runs.reduce((sum, run) => sum + run.pnl, 0) : null,
-        maxDrawdown: runs.length ? Math.max(...runs.map(run => run.drawdown)) : null,
+      return [label, { completedWeeks: runs.length, rejectedWeeks: controls.length - runs.length - skippedWeeks,
+        ...(profile.regime ? { skippedWeeks } : {}),
+        pnl: runs.length || skippedWeeks ? runs.reduce((sum, run) => sum + run.pnl, 0) : null,
+        maxDrawdown: runs.length || skippedWeeks ? Math.max(0, ...runs.map(run => run.drawdown)) : null,
         cycles: runs.reduce((sum, run) => sum + run.cycles, 0),
         stops: runs.filter(run => run.stopped).length }];
     })) : undefined;
@@ -248,8 +251,12 @@ async function pooled(directories) {
 }
 
 async function main([directory, flag, ...extra]) {
-  if (directory === '--xrp-stop') {
-    if (!flag) throw Error('Для --xrp-stop укажите один или несколько снимков XRPUSDT.');
+  if (directory === '--xrp-stop' || directory === '--xrp-regime') {
+    if (!flag) throw Error('Для ' + directory + ' укажите один или несколько снимков XRPUSDT.');
+    if (directory === '--xrp-regime') {
+      const profile = { ...fixedXrpProfile, steps: 8, stopLoss: 0.075 };
+      return compareXrpProfiles([flag, ...extra], [profile, { ...profile, regime: true }]);
+    }
     const profiles = [0.05, 0.075, base.stopLoss].map(stopLoss => ({ ...fixedXrpProfile, steps: 8, stopLoss }));
     return compareXrpProfiles([flag, ...extra], profiles);
   }
@@ -329,7 +336,7 @@ async function main([directory, flag, ...extra]) {
     })) : undefined;
     markets.push({ symbol, calibration, selected, controls, passed: controls.length === 2 && controls.every(passes), fillStress });
   }
-  console.log(JSON.stringify({ base: daily ? { ...base, steps: 4, fillThroughBps: 10, maxOpenNotional: 35, impulsePause: { range: 0.02, calmBars: 2 } } : base, costs, minCycles, drawdownLimit, cashBaseline: 0, ...(regime ? { regime: { maxDayMove: 0.03, maxWeekMove: 0.10, maxOpenNotional: 35 } } : {}), ...(liquid ? { liquidity: { minTurnover: liquidStudy.minTurnover,
+  console.log(JSON.stringify({ base: daily ? { ...base, steps: 4, fillThroughBps: 10, maxOpenNotional: 35, impulsePause: { range: 0.02, calmBars: 2 } } : base, costs, minCycles, drawdownLimit, cashBaseline: 0, ...(regime ? { regime: { ...regimeLimits, maxOpenNotional: 35 } } : {}), ...(liquid ? { liquidity: { minTurnover: liquidStudy.minTurnover,
     maxSpreadBpsForPaper: liquidStudy.maxSpreadBpsForPaper, testedConfigurationsPerMarket: daily ? modes.length : trend || funding ? 4 : liquidStudy.candidates.length * (expanded ? 2 : 1) } } : {}), markets }, null, 2));
 }
 
