@@ -333,3 +333,67 @@ test('ETH50 reports saved pages after a later fetch fails and resumes from that 
   await exec(process.execPath, [...args, '--once', path]);
   assert.equal(await readFile(path, 'utf8'), restored);
 });
+
+test('ETH50 respects Bybit retry delays and resumes polling after the limit clears', {
+  skip: process.platform !== 'linux',
+  timeout: 8000,
+}, async t => {
+  const { createForward } = await import('../trading/forward.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'paper-rate-limit-'));
+  const path = join(dir, 'paper.json');
+  const preload = join(dir, 'rate-limited-fetch.mjs');
+  const now = Math.floor(Date.now() / 300_000) * 300_000;
+  await writeFile(path, JSON.stringify(createForward({ startedAt: now - 900_000 - 1 })));
+  await writeFile(preload, `
+    import timers from 'node:timers/promises';
+    import { syncBuiltinESMExports } from 'node:module';
+    Date.now = () => ${now};
+    globalThis.WebSocket = class extends EventTarget { close() {} };
+    const delay = timers.setTimeout;
+    timers.setTimeout = (ms, value, options) => {
+      console.log('scheduled wait ' + ms);
+      return delay(ms === 60000 ? ms : 0, value, options);
+    };
+    syncBuiltinESMExports();
+    let attempts = 0;
+    globalThis.fetch = async url => {
+      switch (++attempts) {
+        case 1: return new Response(null, { status: 429, headers: { 'Retry-After': '300' } });
+        case 2: return new Response(null, { status: 429, headers: {
+          'Retry-After': new Date(Date.now() + 360000).toUTCString(),
+        } });
+        case 3: return Response.json({ retCode: 10006 });
+      }
+      const first = Number(url.searchParams.get('start'));
+      const last = Number(url.searchParams.get('end'));
+      const list = Array.from({ length: 1 + (last - first) / 300000 }, (_, i) =>
+        [String(last - i * 300000), '100', '101', '99', '100', '10']);
+      return Response.json({ retCode: 0, time: Date.now(), result: { symbol: 'ETHUSDT', category: 'spot', list } });
+    };
+  `);
+  const child = spawn(process.execPath, ['--import', preload, 'scripts/paper-forward.mjs', path], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const closed = once(child, 'close');
+  t.after(async () => {
+    child.kill('SIGKILL');
+    await closed;
+    await rm(dir, { recursive: true, force: true });
+  });
+  let stderr = '';
+  child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
+  let stdout = '';
+  for await (const chunk of child.stdout) {
+    stdout += chunk;
+    if (stdout.includes('scheduled wait 60000\n')) child.kill('SIGTERM');
+  }
+  assert.deepEqual(await closed, [0, null], stderr);
+  assert.deepEqual([...stdout.matchAll(/scheduled wait (\d+)/g)].map(match => Number(match[1])),
+    [300_000, 360_000, 480_000, 60_000]);
+  const health = JSON.parse(await readFile(path + '.health.json', 'utf8'));
+  assert.equal(health.phase, 'stopped');
+  assert.equal(health.failures, 3);
+  assert.equal(health.consecutiveFailures, 0);
+  assert.equal(health.processed, 3);
+  assert.equal(health.blocked, 3);
+});

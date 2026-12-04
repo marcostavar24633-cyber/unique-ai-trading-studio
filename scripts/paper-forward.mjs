@@ -103,6 +103,16 @@ async function inhibitEntries(statePath, state) {
   return halted;
 }
 
+class BybitRateLimitError extends Error {
+  constructor(message, retryAfter) {
+    super(message);
+    const seconds = /^\d+$/.test(retryAfter ?? '') ? Number(retryAfter) : null;
+    const date = /^[A-Za-z]{3}, /.test(retryAfter ?? '') ? Date.parse(retryAfter) : NaN;
+    const wait = seconds === null ? date - Date.now() : seconds * 1000;
+    this.retryAfterMs = Number.isSafeInteger(wait) ? Math.max(0, wait) : 0;
+  }
+}
+
 async function requestCandles(first, last, signal) {
   const url = new URL(publicKline);
   url.search = new URLSearchParams({
@@ -113,8 +123,15 @@ async function requestCandles(first, last, signal) {
     signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
     redirect: 'error',
   });
+  if (response.status === 429) {
+    void response.body?.cancel().catch(() => {});
+    throw new BybitRateLimitError('Bybit Spot: HTTP 429', response.headers.get('Retry-After'));
+  }
   if (!response.ok) throw new Error(`Bybit Spot: HTTP ${response.status}`);
   const data = await response.json();
+  if (data?.retCode === 10006) {
+    throw new BybitRateLimitError('Bybit Spot: превышен лимит запросов (10006)', response.headers.get('Retry-After'));
+  }
   if (data?.retCode !== 0 || data.result?.symbol !== symbol || data.result?.category !== 'spot' ||
       !Array.isArray(data.result.list) || !Number.isSafeInteger(data.time)) {
     throw new Error('Bybit Spot: ответ со свечами не прошёл проверку');
@@ -224,12 +241,15 @@ async function main(args) {
   try {
     if(!once)observation=observeMarket();
     await publishStatus('starting');
+    let consecutiveRateLimits = 0;
     while (!controller.signal.aborted) {
+      let waitMs = pollInterval;
       const result = { processed: 0, blocked: 0, lastCycleOutcome: 'no_closed_bars' };
       try {
         await poll(statePath,controller.signal,time=>observation?.allows(time)===true,
           ()=>{status.lastRestSuccessAt=Date.now();}, result);
         if(controller.signal.aborted)break;
+        consecutiveRateLimits = 0;
         Object.assign(status,result,{lastCycleSuccessAt:Date.now(),consecutiveFailures:0});
         await publishStatus('running');
       } catch (error) {
@@ -243,10 +263,23 @@ async function main(args) {
         status.blocked = result.blocked;
         await publishStatus('poll_failed');
         log('NO TRADE: ошибка цикла Paper Trading: '+error.message, true);
+        if (error instanceof BybitRateLimitError) {
+          consecutiveRateLimits++;
+          const backoff = Math.min(15 * pollInterval, pollInterval * 2 ** Math.min(consecutiveRateLimits, 4));
+          waitMs = Math.max(backoff, error.retryAfterMs);
+          log(`Следующий опрос Bybit через ${Math.ceil(waitMs / 1000)} с`);
+        } else {
+          consecutiveRateLimits = 0;
+        }
       }
       if (once) break;
       try {
-        await delay(pollInterval, undefined, { signal: controller.signal });
+        // Node timers overflow above a signed 32-bit delay.
+        for (let remaining = waitMs; remaining > 0 && !controller.signal.aborted;) {
+          const chunk = Math.min(remaining, 2_147_483_647);
+          await delay(chunk, undefined, { signal: controller.signal });
+          remaining -= chunk;
+        }
       } catch (error) {
         if (!controller.signal.aborted) throw error;
       }
