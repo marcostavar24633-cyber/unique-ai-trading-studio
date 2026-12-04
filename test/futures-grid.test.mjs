@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planFuturesGrid, replayFuturesGrid } from '../trading/futures-grid.mjs';
+import { advanceFuturesGrid, planFuturesGrid, replayFuturesGrid } from '../trading/futures-grid.mjs';
 
 const symbol = 'TESTUSDT';
 const instrument = { symbol, status: 'Trading', contractType: 'LinearPerpetual', quoteCoin: 'USDT',
@@ -59,4 +59,62 @@ test('short and Neutral remain one-way and new entries pause outside the corrido
   }
   const gap = history([[103, 104, 102, 103], [89, 106, 88, 102]]);
   assert.equal(replayFuturesGrid(config, instrument, gap).entries, 0);
+});
+
+test('overlapping batches restored after restart match an uninterrupted funding run', () => {
+  const grid = planFuturesGrid(config, instrument);
+  const start = 28200000;
+  const bars = [[103, 104, 102, 103], [103, 106, 99, 102], [102, 106, 101, 105], [105, 106, 104, 105]];
+  const funding = [{ time: 28800000, rate: 0.001, symbol, markPrice: 102 }];
+  const first = advanceFuturesGrid(grid, history(bars.slice(0, 2), { start }));
+  const saved = JSON.parse(JSON.stringify(first));
+  const tail = history(bars.slice(1), { start: start + 300000, funding });
+  const result = advanceFuturesGrid(grid, tail, saved);
+  assert.deepEqual(result, advanceFuturesGrid(grid, history(bars, { start, funding })));
+  assert.deepEqual(advanceFuturesGrid(grid, tail, result), result);
+  const gap = history(bars.slice(2), { start: start + 600000, funding });
+  assert.throws(() => advanceFuturesGrid(grid, gap, saved), /Пропуск/);
+  const revised = structuredClone(tail);
+  revised.rows[0][5]++;
+  assert.throws(() => advanceFuturesGrid(grid, revised, saved), /расхождение/);
+});
+
+test('a live catch-up closes existing lots but cannot enter on missed candles', () => {
+  const grid = planFuturesGrid(config, instrument);
+  const bars = [[103, 104, 102, 103], [103, 106, 99, 102], [102, 106, 94, 105]];
+  const first = advanceFuturesGrid(grid, history(bars.slice(0, 2)));
+  const result = advanceFuturesGrid(grid, history(bars.slice(1), { start: 600000 }), first, { entryFrom: 1200000 });
+  assert.equal(result.report.entries, 1);
+  assert.equal(result.report.cycles, 1);
+  assert.equal(result.report.openPositions.length, 0);
+});
+
+test('cross-margin wallet collateral supports the position without enlarging the grid budget', () => {
+  const bars = [[103, 104, 102, 103], [103, 104, 99, 101], [101, 108, 99, 106]];
+  const marks = [...bars.slice(0, 2), [101, 108, 1, 106]];
+  const example = history(bars, { marks });
+  const base = replayFuturesGrid({ ...config, leverage: 10 }, instrument, example);
+  const cross = replayFuturesGrid({ ...config, leverage: 10, walletBalance: 200 }, instrument, example);
+  assert.equal(base.grid.qty, cross.grid.qty);
+  assert.equal(base.grid.budget, cross.grid.budget);
+  assert.equal(base.stopped, 'liquidation_model');
+  assert.equal(cross.stopped, 'stop_loss');
+  assert.equal(cross.grid.marginMode, 'cross');
+  assert.equal(cross.accountPnl, cross.equity - 200);
+  assert.throws(() => planFuturesGrid({ ...config, walletBalance: 49 }, instrument), /Некорректные параметры/);
+});
+
+test('trailing replaces the far band on a confirmed break and preserves existing exits', () => {
+  const trailing = { direction: 'both', min: 85, max: 115 };
+  const grid = planFuturesGrid({ ...config, direction: 'short', walletBalance: 100, trailing }, instrument);
+  const bars = [[93, 94, 92, 93], [93, 96, 92, 95], [95, 116, 94, 115], [115, 116, 89, 90]];
+  const first = advanceFuturesGrid(grid, history(bars.slice(0, 3)));
+  assert.deepEqual(first.report.levels, [95, 100, 105, 110, 115]);
+  assert.deepEqual(first.report.shifts[0], { time: 900000, direction: 'up', removed: [90, 95], added: [110, 115] });
+  assert(first.report.openPositions.some(lot => lot.entry === 95 && lot.target === 90));
+  const result = advanceFuturesGrid(grid, history(bars.slice(2), { start: 900000 }), JSON.parse(JSON.stringify(first)));
+  assert.deepEqual(result.report.levels, [90, 95, 100, 105, 110]);
+  assert.deepEqual(result.report.shifts[1], { time: 1200000, direction: 'down', removed: [110, 115], added: [90, 95] });
+  assert(result.report.journal.some(lot => lot.entry === 95 && lot.exit === 90 && lot.reason === 'grid'));
+  assert.deepEqual(result, advanceFuturesGrid(grid, history(bars)));
 });

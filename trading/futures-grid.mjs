@@ -28,11 +28,11 @@ function readFilters(instrument) {
 export function planFuturesGrid(config, instrument) {
   const { lower, upper, steps, balance, leverage, direction, spacing,
     reserve = 0.2, makerFee = 0.0002, takerFee = 0.00055, slippage = 0.001,
-    maintenanceRate, stopLoss = 0.2, takeProfit = null } = config ?? {};
+    walletBalance = balance, maintenanceRate, stopLoss = 0.2, takeProfit = null, trailing = null, maxNotional = null } = config ?? {};
   const f = readFilters(instrument);
-  if (![lower, upper, balance, leverage, reserve, makerFee, takerFee, slippage, maintenanceRate, stopLoss].every(Number.isFinite) ||
+  if (![lower, upper, balance, walletBalance, leverage, reserve, makerFee, takerFee, slippage, maintenanceRate, stopLoss].every(Number.isFinite) ||
       !['long', 'short', 'neutral'].includes(direction) || !['arithmetic', 'geometric'].includes(spacing) ||
-      lower < f.minPrice || upper > f.maxPrice || upper <= lower || balance <= 0 ||
+      lower < f.minPrice || upper > f.maxPrice || upper <= lower || balance <= 0 || walletBalance < balance ||
       !Number.isInteger(steps) || steps < 2 || steps > 400 ||
       leverage < f.minLeverage || leverage > f.maxLeverage ||
       Math.abs(units(leverage - f.minLeverage, f.leverageStep) - Math.round(units(leverage - f.minLeverage, f.leverageStep))) > tolerance ||
@@ -40,6 +40,12 @@ export function planFuturesGrid(config, instrument) {
       maintenanceRate <= 0 || maintenanceRate + takerFee >= 1 / leverage ||
       stopLoss <= 0 || stopLoss >= 1 || (takeProfit !== null && (!Number.isFinite(takeProfit) || takeProfit <= 0))) {
     throw new RangeError('Некорректные параметры сетки, маржи или риска.');
+  }
+  if (maxNotional !== null && (!Number.isFinite(maxNotional) || maxNotional <= 0)) throw new RangeError('Некорректный лимит номинала.');
+  if (trailing !== null && (!['up', 'down', 'both'].includes(trailing?.direction) ||
+      !Number.isFinite(trailing.min) || !Number.isFinite(trailing.max) ||
+      trailing.min < f.minPrice || trailing.min > lower || trailing.max > f.maxPrice || trailing.max < upper)) {
+    throw new RangeError('Укажите направление и допустимые границы скользящей сетки.');
   }
   const first = Math.ceil(units(lower, f.tick) - tolerance);
   const last = Math.floor(units(upper, f.tick) + tolerance);
@@ -63,18 +69,48 @@ export function planFuturesGrid(config, instrument) {
     if (netCycle <= 0) throw new RangeError('Шаг сетки не покрывает комиссию двух лимитных исполнений.');
     return { low, high, netCycle };
   });
-  return { symbol: instrument.symbol, balance, leverage, direction, spacing, levels, bands, qty, budget,
-    makerFee, takerFee, slippage, maintenanceRate, stopLoss, takeProfit, marginRate };
+  return { symbol: instrument.symbol, marginMode: 'cross', balance, walletBalance, leverage, direction, spacing, levels, bands, qty, budget,
+    makerFee, takerFee, slippage, maintenanceRate, stopLoss, takeProfit, marginRate,
+    trailing, tick: f.tick, minNotional: f.minNotional, maxNotional };
 }
 
 export function replayFuturesGrid(config, instrument, history) {
   const grid = planFuturesGrid(config, instrument);
-  const { symbol, rows, fundingEvents, archive } = validateLinearReplay(history);
+  const { report } = advanceFuturesGrid(grid, history);
+  return { ...report, mode: 'historical-paper', to: history.end };
+}
+
+export function advanceFuturesGrid(grid, history, checkpoint = null, { seedOnly = false, entryFrom = 0 } = {}) {
+  const { symbol, rows, duration, fundingEvents, archive } = validateLinearReplay(history);
   if (symbol !== grid.symbol) throw new RangeError('История относится к другому инструменту.');
-  const positions = new Map(), journal = [];
+  if (checkpoint && (checkpoint.interval !== history.interval ||
+      JSON.stringify(checkpoint.grid) !== JSON.stringify(grid))) {
+    throw new RangeError('Параметры сетки или интервал изменились.');
+  }
+  const cursor = checkpoint?.cursor;
+  let startIndex = seedOnly && !checkpoint ? rows.length : 1;
+  if (checkpoint) {
+    const overlap = (cursor - history.start) / duration;
+    if (!Number.isInteger(overlap) || overlap < 0 || overlap >= rows.length ||
+        JSON.stringify(rows[overlap]) !== JSON.stringify(checkpoint.lastTrade) ||
+        JSON.stringify(archive.markPriceRows[overlap]) !== JSON.stringify(checkpoint.lastMark)) {
+      throw new RangeError('Пропуск или расхождение с последней сохранённой свечой.');
+    }
+    startIndex = overlap + 1;
+  }
+  const saved = checkpoint?.report;
+  const positions = new Map((saved?.openPositions ?? []).map(lot => [lot.entry, { ...lot }]));
+  let levels = [...(saved?.levels ?? grid.levels)];
+  const shifts = [...(saved?.shifts ?? [])];
+  const journal = [...(saved?.journal ?? [])];
   const funding = new Map(fundingEvents.map(event => [event.time, event]));
-  let cash = grid.balance, fees = 0, fundingPaid = 0, gridPnl = 0, margin = 0;
-  let peak = cash, maxDrawdown = 0, maxMargin = 0, stopped = null, stoppedAt = null, entries = 0;
+  let cash = saved?.cash ?? grid.walletBalance, fees = saved?.fees ?? 0;
+  let fundingPaid = saved?.fundingPaid ?? 0, gridPnl = saved?.gridPnl ?? 0;
+  let margin = saved?.margin ?? 0;
+  let peak = checkpoint?.peak ?? cash, maxDrawdown = saved?.maxDrawdown ?? 0;
+  let maxMargin = saved?.maxMargin ?? 0, stopped = saved?.stopped ?? null;
+  let stoppedAt = saved?.stoppedAt ?? null, entries = saved?.entries ?? 0;
+  let lastIndex = startIndex - 1;
   const equity = mark => cash + [...positions.values()].reduce((total, lot) =>
     total + lot.side * grid.qty * (mark - lot.entry), 0);
   const updateDrawdown = mark => {
@@ -82,8 +118,8 @@ export function replayFuturesGrid(config, instrument, history) {
     peak = Math.max(peak, value);
     maxDrawdown = Math.max(maxDrawdown, 1 - value / peak);
   };
-  function close(index, price, time, reason) {
-    const lot = positions.get(index);
+  function close(key, price, time, reason) {
+    const lot = positions.get(key);
     const fee = price * grid.qty * (reason === 'grid' ? grid.makerFee : grid.takerFee);
     const gross = lot.side * grid.qty * (price - lot.entry);
     cash += gross - fee;
@@ -92,12 +128,12 @@ export function replayFuturesGrid(config, instrument, history) {
     const netBeforeFunding = gross - fee - lot.entryFee;
     if (reason === 'grid') gridPnl += netBeforeFunding;
     journal.push({ ...lot, quantity: grid.qty, exit: price, exitTime: time, reason, netBeforeFunding, pnl: netBeforeFunding - lot.fundingPaid });
-    positions.delete(index);
+    positions.delete(key);
   }
   function stop(reason, time, tradePrice) {
     stopped = reason;
     stoppedAt = time;
-    for (const [index, lot] of positions) close(index, tradePrice * (1 - lot.side * grid.slippage), time, reason);
+    for (const [key, lot] of positions) close(key, tradePrice * (1 - lot.side * grid.slippage), time, reason);
   }
   function adverseRisk(time, tradeHigh, tradeLow, markHigh, markLow) {
     if (!positions.size) return;
@@ -108,10 +144,31 @@ export function replayFuturesGrid(config, instrument, history) {
     const maintenance = positions.size * grid.qty * adverseMark * (grid.maintenanceRate + grid.takerFee);
     updateDrawdown(adverseMark);
     if (value <= maintenance) stop('liquidation_model', time, adversePrice);
-    else if (value <= grid.balance * (1 - grid.stopLoss)) stop('stop_loss', time, adversePrice);
+    else if (value <= grid.walletBalance - grid.balance * grid.stopLoss) stop('stop_loss', time, adversePrice);
   }
 
-  for (let i = 1; i < rows.length && !stopped; i++) {
+  function shift(time, price) {
+    if (!grid.trailing) return;
+    const { direction, min, max } = grid.trailing;
+    const low = levels[0], high = levels.at(-1);
+    const step = (grid.levels.at(-1) - grid.levels[0]) / (levels.length - 1);
+    const ratio = (grid.levels.at(-1) / grid.levels[0]) ** (1 / (levels.length - 1));
+    const tickPrice = raw => Number((Math.round(raw / grid.tick) * grid.tick).toPrecision(15));
+    const nextHigh = tickPrice(grid.spacing === 'geometric' ? high * ratio : high + step);
+    const nextLow = tickPrice(grid.spacing === 'geometric' ? low / ratio : low - step);
+    const up = direction !== 'down' && nextHigh > high && nextHigh <= max && price >= nextHigh;
+    const down = direction !== 'up' && nextLow < low && nextLow >= min && price <= nextLow;
+    if (!up && !down) return;
+    const [entryLow, entryHigh] = up ? [high, nextHigh] : [nextLow, low];
+    if (grid.qty * entryLow + tolerance < grid.minNotional ||
+        entryHigh - entryLow <= grid.makerFee * (entryHigh + entryLow)) return;
+    shifts.push({ time, direction: up ? 'up' : 'down',
+      removed: up ? [low, levels[1]] : [levels.at(-2), high], added: [entryLow, entryHigh] });
+    levels = up ? [...levels.slice(1), nextHigh] : [nextLow, ...levels.slice(0, -1)];
+  }
+
+  for (let i = startIndex; i < rows.length && !stopped; i++) {
+    lastIndex = i;
     const [time, open, high, low, last] = rows[i];
     const [, markOpen, markHigh, markLow, markClose] = archive.markPriceRows[i];
     const previous = rows[i - 1][4];
@@ -128,40 +185,46 @@ export function replayFuturesGrid(config, instrument, history) {
     // Active orders are derived from the previous close. A side is selected before observing this bar.
     const activeSide = positions.values().next().value?.side;
     const side = grid.direction === 'long' ? 1 : grid.direction === 'short' ? -1 :
-      activeSide ?? (previous >= (grid.levels[0] + grid.levels.at(-1)) / 2 ? 1 : -1);
+      activeSide ?? (previous >= (levels[0] + levels.at(-1)) / 2 ? 1 : -1);
     const alreadyOpen = new Set(positions.keys());
-    if (previous >= grid.levels[0] && previous <= grid.levels.at(-1) &&
-        open >= grid.levels[0] && open <= grid.levels.at(-1)) {
-      for (let n = 0; n < grid.bands.length; n++) {
-        const index = side === 1 ? grid.bands.length - 1 - n : n;
-        const { low: bottom, high: top } = grid.bands[index];
+    if (time >= entryFrom && previous >= levels[0] && previous <= levels.at(-1) &&
+        open >= levels[0] && open <= levels.at(-1)) {
+      let notional = [...positions.values()].reduce((total, lot) => total + lot.entry * grid.qty, 0);
+      for (let n = 0; n < levels.length - 1; n++) {
+        const index = side === 1 ? levels.length - 2 - n : n;
+        const [bottom, top] = [levels[index], levels[index + 1]];
         const [entry, target] = side === 1 ? [bottom, top] : [top, bottom];
-        if (alreadyOpen.has(index) || (side === 1 ? !(previous > entry && low < entry) : !(previous < entry && high > entry))) continue;
+        if (alreadyOpen.has(entry) || (side === 1 ? !(previous > entry && low < entry) : !(previous < entry && high > entry))) continue;
         const required = grid.qty * entry * grid.marginRate;
-        if (margin + required > Math.min(grid.budget, equity(markOpen)) + tolerance) break;
+        if (margin + required > Math.min(grid.budget, equity(markOpen)) + tolerance ||
+            (grid.maxNotional !== null && notional + grid.qty * entry > grid.maxNotional)) break;
+        notional += grid.qty * entry;
         const entryFee = entry * grid.qty * grid.makerFee;
         cash -= entryFee;
         fees += entryFee;
         margin += required;
         maxMargin = Math.max(maxMargin, margin);
         entries++;
-        positions.set(index, { index, side, entry, target, entryTime: time, entryFee, margin: required, fundingPaid: 0 });
+        positions.set(entry, { index, side, entry, target, entryTime: time, entryFee, margin: required, fundingPaid: 0 });
       }
     }
     adverseRisk(time, high, low, markHigh, markLow);
     if (stopped) break;
-    for (const index of alreadyOpen) {
-      const { side, target } = positions.get(index);
-      if (side === 1 ? high > target : low < target) close(index, target, time, 'grid');
+    for (const key of alreadyOpen) {
+      const { side, target } = positions.get(key);
+      if (side === 1 ? high > target : low < target) close(key, target, time, 'grid');
     }
     updateDrawdown(markClose);
-    if (grid.takeProfit !== null && equity(markClose) >= grid.balance * (1 + grid.takeProfit)) stop('take_profit', time, last);
+    if (grid.takeProfit !== null && equity(markClose) >= grid.walletBalance + grid.balance * grid.takeProfit) stop('take_profit', time, last);
+    if (!stopped && time >= entryFrom) shift(time, last);
   }
-  const lastMark = archive.markPriceRows.at(-1)[4];
-  if (stopped) updateDrawdown(lastMark);
-  const finalEquity = equity(lastMark);
-  return { mode: 'historical-paper', symbol, interval: history.interval, from: history.start, to: history.end,
-    grid, stopped, stoppedAt, entries, cycles: journal.filter(trade => trade.reason === 'grid').length, journal,
+  const lastTrade = rows[lastIndex], lastMark = archive.markPriceRows[lastIndex];
+  if (stopped) updateDrawdown(lastMark[4]);
+  const finalEquity = equity(lastMark[4]);
+  const report = { mode: 'forward-paper', symbol, interval: history.interval,
+    from: saved?.from ?? (seedOnly ? lastTrade[0] + duration : history.start), to: lastTrade[0] + duration,
+    grid, levels, shifts, stopped, stoppedAt, entries, cycles: journal.filter(trade => trade.reason === 'grid').length, journal,
     openPositions: [...positions.values()], cash, equity: finalEquity, unrealizedPnl: finalEquity - cash,
-    accountPnl: finalEquity - grid.balance, gridPnl, fees, fundingPaid, maxDrawdown, maxMargin };
+    accountPnl: finalEquity - grid.walletBalance, gridPnl, fees, fundingPaid, maxDrawdown, maxMargin, margin };
+  return { grid, interval: history.interval, cursor: lastTrade[0], lastTrade, lastMark, peak, report };
 }
