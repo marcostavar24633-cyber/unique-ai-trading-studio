@@ -191,22 +191,43 @@ async function xrpSettlement(path) {
     drawdownLimit, cashBaseline: 0, controls, passed: controls.every(control => control.settledPassed) }, null, 2));
 }
 
-async function compareXrpProfiles(paths, profiles, { carryWallet = false } = {}) {
+function xrpWindows(datasets, linkAdjacent) {
+  const barsPerWeek = weekMs / 300_000;
+  return datasets.flatMap(({ snapshot, history }, index) => {
+    const windows = [1, 2, 3].map(week => ({ snapshot, history, week }));
+    const previous = datasets[index - 1]?.history;
+    if (!linkAdjacent || previous?.end !== history.start) return windows;
+
+    const firstWeek = {
+      ...history,
+      start: history.start - weekMs,
+      end: history.start + weekMs,
+      rows: [...previous.rows.slice(-barsPerWeek), ...history.rows.slice(0, barsPerWeek)],
+      markPriceRows: [...previous.markPriceRows.slice(-barsPerWeek), ...history.markPriceRows.slice(0, barsPerWeek)],
+      fundingEvents: [...previous.fundingEvents.filter(event => event.time >= history.start - weekMs),
+        ...history.fundingEvents.filter(event => event.time < history.start + weekMs)],
+    };
+    return [{ snapshot, history: firstWeek, week: 1 }, ...windows];
+  });
+}
+
+async function compareXrpProfiles(paths, profiles, { carryWallet = false, linkAdjacent = false } = {}) {
   const datasets = await Promise.all(paths.map(readXrpStudy));
   datasets.sort((a, b) => a.history.start - b.history.start);
   if (datasets.some(({ history }, index) => index > 0 && history.start < datasets[index - 1].history.end)) {
     throw Error('Снимки XRPUSDT пересекаются.');
   }
+  const windows = xrpWindows(datasets, linkAdjacent);
   const includeSummary = carryWallet || datasets.length > 1 || profiles.some(profile => profile.regime);
   const variants = profiles.map(profile => {
     const wallets = carryWallet ? Object.fromEntries(Object.keys(costs).map(label => [label, base.walletBalance])) : undefined;
-    const controls = datasets.flatMap(({ snapshot, history }) => [1, 2, 3].map(week => {
+    const controls = windows.map(({ snapshot, history, week }) => {
       const row = evaluate(snapshot, history, profile, week, { closeAtEnd: true, wallets });
       if (wallets) {
         for (const label of Object.keys(wallets)) wallets[label] = row[label].closingWallet ?? wallets[label];
       }
       return row;
-    }));
+    });
     const skippedWeeks = controls.filter(row => row.skipped).length;
     const summary = includeSummary ? Object.fromEntries(Object.keys(costs).map(label => {
       const runs = controls.map(row => row[label]).filter(run => !run.rejected);
@@ -275,18 +296,23 @@ async function pooled(directories) {
 
 async function main([directory, flag, ...extra]) {
   const xrpEightStep = { ...fixedXrpProfile, steps: 8, stopLoss: 0.075 };
+  const walletProfiles = [xrpEightStep.fillThroughBps, 25].map(fillThroughBps => ({ ...xrpEightStep, fillThroughBps }));
   const xrpMultiStudies = new Map([
     ['--xrp-stop', [0.05, xrpEightStep.stopLoss, base.stopLoss].map(stopLoss => ({ ...xrpEightStep, stopLoss }))],
     ['--xrp-regime', [xrpEightStep, { ...xrpEightStep, regime: true }]],
     ['--xrp-fills', [0, xrpEightStep.fillThroughBps, 25].map(fillThroughBps => ({ ...xrpEightStep, fillThroughBps }))],
-    ['--xrp-wallet', [xrpEightStep.fillThroughBps, 25].map(fillThroughBps => ({ ...xrpEightStep, fillThroughBps }))],
+    ['--xrp-wallet', walletProfiles],
+    ['--xrp-linked-wallet', walletProfiles],
     ['--xrp-costs', [xrpEightStep.fillThroughBps, 25].flatMap(fillThroughBps =>
       [costs.stress, 0.00175, 0.002, 0.0025, 0.003].map(stressMakerFee =>
         ({ ...xrpEightStep, fillThroughBps, stressMakerFee })))],
   ]);
   if (xrpMultiStudies.has(directory)) {
     if (!flag) throw Error('Для ' + directory + ' укажите один или несколько снимков XRPUSDT.');
-    return compareXrpProfiles([flag, ...extra], xrpMultiStudies.get(directory), { carryWallet: directory === '--xrp-wallet' });
+    const linkAdjacent = directory === '--xrp-linked-wallet';
+    return compareXrpProfiles([flag, ...extra], xrpMultiStudies.get(directory), {
+      carryWallet: directory === '--xrp-wallet' || linkAdjacent, linkAdjacent,
+    });
   }
   const xrpStudies = new Map([
     ['--xrp-holdout', xrpHoldout],
