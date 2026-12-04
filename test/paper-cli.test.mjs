@@ -108,3 +108,34 @@ test('ETH50 CLI rejects a different initial balance without rewriting state', { 
   await assert.rejects(run(), { code: 1 });
   await assert.rejects(stat(path), { code: 'ENOENT' });
 });
+
+test('private runner status distinguishes a stale heartbeat, a failure and an optional invalid sidecar', async t=>{
+  const {createForward}=await import('../trading/forward.mjs');
+  const dir=await mkdtemp(join(tmpdir(),'paper-health-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const path=join(dir,'paper.json');
+  const healthPath=path+'.health.json';
+  await writeFile(path,JSON.stringify(createForward({startedAt:Date.now()-60000})));
+  const report=async()=>JSON.parse((await exec(process.execPath,['scripts/paper-status.mjs',path])).stdout);
+  assert.equal((await report()).runnerHealth.status,'unavailable');
+  const now=Date.now()-1000;
+  const health={version:1,phase:'poll_failed',startedAt:now-600000,updatedAt:now,lastFailureAt:now,
+    lastRestSuccessAt:now-60000,lastCycleSuccessAt:now-60000,streamReady:true,
+    failures:2,consecutiveFailures:1,processed:1,blocked:1,lastCycleOutcome:'processed_bars',
+    privatePayload:'never returned'};
+  await writeFile(healthPath,JSON.stringify(health));
+  const failed=(await report()).runnerHealth;
+  assert.equal(failed.status,'poll_failed');
+  assert.equal(failed.failures,2);
+  assert.equal(failed.lastCycleOutcome,'processed_bars');
+  assert.ok(!('privatePayload' in failed));
+  await writeFile(healthPath,JSON.stringify({...health,phase:'running',updatedAt:now-240000,
+    lastCycleSuccessAt:now-240000,lastRestSuccessAt:now-240000,lastFailureAt:null}));
+  const stale=(await report()).runnerHealth;
+  assert.equal(stale.status,'stale');
+  assert.equal(stale.streamReadyAtLastUpdate,false);
+  await rm(healthPath);
+  await symlink(path,healthPath);
+  assert.equal((await report()).runnerHealth.status,'invalid');
+  assert.equal((await report()).cash,50);
+});

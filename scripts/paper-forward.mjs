@@ -141,10 +141,11 @@ function observeMarket() {
     }
   });
   const timer=setInterval(()=>gate.observe(snapshot()),500);
-  return {allows:time=>gate.allows(time,snapshot()),invalidate(){gate.reset();},close(){clearInterval(timer);stream.close();gate.reset();}};
+  return {snapshot,allows:time=>gate.allows(time,snapshot()),invalidate(){gate.reset();},close(){clearInterval(timer);stream.close();gate.reset();}};
 }
 
-async function poll(statePath, signal, entryAllowed) {
+async function poll(statePath, signal, entryAllowed, recordFetch) {
+  const result={processed:0,blocked:0,lastCycleOutcome:'no_closed_bars'};
   let state = await readState(statePath);
   if (!state) {
     state = createForward({ symbol, interval: '5', strategy: 'base', startedAt: Date.now(), config: { balance: 50 } });
@@ -157,9 +158,12 @@ async function poll(statePath, signal, entryAllowed) {
   while (next <= latest && !signal.aborted) {
     const last = Math.min(latest, next + (requestLimit - lookback - 1) * duration);
     const rows = await requestCandles(next - lookback * duration, last);
+    recordFetch();
     state = await inhibitEntries(statePath, state);
     if(signal.aborted)return;
     let blocked=0;
+    const closedBefore=state.checkpoint.journal.length;
+    const entryBefore=state.checkpoint.position?.entryTime;
     state = advanceForward(state, rows, last + duration, {entryAllowed(time){
       const allowed=entryAllowed(time)===true;
       if(!allowed)blocked++;
@@ -167,9 +171,18 @@ async function poll(statePath, signal, entryAllowed) {
     }});
     if(blocked)log('NO TRADE: свечей без разрешения новых входов: '+blocked);
     await saveState(statePath, state);
+    result.processed+=(last-next)/duration+1;
+    result.blocked+=blocked;
+    if(state.checkpoint.journal.length>closedBefore)result.lastCycleOutcome='closed_trade';
+    else if(result.lastCycleOutcome!=='closed_trade'&&state.checkpoint.position?.entryTime!==entryBefore){
+      result.lastCycleOutcome='opened_position';
+    }else if(result.lastCycleOutcome==='no_closed_bars'){
+      result.lastCycleOutcome='processed_bars';
+    }
     log(`Свечей обработано: ${(last - next) / duration + 1}; последняя: ${new Date(state.lastTime).toISOString()}; сделок: ${state.checkpoint.journal.length}`);
     next = nextForwardTime(state);
   }
+  return result;
 }
 
 async function main(args) {
@@ -192,14 +205,37 @@ async function main(args) {
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
   let observation;
+  const status={version:1,startedAt:Date.now(),lastCycleSuccessAt:null,lastRestSuccessAt:null,
+    lastFailureAt:null,failures:0,consecutiveFailures:0,processed:0,blocked:0,lastCycleOutcome:null};
+  async function publishStatus(phase){
+    if(once)return;
+    const updatedAt=Date.now();
+    const ws=observation?.snapshot();
+    try{
+      await saveState(statePath+'.health.json',{
+        ...status,phase,updatedAt,streamReady:phase!=='stopped'&&ws?.ready===true,
+      });
+    }catch(error){
+      log('Не удалось сохранить статус Paper Trading: '+error.message,true);
+    }
+  }
   try {
     if(!once)observation=observeMarket();
+    await publishStatus('starting');
     while (!controller.signal.aborted) {
       try {
-        await poll(statePath, controller.signal, time=>observation?.allows(time)===true);
+        const result=await poll(statePath,controller.signal,time=>observation?.allows(time)===true,
+          ()=>{status.lastRestSuccessAt=Date.now();});
+        if(controller.signal.aborted)break;
+        Object.assign(status,result,{lastCycleSuccessAt:Date.now(),consecutiveFailures:0});
+        await publishStatus('running');
       } catch (error) {
         observation?.invalidate();
         if (once) throw error;
+        status.failures++;
+        status.consecutiveFailures++;
+        status.lastFailureAt=Date.now();
+        await publishStatus('poll_failed');
         log('NO TRADE: ошибка цикла Paper Trading: '+error.message, true);
       }
       if (once) break;
@@ -211,6 +247,7 @@ async function main(args) {
     }
   } finally {
     observation?.close();
+    await publishStatus('stopped');
     process.off('SIGINT', stop);
     process.off('SIGTERM', stop);
     await lock.close();

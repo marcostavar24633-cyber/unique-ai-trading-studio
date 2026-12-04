@@ -4,6 +4,38 @@ import { createPaper } from '../trading/paper.mjs';
 import { advanceForward, nextForwardTime } from '../trading/forward.mjs';
 import { tradeMetrics } from '../trading/trade-metrics.mjs';
 
+async function readHealth(path){
+  let file;
+  try{
+    file=await open(path+'.health.json',constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+    const info=await file.stat();
+    if(!info.isFile()||info.size>4096)return {status:'invalid'};
+    const data=JSON.parse(await file.readFile('utf8'));
+    const now=Date.now();
+    const times=['lastCycleSuccessAt','lastRestSuccessAt','lastFailureAt'];
+    const counters=['failures','consecutiveFailures','processed','blocked'];
+    if(data?.version!==1||!['starting','running','poll_failed','stopped'].includes(data.phase)||
+      !Number.isSafeInteger(data.startedAt)||data.startedAt<0||!Number.isSafeInteger(data.updatedAt)||
+      data.updatedAt<data.startedAt||data.updatedAt>now||typeof data.streamReady!=='boolean'||
+      ![null,'no_closed_bars','processed_bars','opened_position','closed_trade'].includes(data.lastCycleOutcome)||
+      counters.some(key=>!Number.isSafeInteger(data[key])||data[key]<0)||
+      times.some(key=>data[key]!==null&&(!Number.isSafeInteger(data[key])||
+        data[key]<data.startedAt||data[key]>data.updatedAt))){
+      return {status:'invalid'};
+    }
+    const ageMs=now-data.updatedAt;
+    const status=data.phase==='stopped'?'stopped':ageMs>180000?'stale':data.phase;
+    return {status,updatedAt:new Date(data.updatedAt).toISOString(),ageMs,lastCycleOutcome:data.lastCycleOutcome,
+      streamReadyAtLastUpdate:ageMs<=180000&&data.streamReady&&status!=='stopped',
+      ...Object.fromEntries(times.map(key=>[key,data[key]===null?null:new Date(data[key]).toISOString()])),
+      ...Object.fromEntries(counters.map(key=>[key,data[key]]))};
+  }catch(error){
+    return {status:error.code==='ENOENT'?'unavailable':'invalid'};
+  }finally{
+    await file?.close();
+  }
+}
+
 async function main(path) {
   if (!path) throw new Error('Укажите путь к сохранённой виртуальной сессии');
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -32,6 +64,7 @@ async function main(path) {
   const lastProcessedBarAgeMs = state.lastTime === null ? null : Math.max(0, now - (state.lastTime + barMs));
   const iso = time => new Date(time).toISOString();
   console.log(JSON.stringify({
+    runnerHealth:await readHealth(path),
     mode: 'paper', symbol: state.symbol, strategy: state.strategy, interval: state.interval,
     startedAt: iso(state.startedAt), lastBarOpen: state.lastTime === null ? null : iso(state.lastTime),
     nextBarClose: iso(expected + barMs), closedBarsPending: backlog,
