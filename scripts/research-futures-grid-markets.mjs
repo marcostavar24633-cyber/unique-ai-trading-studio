@@ -1,0 +1,72 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { validateLinearReplay } from '../trading/history-download.mjs';
+import { checkedPlan } from '../trading/futures-grid-market.mjs';
+import { replayFuturesGrid } from '../trading/futures-grid.mjs';
+
+const symbols = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'DOGEUSDT'];
+const weekMs = 7 * 86400000;
+const minCycles = 5;
+const drawdownLimit = 0.10;
+const base = { steps: 6, leverage: 2, balance: 50, walletBalance: 50,
+  spacing: 'arithmetic', reserve: 0.2, stopLoss: 0.15 };
+const modes = ['long', 'short', 'neutral'].flatMap(direction => [false, true].map(trailing => ({ direction, trailing })));
+const costs = { standard: 0.0002, stress: 0.00155 };
+
+function configuration(history, mode, startIndex) {
+  const preceding = history.rows.slice(startIndex - weekMs / 300000, startIndex);
+  const close = preceding.at(-1)[4];
+  const prices = preceding.map(row => row[4]).sort((a, b) => a - b);
+  const quantile = fraction => prices[Math.floor((prices.length - 1) * fraction)];
+  const lower = Math.min(quantile(0.10), close * 0.975);
+  const upper = Math.max(quantile(0.90), close * 1.025);
+  return { ...base, lower, upper, direction: mode.direction,
+    trailing: mode.trailing ? { direction: 'both', min: lower * 0.90, max: upper * 1.10 } : null };
+}
+
+function evaluate(snapshot, history, mode, week) {
+  const from = history.start + week * weekMs;
+  const to = from + weekMs;
+  const first = (from - history.start) / 300000, end = (to - history.start) / 300000;
+  const window = { ...history, start: from, end: to, rows: history.rows.slice(first, end),
+    markPriceRows: history.markPriceRows.slice(first, end),
+    fundingEvents: history.fundingEvents.filter(event => event.time >= from && event.time < to) };
+  const config = configuration(history, mode, first);
+  const results = Object.fromEntries(Object.entries(costs).map(([label, makerFee]) => {
+    let settings;
+    try { ({ settings } = checkedPlan({ ...config, makerFee }, snapshot)); }
+    catch (error) { return [label, { rejected: error.message }]; }
+    const report = replayFuturesGrid(settings, snapshot.instrument, window);
+    return [label, { pnl: report.accountPnl, drawdown: report.maxDrawdown, cycles: report.cycles,
+      stopped: report.stopped, shifts: report.shifts.length }];
+  }));
+  return { mode, from, to, lower: config.lower, upper: config.upper, ...results };
+}
+
+function passes(result) {
+  return [result.standard, result.stress].every(run =>
+    run.pnl > 0 && run.drawdown <= drawdownLimit && run.cycles >= minCycles && !run.stopped);
+}
+
+async function main([directory]) {
+  if (!directory) throw Error('Укажите каталог снимков BTCUSDT.json, ETHUSDT.json, SOLUSDT.json, XRPUSDT.json, DOGEUSDT.json.');
+  const markets = [];
+  let commonStart;
+  for (const symbol of symbols) {
+    const snapshot = JSON.parse(await readFile(join(directory, symbol + '.json'), 'utf8'));
+    const { archive: history } = validateLinearReplay(snapshot.history);
+    commonStart ??= history.start;
+    if (history.symbol !== symbol || history.interval !== '5m' || history.start !== commonStart ||
+        history.end - history.start !== 4 * weekMs) throw Error('Ожидаются четыре общие недели Bybit Linear с интервалом 5m.');
+    const calibration = modes.map(mode => evaluate(snapshot, history, mode, 1));
+    const selected = calibration.filter(passes).sort((a, b) => b.stress.pnl - a.stress.pnl)[0] ?? null;
+    const controls = selected ? [2, 3].map(week => evaluate(snapshot, history, selected.mode, week)) : [];
+    markets.push({ symbol, calibration, selected, controls, passed: controls.length === 2 && controls.every(passes) });
+  }
+  console.log(JSON.stringify({ base, costs, minCycles, drawdownLimit, cashBaseline: 0, markets }, null, 2));
+}
+
+main(process.argv.slice(2)).catch(error => {
+  console.error(error.message);
+  process.exitCode = 1;
+});
