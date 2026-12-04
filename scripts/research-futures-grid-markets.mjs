@@ -49,6 +49,7 @@ function configuration(history, mode, startIndex) {
   const lower = Math.min(quantile(fraction), close * 0.975);
   const upper = Math.max(quantile(1 - fraction), close * 1.025);
   return { ...base, steps: mode.steps ?? base.steps, leverage: mode.leverage ?? base.leverage,
+    stopLoss: mode.stopLoss ?? base.stopLoss,
     lower, upper, direction,
     maxOpenNotional: mode.maxOpenNotional, impulsePause: mode.impulsePause, fillThroughBps: mode.fillThroughBps,
     trailing: mode.trailing ? { direction: 'both', min: lower * 0.90, max: upper * 1.10 } : null };
@@ -243,6 +244,8 @@ async function main([directory, flag, ...extra]) {
       [4, base.steps, 8].map(steps => ({ ...fixedXrpProfile, steps })))],
     ['--xrp-range', path => compareXrpProfiles(path,
       [0.05, fixedXrpProfile.quantile, 0.20].map(quantile => ({ ...fixedXrpProfile, steps: 8, quantile })))],
+    ['--xrp-stop', path => compareXrpProfiles(path,
+      [0.05, 0.075, base.stopLoss].map(stopLoss => ({ ...fixedXrpProfile, steps: 8, stopLoss })))],
   ]);
   if (xrpStudies.has(directory)) {
     if (!flag || extra.length) throw Error('Для ' + directory + ' укажите путь к одному снимку XRPUSDT.');
