@@ -142,7 +142,47 @@ function passes(result) {
     run.pnl > 0 && run.drawdown <= drawdownLimit && run.cycles >= minCycles && !run.stopped);
 }
 
+async function pooled(directories) {
+  if (directories.length < 2) throw Error('Для --pooled передайте минимум два каталога.');
+  const markets = [];
+  const variants = modes.map(mode => ({ ...mode, quantile: 0.10, maxOpenNotional: 35,
+    impulsePause: { range: 0.02, calmBars: 2 }, fillThroughBps: 10 }));
+  for (const symbol of dailySymbols) {
+    const datasets = [];
+    for (const directory of directories) {
+      const snapshot = JSON.parse(await readFile(join(directory, symbol + '.json'), 'utf8'));
+      const { archive: history } = validateLinearReplay(snapshot.history);
+      if (history.symbol !== symbol || history.interval !== '5m' || history.end - history.start !== 4 * weekMs) {
+        throw Error('Ожидаются четырёхнедельные снимки по 5 минут для ' + symbol);
+      }
+      datasets.push({ snapshot, history });
+    }
+    datasets.sort((a, b) => a.history.start - b.history.start);
+    if (datasets.some(({ history }, index) => index > 0 && history.start < datasets[index - 1].history.end)) {
+      throw Error('Окна пересекаются: ' + symbol);
+    }
+    const first = datasets[0];
+    const calibration = variants.map(mode => evaluate(first.snapshot, first.history, mode, 1));
+    const selected = calibration.filter(passes).sort((a, b) => b.stress.pnl - a.stress.pnl)[0] ?? null;
+    const controls = selected ? datasets.flatMap(({ snapshot, history }, index) =>
+      (index === 0 ? [2, 3] : [1, 2, 3]).map(week => evaluate(snapshot, history, selected.mode, week))) : [];
+    const eligible = controls.filter(row => !row.standard.rejected && !row.stress.rejected);
+    const summary = Object.fromEntries(Object.keys(costs).map(key => {
+      const runs = eligible.map(row => row[key]);
+      return [key, { pnl: runs.reduce((sum, run) => sum + run.pnl, 0),
+        positiveWeeks: runs.filter(run => run.pnl > 0).length,
+        worstWeek: runs.length ? Math.min(...runs.map(run => run.pnl)) : null,
+        maxWeeklyDrawdown: Math.max(0, ...runs.map(run => run.drawdown)),
+        stops: runs.filter(run => run.stopped).length }];
+    }));
+    markets.push({ symbol, calibration, selected, controls, eligibleWeeks: eligible.length, summary,
+      passed: !!selected && controls.length > 0 && controls.every(passes) });
+  }
+  console.log(JSON.stringify({ base, costs, minCycles, drawdownLimit, cashBaseline: 0, markets }, null, 2));
+}
+
 async function main([directory, flag, ...extra]) {
+  if (directory === '--pooled') return pooled([flag, ...extra].filter(Boolean));
   const guardStudy = flag === '--guards';
   const regime = flag === '--regime';
   const expanded = flag === '--expanded';
