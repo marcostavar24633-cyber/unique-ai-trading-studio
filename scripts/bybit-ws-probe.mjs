@@ -2,11 +2,14 @@
 import {connectBybitMarket} from '../trading/bybit-ws.mjs';
 import {createLiveTrades} from '../trading/live-trades.mjs';
 const category=process.argv[2]??'spot';
-if(!['spot','linear'].includes(category)||process.argv.length>3)throw Error('Usage: node scripts/bybit-ws-probe.mjs [spot|linear]');
+const symbol=process.argv[3]??'BTCUSDT';
+if(!['spot','linear'].includes(category)||!/^[A-Z0-9]+USDT$/.test(symbol)||process.argv.length>4){
+  throw Error('Usage: node scripts/bybit-ws-probe.mjs [spot|linear] [SYMBOLUSDT]');
+}
 if(typeof globalThis.WebSocket!=='function')throw Error('Native WebSocket required (Node 22+)');
 let socket,stream,deadline,firstGeneration=null,forced=false,finished=false;
 const observed=new Map();
-let tape=createLiveTrades('BTCUSDT');
+let tape=createLiveTrades(symbol);
 const Native=globalThis.WebSocket;
 class ObservedSocket extends Native {
   constructor(url){super(url);socket=this;}
@@ -14,7 +17,7 @@ class ObservedSocket extends Native {
 function finish(ok,reason){
   if(finished)return;
   finished=true;clearTimeout(deadline);
-  console.log(JSON.stringify({ok,category,reason,generations:[...observed.entries()].map(([generation,topics])=>({generation,topics:[...topics]}))}));
+  console.log(JSON.stringify({ok,category,symbol,reason,generations:[...observed.entries()].map(([generation,topics])=>({generation,topics:[...topics]}))}));
   process.exitCode=ok?0:1;
   stream?.close();
 }
@@ -30,10 +33,10 @@ function evaluate(generation){
 }
 deadline=setTimeout(()=>finish(false,'deadline exceeded; public feed or reconnect unverified'),120000);
 try{
-  stream=connectBybitMarket({category,symbol:'BTCUSDT',WebSocketImpl:ObservedSocket,
+  stream=connectBybitMarket({category,symbol,WebSocketImpl:ObservedSocket,
     onStatus(status){
       console.log(JSON.stringify(status));
-      if(status.state==='connecting')tape=createLiveTrades('BTCUSDT');
+      if(status.state==='connecting')tape=createLiveTrades(symbol);
       if(status.state==='ready'){
         const topics=observed.get(status.generation)??new Set();
         topics.add('ready');observed.set(status.generation,topics);evaluate(status.generation);
