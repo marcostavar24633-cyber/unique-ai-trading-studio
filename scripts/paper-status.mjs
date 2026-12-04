@@ -1,4 +1,5 @@
-import { open } from 'node:fs/promises';
+import { link, mkdtemp, open, rm } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { constants } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { createPaper } from '../trading/paper.mjs';
@@ -63,6 +64,33 @@ async function readCheckpoint(path) {
   return state;
 }
 
+async function snapshotCheckpoint(source, destination) {
+  const state = await readCheckpoint(source);
+  const target = resolve(destination);
+  const parent = dirname(target);
+  const staging = await mkdtemp(join(parent, '.eth50-snapshot-'));
+  const temporary = join(staging, 'checkpoint.json');
+  try {
+    const file = await open(temporary, 'wx', 0o600);
+    try {
+      await file.writeFile(`${JSON.stringify(state)}\n`);
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+    await link(temporary, target);
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
+  const directory = await open(parent, 'r');
+  try {
+    await directory.sync();
+  } finally {
+    await directory.close();
+  }
+  console.log(JSON.stringify({ ok: true }));
+}
+
 async function compareCheckpoints(beforePath, afterPath) {
   const [before, after] = await Promise.all([readCheckpoint(beforePath), readCheckpoint(afterPath)]);
   const issues = [];
@@ -94,17 +122,18 @@ async function compareCheckpoints(beforePath, afterPath) {
 }
 
 async function main(args) {
-  const usage = 'node scripts/paper-status.mjs [--check] STATE | --compare BEFORE AFTER';
+  const usage = 'node scripts/paper-status.mjs [--check] STATE | --compare BEFORE AFTER | --snapshot SOURCE DESTINATION';
   if (args.length === 1 && args[0] === '--help') {
     console.log(usage);
     return;
   }
-  if (args[0] === '--compare') {
-    const [, before, after] = args;
-    if (args.length !== 3 || !before || !after || before.startsWith('--') || after.startsWith('--')) {
+  if (args[0] === '--compare' || args[0] === '--snapshot') {
+    const [mode, first, second] = args;
+    if (args.length !== 3 || !first || !second || first.startsWith('--') || second.startsWith('--')) {
       throw new Error(usage);
     }
-    await compareCheckpoints(before, after);
+    if (mode === '--compare') await compareCheckpoints(first, second);
+    else await snapshotCheckpoint(first, second);
     return;
   }
   const check = args[0] === '--check';

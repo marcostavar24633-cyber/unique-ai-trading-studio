@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -553,4 +553,32 @@ test('ETH50 reports missing storage during polling without resetting the session
   assert.equal(health.failures, 1);
   await assert.rejects(stat(path), { code: 'ENOENT' });
   assert.equal(JSON.parse(await readFile(path + '.backup', 'utf8')).config.balance, 50);
+});
+
+test('ETH50 snapshots validate the checkpoint and publish a private copy without replacing files', {
+  skip: process.platform !== 'linux',
+}, async t => {
+  const { createForward } = await import('../trading/forward.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'paper-snapshot-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'paper.json');
+  const target = join(dir, 'copy.json');
+  const snapshot = () => exec(process.execPath, ['scripts/paper-status.mjs', '--snapshot', path, target]);
+  await writeFile(path, 'invalid');
+  await assert.rejects(snapshot(), { code: 1 });
+  assert.deepEqual(await readdir(dir), ['paper.json']);
+
+  const state = createForward({ startedAt: Date.now() - 3_600_000 });
+  await writeFile(path, JSON.stringify(state));
+  await symlink(path, target);
+  await assert.rejects(snapshot(), { code: 1 });
+  assert.equal(await readFile(path, 'utf8'), JSON.stringify(state));
+  await rm(target);
+
+  const attempts = await Promise.allSettled([snapshot(), snapshot()]);
+  assert.equal(attempts.filter(result => result.status === 'fulfilled').length, 1);
+  assert.equal(attempts.find(result => result.status === 'rejected').reason.code, 1);
+  assert.equal((await stat(target)).mode & 0o777, 0o600);
+  assert.deepEqual(JSON.parse(await readFile(target, 'utf8')), state);
+  assert.deepEqual((await readdir(dir)).sort(), ['copy.json', 'paper.json']);
 });

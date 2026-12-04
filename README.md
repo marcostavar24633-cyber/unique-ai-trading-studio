@@ -354,7 +354,7 @@ SIGTERM. Если в этот момент выполняется REST-запр�
 ```sh
 snapshot_dir=$(mktemp -d)
 state=/var/lib/eth50-paper/eth50.json
-sudo install -m 0600 "$state" "$snapshot_dir/before.json"
+sudo node scripts/paper-status.mjs --snapshot "$state" "$snapshot_dir/before.json"
 sudo systemctl restart eth50-paper.service
 # Дождитесь восстановления опроса и закрытия новой свечи.
 sudo node scripts/paper-status.mjs --compare "$snapshot_dir/before.json" "$state"
@@ -364,7 +364,10 @@ sudo node scripts/paper-status.mjs --compare "$snapshot_dir/before.json" "$state
 `barsAdvanced` показывает число добавленных пятиминутных свечей. Ноль означает,
 что догрузку ещё не удалось наблюдать. Код 2 указывает на расхождение, код 1 —
 на ошибку чтения или проверки файла. Вывод содержит только итог сравнения
-и счётчики. Копию контрольной точки храните приватно.
+и счётчики. Команда `--snapshot` проверяет исходную контрольную точку и
+создаёт копию с правами 0600 в существующем каталоге. Укажите свободное
+имя файла. Для восстановления после потери диска храните резервную копию
+отдельно от диска runner и ограничьте к ней доступ.
 
 ### Сводка за 72 часа Paper Trading
 
