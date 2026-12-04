@@ -171,7 +171,10 @@ async function main([mode, ...args]) {
   const [config, snapshot] = await Promise.all(args.slice(0, 2).map(readJson));
   const { grid, settings } = checkedPlan(config, snapshot);
   if (step) return withGridLock(args[2], async (path, state) => {
-    const updated = advanceFuturesGrid(grid, snapshot.history, state);
+    // Captured candles have no pre-open order book or ticker admission.
+    const updated = advanceFuturesGrid(grid, snapshot.history, state, {
+      entryAdmitted: () => !grid.liquidityCheck,
+    });
     if (!state || updated.cursor !== state.cursor) await commitCheckpoint(path, updated);
     console.log(JSON.stringify(updated.report, null, 2));
   });

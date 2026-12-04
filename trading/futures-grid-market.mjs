@@ -20,7 +20,10 @@ export async function marketRules(symbol, signal) {
   return { instrument, risk };
 }
 
-export function checkedPlan(config, { instrument, risk }) {
+export function checkedPlan(config, { instrument, risk, history }) {
+  if (history && history.symbol !== instrument?.symbol) {
+    throw new RangeError('История относится к другому инструменту.');
+  }
   const maintenanceRate = Number(risk?.maintenanceMargin);
   const riskLimit = Number(risk?.riskLimitValue);
   if (!instrument || risk?.symbol !== instrument.symbol || risk?.isLowestRisk !== 1 ||

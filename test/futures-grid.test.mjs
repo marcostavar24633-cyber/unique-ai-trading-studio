@@ -1,5 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { checkedPlan } from '../trading/futures-grid-market.mjs';
 import { advanceFuturesGrid, planFuturesGrid, replayFuturesGrid } from '../trading/futures-grid.mjs';
 
 const symbol = 'TESTUSDT';
@@ -214,4 +221,44 @@ test('a bounded replay can close residual lots at the last trade close with fees
   assert.equal(closed.journal[0].exit, 102 * (1 - closed.grid.slippage));
   assert(closed.accountPnl < open.accountPnl);
   assert.equal(closed.gridPnl, 0);
+});
+
+test('paper-step requires liquidity admission for entries and still closes saved positions', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'grid-paper-step-'));
+  try {
+    const cli = fileURLToPath(new URL('../scripts/futures-grid.mjs', import.meta.url));
+    const configPath = join(dir, 'config.json');
+    const snapshotPath = join(dir, 'snapshot.json');
+    const statePath = join(dir, 'state.json');
+    const options = { ...config, liquidityCheck: true };
+    const bars = [[103, 104, 102, 103], [103, 104, 99, 102], [102, 106, 94, 105]];
+    const snapshot = { instrument, history: history(bars),
+      risk: { symbol, isLowestRisk: 1, maintenanceMargin: '0.05', maxLeverage: '10', riskLimitValue: '10000' } };
+    writeFileSync(configPath, JSON.stringify(options));
+    const args = [cli, 'paper-step', configPath, snapshotPath, statePath];
+    const step = () => JSON.parse(execFileSync(process.execPath, args, { encoding: 'utf8' }));
+
+    writeFileSync(snapshotPath, JSON.stringify({ ...snapshot, history: { ...snapshot.history, symbol: 'OTHERUSDT' } }));
+    const wrongSymbol = spawnSync(process.execPath, [cli, 'plan', configPath, snapshotPath], { encoding: 'utf8' });
+    assert.equal(wrongSymbol.status, 1);
+    assert.match(wrongSymbol.stderr, /другому инструменту/);
+
+    writeFileSync(snapshotPath, JSON.stringify(snapshot));
+    const initial = step();
+    assert.equal(initial.entries, 0);
+    assert.equal(initial.liquidityBlockedBars, 2);
+
+    const { grid } = checkedPlan(options, snapshot);
+    const state = advanceFuturesGrid(grid, history(bars.slice(0, 2)), null, { entryAdmitted: () => true });
+    const sha256 = createHash('sha256').update(JSON.stringify(state)).digest('hex');
+    writeFileSync(statePath, JSON.stringify({ version: 1, state, sha256 }));
+    const resumed = step();
+    assert.equal(resumed.entries, 1);
+    assert.equal(resumed.liquidityBlockedBars, 1);
+    assert.equal(resumed.cycles, 1);
+    assert.equal(resumed.openPositions.length, 0);
+    assert.deepEqual(step(), resumed);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
