@@ -184,10 +184,9 @@ async function xrpSettlement(path) {
     drawdownLimit, cashBaseline: 0, controls, passed: controls.every(control => control.settledPassed) }, null, 2));
 }
 
-async function xrpExposure(path) {
+async function compareXrpProfiles(path, profiles) {
   const { snapshot, history } = await readXrpStudy(path);
-  const variants = [15, 25, fixedXrpProfile.maxOpenNotional].map(maxOpenNotional => {
-    const profile = { ...fixedXrpProfile, maxOpenNotional };
+  const variants = profiles.map(profile => {
     const controls = [1, 2, 3].map(week =>
       evaluate(snapshot, history, profile, week, { closeAtEnd: true }));
     return { profile, controls, passedWeeks: controls.filter(passes).length, passed: controls.every(passes) };
@@ -236,7 +235,12 @@ async function pooled(directories) {
 
 async function main([directory, flag, ...extra]) {
   const xrpStudies = new Map([
-    ['--xrp-holdout', xrpHoldout], ['--xrp-settlement', xrpSettlement], ['--xrp-exposure', xrpExposure],
+    ['--xrp-holdout', xrpHoldout],
+    ['--xrp-settlement', xrpSettlement],
+    ['--xrp-exposure', path => compareXrpProfiles(path,
+      [15, 25, fixedXrpProfile.maxOpenNotional].map(maxOpenNotional => ({ ...fixedXrpProfile, maxOpenNotional })))],
+    ['--xrp-density', path => compareXrpProfiles(path,
+      [4, base.steps, 8].map(steps => ({ ...fixedXrpProfile, steps })))],
   ]);
   if (xrpStudies.has(directory)) {
     if (!flag || extra.length) throw Error('Для ' + directory + ' укажите путь к одному снимку XRPUSDT.');
