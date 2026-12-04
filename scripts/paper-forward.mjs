@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import { constants } from 'node:fs';
 import { lstat, mkdir, mkdtemp, open, realpath, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -10,6 +9,7 @@ import { lookback } from '../trading/strategies.mjs';
 import { connectBybitMarket } from '../trading/bybit-ws.mjs';
 import { createLiveTrades } from '../trading/live-trades.mjs';
 import { createLiveEntryGate } from '../trading/live-entry-gate.mjs';
+import { acquirePaperLock } from './paper-lock.mjs';
 
 const duration = 5 * 60 * 1000;
 const pollInterval = 60 * 1000;
@@ -19,27 +19,6 @@ const publicKline = 'https://api.bybit.com/v5/market/kline';
 
 function log(message, error = false) {
   (error ? console.error : console.log)(`${new Date().toISOString()} ${message}`);
-}
-
-async function acquireLock(statePath) {
-  const file = await open(`${statePath}.lock`, constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
-  try {
-    if (!(await file.stat()).isFile()) throw new Error('Путь блокировки должен вести к обычному файлу');
-    // Descriptor 3 is a duplicate of the parent's open file description, which retains the kernel lock.
-    const result = spawnSync('flock', ['-n', '-E', '75', '3'], {
-      stdio: ['ignore', 'ignore', 'pipe', file.fd], encoding: 'utf8',
-    });
-    if (result.error) {
-      if (result.error.code === 'ENOENT') throw new Error('Для запуска требуется flock из util-linux');
-      throw result.error;
-    }
-    if (result.status === 75) throw new Error('Этот файл состояния уже используется другим процессом');
-    if (result.status !== 0) throw new Error(`Не удалось заблокировать состояние: ${result.stderr.trim()}`);
-    return file;
-  } catch (error) {
-    await file.close();
-    throw error;
-  }
 }
 
 async function readState(statePath) {
@@ -234,7 +213,7 @@ async function main(args) {
   const parent = dirname(requested);
   await mkdir(parent, { recursive: true, mode: 0o700 });
   const statePath = join(await realpath(parent), basename(requested));
-  const lock = await acquireLock(statePath);
+  const lock = await acquirePaperLock(statePath);
   const controller = new AbortController();
   const stop = () => controller.abort();
   process.once('SIGINT', stop);

@@ -582,3 +582,41 @@ test('ETH50 snapshots validate the checkpoint and publish a private copy without
   assert.deepEqual(JSON.parse(await readFile(target, 'utf8')), state);
   assert.deepEqual((await readdir(dir)).sort(), ['copy.json', 'paper.json']);
 });
+
+test('ETH50 restores a missing checkpoint under the runner lock and preserves existing files', {
+  skip: process.platform !== 'linux',
+  timeout: 5000,
+}, async t => {
+  const { createForward } = await import('../trading/forward.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'paper-restore-'));
+  const path = join(dir, 'paper.json');
+  const backup = join(dir, 'backup.json');
+  const state = createForward({ startedAt: Date.now() - 3_600_000 });
+  await writeFile(backup, JSON.stringify(state));
+  await writeFile(path + '.health.json', '{}');
+  const holder = spawn('flock', ['-n', '-F', path + '.lock', process.execPath, '-e',
+    'console.log("locked"); setInterval(() => {}, 1000)'], { stdio: ['ignore', 'pipe', 'ignore'] });
+  const closed = once(holder, 'close');
+  t.after(async () => {
+    holder.kill('SIGKILL');
+    await closed;
+    await rm(dir, { recursive: true, force: true });
+  });
+  const [message] = await once(holder.stdout, 'data');
+  assert.match(String(message), /locked/);
+  const restore = () => exec(process.execPath, ['scripts/paper-status.mjs', '--restore', backup, path]);
+  await assert.rejects(restore(), error => error.code === 1 && /уже используется/.test(error.stderr));
+  await assert.rejects(stat(path), { code: 'ENOENT' });
+
+  holder.kill('SIGTERM');
+  await closed;
+  await restore();
+  assert.equal((await stat(path)).mode & 0o777, 0o600);
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), state);
+  assert.equal(await readFile(path + '.health.json', 'utf8'), '{}');
+
+  await writeFile(backup, JSON.stringify(createForward({ startedAt: state.startedAt - 1 })));
+  await assert.rejects(restore(), { code: 1 });
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), state);
+  await exec('flock', ['-n', path + '.lock', 'true']);
+});

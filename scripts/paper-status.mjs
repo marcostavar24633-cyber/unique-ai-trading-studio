@@ -1,10 +1,11 @@
-import { link, mkdtemp, open, rm } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { link, mkdtemp, open, realpath, rm, stat } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
 import { constants } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { createPaper } from '../trading/paper.mjs';
 import { advanceForward, nextForwardTime } from '../trading/forward.mjs';
 import { tradeMetrics } from '../trading/trade-metrics.mjs';
+import { acquirePaperLock } from './paper-lock.mjs';
 
 const barMs = 5 * 60_000;
 
@@ -64,9 +65,7 @@ async function readCheckpoint(path) {
   return state;
 }
 
-async function snapshotCheckpoint(source, destination) {
-  const state = await readCheckpoint(source);
-  const target = resolve(destination);
+async function publishCheckpoint(state, target, owner) {
   const parent = dirname(target);
   const staging = await mkdtemp(join(parent, '.eth50-snapshot-'));
   const temporary = join(staging, 'checkpoint.json');
@@ -74,6 +73,7 @@ async function snapshotCheckpoint(source, destination) {
     const file = await open(temporary, 'wx', 0o600);
     try {
       await file.writeFile(`${JSON.stringify(state)}\n`);
+      if (owner) await file.chown(owner.uid, owner.gid);
       await file.sync();
     } finally {
       await file.close();
@@ -88,7 +88,18 @@ async function snapshotCheckpoint(source, destination) {
   } finally {
     await directory.close();
   }
-  console.log(JSON.stringify({ ok: true }));
+}
+
+async function restoreCheckpoint(state, target) {
+  const parent = await realpath(dirname(target));
+  const canonicalTarget = join(parent, basename(target));
+  const owner = process.getuid?.() === 0 ? await stat(parent) : undefined;
+  const lock = await acquirePaperLock(canonicalTarget, owner);
+  try {
+    await publishCheckpoint(state, canonicalTarget, owner);
+  } finally {
+    await lock.close();
+  }
 }
 
 async function compareCheckpoints(beforePath, afterPath) {
@@ -122,18 +133,25 @@ async function compareCheckpoints(beforePath, afterPath) {
 }
 
 async function main(args) {
-  const usage = 'node scripts/paper-status.mjs [--check] STATE | --compare BEFORE AFTER | --snapshot SOURCE DESTINATION';
+  const usage = 'node scripts/paper-status.mjs [--check] STATE | --compare BEFORE AFTER | --snapshot SOURCE DESTINATION | --restore BACKUP STATE';
   if (args.length === 1 && args[0] === '--help') {
     console.log(usage);
     return;
   }
-  if (args[0] === '--compare' || args[0] === '--snapshot') {
+  if (['--compare', '--snapshot', '--restore'].includes(args[0])) {
     const [mode, first, second] = args;
     if (args.length !== 3 || !first || !second || first.startsWith('--') || second.startsWith('--')) {
       throw new Error(usage);
     }
-    if (mode === '--compare') await compareCheckpoints(first, second);
-    else await snapshotCheckpoint(first, second);
+    if (mode === '--compare') {
+      await compareCheckpoints(first, second);
+    } else {
+      const state = await readCheckpoint(first);
+      const target = resolve(second);
+      if (mode === '--restore') await restoreCheckpoint(state, target);
+      else await publishCheckpoint(state, target);
+      console.log(JSON.stringify({ ok: true }));
+    }
     return;
   }
   const check = args[0] === '--check';
