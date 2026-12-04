@@ -241,6 +241,8 @@ async function main([directory, flag, ...extra]) {
       [15, 25, fixedXrpProfile.maxOpenNotional].map(maxOpenNotional => ({ ...fixedXrpProfile, maxOpenNotional })))],
     ['--xrp-density', path => compareXrpProfiles(path,
       [4, base.steps, 8].map(steps => ({ ...fixedXrpProfile, steps })))],
+    ['--xrp-range', path => compareXrpProfiles(path,
+      [0.05, fixedXrpProfile.quantile, 0.20].map(quantile => ({ ...fixedXrpProfile, steps: 8, quantile })))],
   ]);
   if (xrpStudies.has(directory)) {
     if (!flag || extra.length) throw Error('Для ' + directory + ' укажите путь к одному снимку XRPUSDT.');
