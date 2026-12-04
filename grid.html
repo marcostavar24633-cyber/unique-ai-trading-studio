@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Фьючерсная сетка · Treding</title>
+<style>
+[hidden]{display:none!important}:root{color-scheme:dark;font:16px system-ui,sans-serif;background:#101018;color:#f0edf8}*{box-sizing:border-box}body{margin:0}header,main{max-width:1220px;margin:auto;padding:20px}header{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid #342e48}h1{font-size:clamp(22px,4vw,36px);margin:0}h2{font-size:18px;margin:0 0 15px}p{line-height:1.55}.muted{color:#bcb3d0}a{color:#cabaff}main{display:grid;grid-template-columns:minmax(290px,380px) minmax(0,1fr);gap:18px;align-items:start}.panel{background:#1b1927;border:1px solid #342e48;border-radius:14px;padding:18px;min-width:0}.fields,.metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}label,dt{font-size:14px;color:#cbc1de}input,select,button{display:block;width:100%;margin-top:5px;border:1px solid #54466e;border-radius:8px;padding:9px 10px;background:#232035;color:#f5efff;font:inherit;min-width:0}button{background:#6849ac;cursor:pointer;font-weight:650}button:disabled{opacity:.55;cursor:default}:focus-visible{outline:2px solid #d5c1ff;outline-offset:2px}.full{grid-column:1/-1}.controls{display:grid;gap:10px}details{margin:13px 0}summary{cursor:pointer}.results{display:grid;gap:15px}.metrics div{background:#242036;border-radius:9px;padding:12px;margin:0}dd{font-size:20px;margin:5px 0 0;font-variant-numeric:tabular-nums}.table{overflow:auto;max-height:300px}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:14px}th,td{text-align:left;padding:9px;border-bottom:1px solid #342e48;white-space:nowrap}th{position:sticky;top:0;background:#1b1927}#status{min-height:1.5em;margin:10px 0 0}canvas{width:100%;height:220px;display:block}@media(max-width:750px){main{grid-template-columns:1fr;padding:12px}header{padding:14px}.panel{padding:14px}}
+</style>
+<script type="module" src="./grid-ui.mjs"></script>
+</head>
+<body>
+<header><h1>Фьючерсная сетка</h1><a href="./">Терминал Treding</a></header>
+<main>
+<section class="panel" aria-labelledby="settings">
+<h2 id="settings">Настройки Paper Grid</h2>
+<form id="settingsForm">
+<div class="fields">
+<label>Контракт Bybit Linear<input name="symbol" value="ESPORTSUSDT" pattern="[A-Za-z0-9]+[Uu][Ss][Dd][Tt]" required></label>
+<label>Дней истории<input name="days" type="number" value="7" min="1" max="90" required></label>
+<label>Нижняя цена<input name="lower" type="number" step="any" min="0" value="0.009" required></label>
+<label>Верхняя цена<input name="upper" type="number" step="any" min="0" value="0.011" required></label>
+<label>Шагов<input name="steps" type="number" min="2" max="400" value="15" required></label>
+<label>Плечо<input name="leverage" type="number" step="0.01" min="1" value="3" required></label>
+<label>Бюджет сетки, USDT<input name="balance" type="number" step="any" min="0" value="50" required></label>
+<label>Кросс-баланс, USDT<input name="walletBalance" type="number" step="any" min="0" value="50" required></label>
+<label>Направление<select name="direction"><option value="long">Long</option><option value="short">Short</option><option value="neutral">Neutral</option></select></label>
+<label>Тип сетки<select name="spacing"><option value="arithmetic">Арифметическая</option><option value="geometric">Геометрическая</option></select></label>
+</div>
+<details>
+<summary>Защита, издержки и сдвиг</summary>
+<div class="fields">
+<label>Резерв, %<input name="reserve" type="number" step="any" min="0" max="99" value="20"></label>
+<label>Пауза, шагов за границей<input name="breakoutPauseSteps" type="number" min="1" max="400" value="2"></label>
+<label>Stop Loss, % бюджета<input name="stopLoss" type="number" step="any" min="0" max="99" value="20"></label>
+<label>Take Profit, % бюджета<input name="takeProfit" type="number" step="any" min="0" placeholder="По желанию"></label>
+<label>Maker, %<input name="makerFee" type="number" step="any" min="0" value="0.02"></label>
+<label>Taker, %<input name="takerFee" type="number" step="any" min="0" value="0.055"></label>
+<label>Проскальзывание, %<input name="slippage" type="number" step="any" min="0" value="0.1"></label>
+<label>Скользящая сетка<select name="trailing"><option value="">Выкл.</option><option value="both" selected>В обе стороны</option><option value="up">Вверх</option><option value="down">Вниз</option></select></label>
+<label>Предел сдвига снизу<input name="trailingMin" type="number" step="any" min="0" value="0.008"></label>
+<label>Предел сдвига сверху<input name="trailingMax" type="number" step="any" min="0" value="0.012"></label>
+</div></details>
+<div class="controls">
+<label>Снимок Bybit или отчёт CLI (JSON)<input id="snapshotFile" type="file" accept=".json,application/json"></label>
+<button id="runGrid">Запустить исторический прогон</button>
+<button id="cancelGrid" type="button" hidden>Отменить загрузку</button>
+</div></form>
+<p id="status" role="status" class="muted">Свечи 5 мин, Mark Price и funding. Файлы обрабатываются в браузере.</p>
+</section>
+<section class="results" aria-label="Результаты">
+<section class="panel">
+<h2 id="reportTitle">Отчёт</h2><p id="reportInfo" class="muted">Запустите прогон или откройте JSON отчёта, полученный через paper-status.</p>
+<dl class="metrics" id="metrics"></dl>
+<canvas id="gridChart" aria-label="Закрытия свечей и крайние уровни сетки" role="img" hidden></canvas>
+<button type="button" id="exportGrid" disabled>Скачать отчёт JSON</button>
+</section>
+<section class="panel" id="gridDetails" hidden>
+<details open><summary>Текущие уровни</summary><div class="table"><table><thead><tr><th>Уровень</th><th>Цена</th></tr></thead><tbody id="levels"></tbody></table></div></details>
+<details open><summary>Открытые позиции</summary><div class="table"><table><thead><tr><th>Сторона</th><th>Вход</th><th>Цель</th><th>Маржа с резервом комиссий</th></tr></thead><tbody id="positions"></tbody></table></div></details>
+<details><summary>Сделки</summary><div class="table"><table><thead><tr><th>Время</th><th>Вход</th><th>Выход</th><th>Причина</th><th>P/L</th></tr></thead><tbody id="journal"></tbody></table></div></details>
+<details><summary>Паузы и сдвиги</summary><div class="table"><table><thead><tr><th>Время</th><th>Событие</th><th>Уровень</th></tr></thead><tbody id="events"></tbody></table></div></details>
+</section>
+</section>
+</main>
+</body>
+</html>

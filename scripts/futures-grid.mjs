@@ -5,43 +5,10 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { acquirePaperLock } from './paper-lock.mjs';
 import { downloadLinearResearchHistory, validateLinearReplay } from '../trading/history-download.mjs';
-import { advanceFuturesGrid, planFuturesGrid, replayFuturesGrid, sameFuturesGrid } from '../trading/futures-grid.mjs';
+import { advanceFuturesGrid, replayFuturesGrid, sameFuturesGrid } from '../trading/futures-grid.mjs';
+import { checkedPlan, marketRules } from '../trading/futures-grid-market.mjs';
 
 const readJson = async path => JSON.parse(await readFile(path, 'utf8'));
-
-async function marketRow(endpoint, symbol, predicate) {
-  const url = new URL('https://api.bybit.com/v5/market/' + endpoint);
-  url.search = new URLSearchParams({ category: 'linear', symbol });
-  const response = await fetch(url, { signal: AbortSignal.timeout(15000), redirect: 'error' });
-  if (!response.ok) throw Error(`Bybit ${endpoint}: HTTP ${response.status}`);
-  const body = await response.json();
-  const row = body.retCode === 0 && body.result?.category === 'linear' &&
-    Array.isArray(body.result.list) && body.result.list.find(row => row.symbol === symbol && predicate(row));
-  if (!row) throw Error(`Bybit ${endpoint}: отсутствуют сведения о ${symbol}`);
-  return row;
-}
-
-async function marketRules(symbol) {
-  const [instrument, risk] = await Promise.all([
-    marketRow('instruments-info', symbol, row => row.status === 'Trading' && row.contractType === 'LinearPerpetual' && row.quoteCoin === 'USDT'),
-    marketRow('risk-limit', symbol, row => row.isLowestRisk === 1),
-  ]);
-  return { instrument, risk };
-}
-
-function checkedPlan(config, { instrument, risk }) {
-  const maintenanceRate = Number(risk?.maintenanceMargin);
-  const riskLimit = Number(risk?.riskLimitValue);
-  if (!instrument || risk?.symbol !== instrument.symbol || risk?.isLowestRisk !== 1 ||
-      !Number.isFinite(riskLimit) || riskLimit <= 0 ||
-      !Number.isFinite(Number(risk.maxLeverage)) || config.leverage > Number(risk.maxLeverage)) {
-    throw Error('Нет действующего базового уровня риска для конфигурации.');
-  }
-  const settings = { ...config, maintenanceRate, maxNotional: riskLimit };
-  const grid = planFuturesGrid(settings, instrument);
-  if (grid.qty * grid.bands.length * grid.levels.at(-1) > riskLimit) throw Error('Номинал превышает базовый уровень риска.');
-  return { grid, settings };
-}
 
 const checksum = state => createHash('sha256').update(JSON.stringify(state)).digest('hex');
 
@@ -105,7 +72,7 @@ async function runLive(config, symbol, path, intervalMinutes, once) {
             return;
           }
           if (Date.now() >= nextRulesAt) {
-            rules = await marketRules(symbol);
+            rules = await marketRules(symbol, controller.signal);
             nextRulesAt = Date.now() + 15 * 60_000;
           }
           const { grid } = checkedPlan(config, rules);
@@ -163,7 +130,7 @@ async function main([mode, ...args]) {
     const start = Date.parse(from), end = Date.parse(to), intervalMinutes = Number(interval);
     if (!/^[A-Z0-9]+USDT$/.test(symbol) || ![1, 5, 15].includes(intervalMinutes) ||
         !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end > Date.now()) throw Error(usage);
-    const rules = await marketRules(symbol);
+    const rules = await marketRules(symbol, controller.signal);
     const history = await downloadLinearResearchHistory({ symbol, start, end, intervalMinutes,
       fundingIntervalMinutes: rules.instrument.fundingInterval, signal: AbortSignal.timeout(180000) });
     return console.log(JSON.stringify({ capturedAt: new Date().toISOString(), ...rules, history: validateLinearReplay(history).archive }));
