@@ -25,6 +25,16 @@ test('private journal report distinguishes failures, downtime and missing sample
   assert.deepEqual(JSON.parse(result.stdout), {
     from: start, to: end, expectedMinutes: 7, healthyMinutes: 2, unhealthyMinutes: 3,
     missingMinutes: 2, runnerRunsObserved: 0, runnerStartsInWindow: 0, longestWithoutHealthyMinutes: 4, unreadableRecords: 1,
+    firstHealthyMinute: '2025-01-01T00:00:00.000Z',
+    lastHealthyMinute: '2025-01-01T00:05:00.000Z',
+    interruptionCount: 2,
+    longestInterruptions: [
+      { from: '2025-01-01T00:01:00.000Z', to: '2025-01-01T00:05:00.000Z',
+        minutes: 4, missingMinutes: 1, unhealthyMinutes: 3,
+        issueMinutes: { poll_failed: 1, invalid_sample: 2, rate_limited: 1, stopped: 1 } },
+      { from: '2025-01-01T00:06:00.000Z', to: '2025-01-01T00:07:00.000Z',
+        minutes: 1, missingMinutes: 1, unhealthyMinutes: 0, issueMinutes: {} },
+    ],
     issueMinutes: { poll_failed: 1, invalid_sample: 2, rate_limited: 1, stopped: 1 },
     entryFeedMinutes: { warming_up: 1, ready: 1 },
   });
@@ -32,7 +42,14 @@ test('private journal report distinguishes failures, downtime and missing sample
 });
 
 test('private journal report identifies an empty window and rejects invalid periods', () => {
-  assert.equal(JSON.parse(run('').stdout).missingMinutes, 7);
+  const report = JSON.parse(run('').stdout);
+  assert.equal(report.missingMinutes, 7);
+  assert.equal(report.firstHealthyMinute, null);
+  assert.equal(report.lastHealthyMinute, null);
+  assert.deepEqual(report.longestInterruptions, [
+    { from: '2025-01-01T00:00:00.000Z', to: '2025-01-01T00:07:00.000Z', minutes: 7,
+      missingMinutes: 7, unhealthyMinutes: 0, issueMinutes: {} },
+  ]);
   for (const args of [[end, start], ['2025-02-31T00:00:00Z', end],
     [start, '2025-03-01T00:00:00Z'], [start, '2025-01-01T00:07:01Z']]) {
     assert.equal(run('', ...args).status, 1);

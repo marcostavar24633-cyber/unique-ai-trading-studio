@@ -88,25 +88,46 @@ async function main([from, to, ...extra]) {
   }
 
   const counts = { healthyMinutes: 0, unhealthyMinutes: 0, missingMinutes: 0 };
-  let longestWithoutHealthyMinutes = 0;
-  let streak = 0;
+  const asIso = slot => new Date(slot * minuteMs).toISOString();
   const issueMinutes = {};
+  const interruptions = [];
+  let activeInterruption = null, firstHealthy = null, lastHealthy = null;
   for (let slot = first; slot < end; slot++) {
     const sample = samples.get(slot);
     if (sample?.size === 0) {
       counts.healthyMinutes++;
-      streak = 0;
-    } else {
-      counts[sample ? 'unhealthyMinutes' : 'missingMinutes']++;
-      for (const issue of sample ?? []) issueMinutes[issue] = (issueMinutes[issue] ?? 0) + 1;
-      longestWithoutHealthyMinutes = Math.max(longestWithoutHealthyMinutes, ++streak);
+      firstHealthy ??= slot;
+      lastHealthy = slot;
+      activeInterruption = null;
+      continue;
+    }
+    const kind = sample ? 'unhealthyMinutes' : 'missingMinutes';
+    counts[kind]++;
+    if (!activeInterruption) {
+      activeInterruption = { from: asIso(slot), to: null, minutes: 0,
+        unhealthyMinutes: 0, missingMinutes: 0, issueMinutes: {} };
+      interruptions.push(activeInterruption);
+    }
+    activeInterruption.to = asIso(slot + 1);
+    activeInterruption.minutes++;
+    activeInterruption[kind]++;
+    for (const issue of sample ?? []) {
+      issueMinutes[issue] = (issueMinutes[issue] ?? 0) + 1;
+      const during = activeInterruption.issueMinutes;
+      during[issue] = (during[issue] ?? 0) + 1;
     }
   }
+  interruptions.sort((a, b) => b.minutes - a.minutes || a.from.localeCompare(b.from));
+  const longestWithoutHealthyMinutes = interruptions[0]?.minutes ?? 0;
   const runnerStartsInWindow = [...runnerStarts].filter(time => time >= first * minuteMs).length;
   const entryFeedMinutes = Object.fromEntries([...entryFeedSlots].map(([status, slots]) => [status, slots.size]));
   console.log(JSON.stringify({ from, to, expectedMinutes: end - first, ...counts,
     runnerRunsObserved: runnerStarts.size, runnerStartsInWindow,
-    longestWithoutHealthyMinutes, issueMinutes, entryFeedMinutes, unreadableRecords }, null, 2));
+    longestWithoutHealthyMinutes, interruptionCount: interruptions.length,
+    longestInterruptions: interruptions.slice(0, 10),
+    firstHealthyMinute: firstHealthy === null ? null : asIso(firstHealthy),
+    lastHealthyMinute: lastHealthy === null ? null : asIso(lastHealthy),
+    issueMinutes, entryFeedMinutes, unreadableRecords }, null, 2));
 }
 
 main(process.argv.slice(2)).catch(error => {
