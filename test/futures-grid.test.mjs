@@ -223,6 +223,18 @@ test('a bounded replay can close residual lots at the last trade close with fees
   assert.equal(closed.gridPnl, 0);
 });
 
+test('replay can report intrabar equity extremes without changing fills', () => {
+  const snapshot = history([[103, 104, 102, 103], [103, 104, 99, 102]]);
+  const plain = replayFuturesGrid(config, instrument, snapshot);
+  const { minEquity, peakEquity, ...report } = replayFuturesGrid(config, instrument, snapshot,
+    { trackEquityExtremes: true });
+  const lot = plain.openPositions[0];
+  assert.deepEqual(report, plain);
+  assert.equal(minEquity, plain.cash + plain.grid.qty * (99 - lot.entry));
+  assert.equal(peakEquity, plain.equity);
+  assert(minEquity < plain.grid.walletBalance);
+});
+
 test('grid comparison accepts legacy defaults but rejects reordered levels', () => {
   const grid = planFuturesGrid(config, instrument);
   const legacy = { ...grid };

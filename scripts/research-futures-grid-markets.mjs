@@ -85,10 +85,11 @@ function evaluate(snapshot, history, mode, week, { closeAtEnd = false, wallets }
     const balance = Math.min(config.balance, walletBalance);
     try { ({ settings } = checkedPlan({ ...config, makerFee, balance, walletBalance }, snapshot)); }
     catch (error) { return [label, { rejected: error.message }]; }
-    const report = replayFuturesGrid(settings, snapshot.instrument, window, { closeAtEnd });
+    const report = replayFuturesGrid(settings, snapshot.instrument, window, { closeAtEnd, trackEquityExtremes: !!wallets });
     return [label, { pnl: report.accountPnl, drawdown: report.maxDrawdown, cycles: report.cycles,
       stopped: report.stopped === 'window_close' ? null : report.stopped,
-      ...(wallets ? { openingWallet: walletBalance, closingWallet: report.equity, budget: balance } : {}),
+      ...(wallets ? { openingWallet: walletBalance, closingWallet: report.equity, budget: balance,
+        minEquity: report.minEquity, peakEquity: report.peakEquity } : {}),
       ...(closeAtEnd ? { settledPositions: report.journal.filter(trade => trade.reason === 'window_close').length } : {}),
       shifts: report.shifts.length, fundingPaid: report.fundingPaid, exposureBlocks: report.exposureBlocks,
       maxEntryExposure: report.maxEntryExposure, impulseCount: report.impulseCount }];
@@ -209,15 +210,19 @@ async function compareXrpProfiles(paths, profiles, { carryWallet = false } = {})
     const skippedWeeks = controls.filter(row => row.skipped).length;
     const summary = includeSummary ? Object.fromEntries(Object.keys(costs).map(label => {
       const runs = controls.map(row => row[label]).filter(run => !run.rejected);
-      let closeDrawdown = 0;
+      let closeDrawdown = 0, accountDrawdown = 0;
       if (wallets) {
-        let peak = base.walletBalance;
-        for (const { closingWallet } of runs) {
-          peak = Math.max(peak, closingWallet);
-          closeDrawdown = Math.max(closeDrawdown, 1 - closingWallet / peak);
+        let closingPeak = base.walletBalance, accountPeak = base.walletBalance;
+        for (const run of runs) {
+          closingPeak = Math.max(closingPeak, run.closingWallet);
+          closeDrawdown = Math.max(closeDrawdown, 1 - run.closingWallet / closingPeak);
+          // The local drawdown preserves the order of extrema inside this window.
+          accountDrawdown = Math.max(accountDrawdown, 1 - run.minEquity / accountPeak, run.drawdown);
+          accountPeak = Math.max(accountPeak, run.peakEquity);
         }
       }
-      return [label, { ...(wallets ? { closingWallet: wallets[label], closeDrawdown } : {}), completedWeeks: runs.length, rejectedWeeks: controls.length - runs.length - skippedWeeks,
+      return [label, { ...(wallets ? { closingWallet: wallets[label], closeDrawdown, accountDrawdown } : {}),
+        completedWeeks: runs.length, rejectedWeeks: controls.length - runs.length - skippedWeeks,
         ...(profile.regime ? { skippedWeeks } : {}),
         pnl: runs.length || skippedWeeks ? runs.reduce((sum, run) => sum + run.pnl, 0) : null,
         maxDrawdown: runs.length || skippedWeeks ? Math.max(0, ...runs.map(run => run.drawdown)) : null,

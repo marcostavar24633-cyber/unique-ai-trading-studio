@@ -89,9 +89,9 @@ export function planFuturesGrid(config, instrument) {
     trailing, tick: f.tick, minNotional: f.minNotional, maxNotional, breakoutPauseSteps, maxOpenNotional, impulsePause, liquidityCheck, fillThroughBps };
 }
 
-export function replayFuturesGrid(config, instrument, history, { closeAtEnd = false } = {}) {
+export function replayFuturesGrid(config, instrument, history, { closeAtEnd = false, trackEquityExtremes = false } = {}) {
   const grid = planFuturesGrid(config, instrument);
-  const { report } = advanceFuturesGrid(grid, history, null, { closeAtEnd });
+  const { report } = advanceFuturesGrid(grid, history, null, { closeAtEnd, trackEquityExtremes });
   return { ...report, mode: 'historical-paper', to: history.end };
 }
 
@@ -107,7 +107,7 @@ export function sameFuturesGrid(previous, current) {
   return orderedJson(previous) === orderedJson(current);
 }
 
-export function advanceFuturesGrid(grid, history, checkpoint = null, { seedOnly = false, entryFrom = 0, entryAdmitted = () => true, closeAtEnd = false } = {}) {
+export function advanceFuturesGrid(grid, history, checkpoint = null, { seedOnly = false, entryFrom = 0, entryAdmitted = () => true, closeAtEnd = false, trackEquityExtremes = false } = {}) {
   const { symbol, rows, duration, fundingEvents, archive } = validateLinearReplay(history);
   if (symbol !== grid.symbol) throw new RangeError('История относится к другому инструменту.');
   if (checkpoint && (checkpoint.interval !== history.interval ||
@@ -148,6 +148,7 @@ export function advanceFuturesGrid(grid, history, checkpoint = null, { seedOnly 
   let fundingPaid = saved?.fundingPaid ?? 0, gridPnl = saved?.gridPnl ?? 0;
   let margin = saved?.margin ?? 0;
   let peak = checkpoint?.peak ?? cash, maxDrawdown = saved?.maxDrawdown ?? 0;
+  let minEquity = cash;
   let maxMargin = saved?.maxMargin ?? 0, stopped = saved?.stopped ?? null;
   let stoppedAt = saved?.stoppedAt ?? null, entries = saved?.entries ?? 0;
   let lastIndex = startIndex - 1;
@@ -156,6 +157,7 @@ export function advanceFuturesGrid(grid, history, checkpoint = null, { seedOnly 
   const updateDrawdown = mark => {
     const value = equity(mark);
     peak = Math.max(peak, value);
+    if (trackEquityExtremes) minEquity = Math.min(minEquity, value);
     maxDrawdown = Math.max(maxDrawdown, 1 - value / peak);
   };
   function close(key, price, time, reason) {
@@ -308,6 +310,7 @@ export function advanceFuturesGrid(grid, history, checkpoint = null, { seedOnly 
     from: saved?.from ?? (seedOnly ? lastTrade[0] + duration : history.start), to: lastTrade[0] + duration,
     grid, levels, shifts, breakoutPause, pauseEvents, impulseBarsRemaining, impulseCount, exposureBlocks, maxEntryExposure, liquidityBlockedBars, stopped, stoppedAt, entries, cycles: journal.filter(trade => trade.reason === 'grid').length, journal,
     openPositions: [...positions.values()], cash, equity: finalEquity, unrealizedPnl: finalEquity - cash,
-    accountPnl: finalEquity - grid.walletBalance, gridPnl, fees, fundingPaid, maxDrawdown, maxMargin, margin };
+    accountPnl: finalEquity - grid.walletBalance, gridPnl, fees, fundingPaid, maxDrawdown, maxMargin, margin,
+    ...(trackEquityExtremes ? { minEquity, peakEquity: peak } : {}) };
   return { grid, interval: history.interval, cursor: lastTrade[0], lastTrade, lastMark, peak, report };
 }
