@@ -211,6 +211,31 @@ function xrpWindows(datasets, linkAdjacent) {
   });
 }
 
+function summarizeXrpWallet(controls, label, accountHaltLimit) {
+  let closingWallet = base.walletBalance;
+  let closingPeak = closingWallet, accountPeak = closingWallet;
+  let closeDrawdown = 0, accountDrawdown = 0, accountHaltedAt = null, inactiveWeeks = 0;
+  for (const row of controls) {
+    if (accountHaltedAt !== null) {
+      row[label] = { inactiveAfterAccountHalt: true, openingWallet: closingWallet, closingWallet,
+        pnl: 0, cycles: 0, drawdown: 0, stopped: null };
+      inactiveWeeks++;
+      continue;
+    }
+    const run = row[label];
+    if (run.rejected) continue;
+    closingWallet = run.closingWallet;
+    closingPeak = Math.max(closingPeak, closingWallet);
+    closeDrawdown = Math.max(closeDrawdown, 1 - closingWallet / closingPeak);
+    // The local drawdown preserves the order of extrema inside this window.
+    accountDrawdown = Math.max(accountDrawdown, 1 - run.minEquity / accountPeak, run.drawdown);
+    accountPeak = Math.max(accountPeak, run.peakEquity);
+    if (accountHaltLimit !== undefined && accountDrawdown >= accountHaltLimit) accountHaltedAt = row.to;
+  }
+  return { closingWallet, closeDrawdown, accountDrawdown,
+    ...(accountHaltLimit !== undefined ? { accountHaltedAt, inactiveWeeks } : {}) };
+}
+
 async function compareXrpProfiles(paths, profiles, { carryWallet = false, linkAdjacent = false } = {}) {
   const datasets = await Promise.all(paths.map(readXrpStudy));
   datasets.sort((a, b) => a.history.start - b.history.start);
@@ -230,20 +255,10 @@ async function compareXrpProfiles(paths, profiles, { carryWallet = false, linkAd
     });
     const skippedWeeks = controls.filter(row => row.skipped).length;
     const summary = includeSummary ? Object.fromEntries(Object.keys(costs).map(label => {
-      const runs = controls.map(row => row[label]).filter(run => !run.rejected);
-      let closeDrawdown = 0, accountDrawdown = 0;
-      if (wallets) {
-        let closingPeak = base.walletBalance, accountPeak = base.walletBalance;
-        for (const run of runs) {
-          closingPeak = Math.max(closingPeak, run.closingWallet);
-          closeDrawdown = Math.max(closeDrawdown, 1 - run.closingWallet / closingPeak);
-          // The local drawdown preserves the order of extrema inside this window.
-          accountDrawdown = Math.max(accountDrawdown, 1 - run.minEquity / accountPeak, run.drawdown);
-          accountPeak = Math.max(accountPeak, run.peakEquity);
-        }
-      }
-      return [label, { ...(wallets ? { closingWallet: wallets[label], closeDrawdown, accountDrawdown } : {}),
-        completedWeeks: runs.length, rejectedWeeks: controls.length - runs.length - skippedWeeks,
+      const walletSummary = wallets ? summarizeXrpWallet(controls, label, profile.accountHaltLimit) : {};
+      const runs = controls.map(row => row[label]).filter(run => !run.rejected && !run.inactiveAfterAccountHalt);
+      return [label, { ...walletSummary, completedWeeks: runs.length,
+        rejectedWeeks: controls.length - runs.length - skippedWeeks - (walletSummary.inactiveWeeks ?? 0),
         ...(profile.regime ? { skippedWeeks } : {}),
         pnl: runs.length || skippedWeeks ? runs.reduce((sum, run) => sum + run.pnl, 0) : null,
         maxDrawdown: runs.length || skippedWeeks ? Math.max(0, ...runs.map(run => run.drawdown)) : null,
@@ -303,6 +318,7 @@ async function main([directory, flag, ...extra]) {
     ['--xrp-fills', [0, xrpEightStep.fillThroughBps, 25].map(fillThroughBps => ({ ...xrpEightStep, fillThroughBps }))],
     ['--xrp-wallet', walletProfiles],
     ['--xrp-linked-wallet', walletProfiles],
+    ['--xrp-linked-halt', walletProfiles.flatMap(profile => [profile, { ...profile, accountHaltLimit: drawdownLimit }])],
     ['--xrp-linked-sides', ['long', 'short', 'neutral'].flatMap(direction =>
       walletProfiles.map(profile => ({ ...profile, direction })))],
     ['--xrp-costs', [xrpEightStep.fillThroughBps, 25].flatMap(fillThroughBps =>
@@ -311,7 +327,7 @@ async function main([directory, flag, ...extra]) {
   ]);
   if (xrpMultiStudies.has(directory)) {
     if (!flag) throw Error('Для ' + directory + ' укажите один или несколько снимков XRPUSDT.');
-    const linkAdjacent = directory === '--xrp-linked-wallet' || directory === '--xrp-linked-sides';
+    const linkAdjacent = ['--xrp-linked-wallet', '--xrp-linked-sides', '--xrp-linked-halt'].includes(directory);
     return compareXrpProfiles([flag, ...extra], xrpMultiStudies.get(directory), {
       carryWallet: directory === '--xrp-wallet' || linkAdjacent, linkAdjacent,
     });
