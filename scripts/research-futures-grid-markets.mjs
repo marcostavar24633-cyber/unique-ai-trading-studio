@@ -162,13 +162,18 @@ async function xrpHoldout(path) {
     drawdownLimit, cashBaseline: 0, control, passed: passes(control) }, null, 2));
 }
 
-async function xrpSettlement(path) {
+async function readXrpStudy(path) {
   const snapshot = JSON.parse(await readFile(path, 'utf8'));
   const { archive: history } = validateLinearReplay(snapshot.history);
   if (history.symbol !== 'XRPUSDT' || history.interval !== '5m' ||
       history.end - history.start !== 4 * weekMs) {
-    throw Error('Для --xrp-settlement нужен четырёхнедельный снимок XRPUSDT 5m.');
+    throw Error('Нужен четырёхнедельный снимок XRPUSDT 5m.');
   }
+  return { snapshot, history };
+}
+
+async function xrpSettlement(path) {
+  const { snapshot, history } = await readXrpStudy(path);
   const controls = [1, 2, 3].map(week => {
     const marked = evaluate(snapshot, history, fixedXrpProfile, week);
     const settled = evaluate(snapshot, history, fixedXrpProfile, week, { closeAtEnd: true });
@@ -177,6 +182,18 @@ async function xrpSettlement(path) {
   });
   console.log(JSON.stringify({ symbol: history.symbol, base, profile: fixedXrpProfile, costs, minCycles,
     drawdownLimit, cashBaseline: 0, controls, passed: controls.every(control => control.settledPassed) }, null, 2));
+}
+
+async function xrpExposure(path) {
+  const { snapshot, history } = await readXrpStudy(path);
+  const variants = [15, 25, fixedXrpProfile.maxOpenNotional].map(maxOpenNotional => {
+    const profile = { ...fixedXrpProfile, maxOpenNotional };
+    const controls = [1, 2, 3].map(week =>
+      evaluate(snapshot, history, profile, week, { closeAtEnd: true }));
+    return { profile, controls, passedWeeks: controls.filter(passes).length, passed: controls.every(passes) };
+  });
+  console.log(JSON.stringify({ symbol: history.symbol, base, costs, minCycles,
+    drawdownLimit, cashBaseline: 0, variants }, null, 2));
 }
 
 async function pooled(directories) {
@@ -218,9 +235,12 @@ async function pooled(directories) {
 }
 
 async function main([directory, flag, ...extra]) {
-  if (directory === '--xrp-holdout' || directory === '--xrp-settlement') {
+  const xrpStudies = new Map([
+    ['--xrp-holdout', xrpHoldout], ['--xrp-settlement', xrpSettlement], ['--xrp-exposure', xrpExposure],
+  ]);
+  if (xrpStudies.has(directory)) {
     if (!flag || extra.length) throw Error('Для ' + directory + ' укажите путь к одному снимку XRPUSDT.');
-    return directory === '--xrp-holdout' ? xrpHoldout(flag) : xrpSettlement(flag);
+    return xrpStudies.get(directory)(flag);
   }
   if (directory === '--pooled') return pooled([flag, ...extra].filter(Boolean));
   const guardStudy = flag === '--guards';
