@@ -210,3 +210,16 @@ XRPUSDT дал +4,90 USDT при стандартных издержках. Пр
 ```bash
 node scripts/research-futures-grid-markets.mjs --pooled snapshots-funding snapshots-daily snapshots-trend snapshots-regime snapshots-liquid snapshots-guards snapshots > pooled.json
 ```
+
+## Новая контрольная неделя XRPUSDT
+
+Профиль зафиксирован 4 декабря 2026 года. Первая новая контрольная неделя длится с 4 по 11 декабря, границы в 17:30 по Баку. Неделя 27 ноября – 4 декабря служит для расчёта диапазона и оценки оборота. Проверяется фиксированный Short с шестью шагами и плечом 2×, с теми же защитами, издержками и порогами, что в сводном прогоне.
+
+После закрытия недели получите полный снимок и запустите проверку.
+
+```bash
+node scripts/futures-grid.mjs capture XRPUSDT 2026-11-27T13:30:00Z 2026-12-11T13:30:00Z > xrp-holdout-snapshot.json &&
+node scripts/research-futures-grid-markets.mjs --xrp-holdout xrp-holdout-snapshot.json > xrp-holdout-report.json
+```
+
+Поле `control` содержит P/L, просадку и число циклов для обоих вариантов издержек. `passed` показывает соблюдение критериев за одну неделю. Профиль проверяется в историческом симуляторе.

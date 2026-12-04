@@ -142,11 +142,27 @@ function passes(result) {
     run.pnl > 0 && run.drawdown <= drawdownLimit && run.cycles >= minCycles && !run.stopped);
 }
 
+const weeklyControls = { quantile: 0.10, maxOpenNotional: 35,
+  impulsePause: { range: 0.02, calmBars: 2 }, fillThroughBps: 10 };
+const xrpHoldoutStart = Date.parse('2026-12-04T13:30:00Z');
+
+async function xrpHoldout(path) {
+  const snapshot = JSON.parse(await readFile(path, 'utf8'));
+  const { archive: history } = validateLinearReplay(snapshot.history);
+  if (history.symbol !== 'XRPUSDT' || history.interval !== '5m' ||
+      history.start !== xrpHoldoutStart - weekMs || history.end !== xrpHoldoutStart + weekMs) {
+    throw Error('Для --xrp-holdout нужен XRPUSDT 5m за 27 ноября – 11 декабря 2026 года, границы 13:30 UTC.');
+  }
+  const profile = { direction: 'short', trailing: false, ...weeklyControls };
+  const control = evaluate(snapshot, history, profile, 1);
+  console.log(JSON.stringify({ symbol: history.symbol, base, profile, costs, minCycles,
+    drawdownLimit, cashBaseline: 0, control, passed: passes(control) }, null, 2));
+}
+
 async function pooled(directories) {
   if (directories.length < 2) throw Error('Для --pooled передайте минимум два каталога.');
   const markets = [];
-  const variants = modes.map(mode => ({ ...mode, quantile: 0.10, maxOpenNotional: 35,
-    impulsePause: { range: 0.02, calmBars: 2 }, fillThroughBps: 10 }));
+  const variants = modes.map(mode => ({ ...mode, ...weeklyControls }));
   for (const symbol of dailySymbols) {
     const datasets = [];
     for (const directory of directories) {
@@ -182,6 +198,10 @@ async function pooled(directories) {
 }
 
 async function main([directory, flag, ...extra]) {
+  if (directory === '--xrp-holdout') {
+    if (!flag || extra.length) throw Error('Укажите --xrp-holdout и путь к одному снимку XRPUSDT.');
+    return xrpHoldout(flag);
+  }
   if (directory === '--pooled') return pooled([flag, ...extra].filter(Boolean));
   const guardStudy = flag === '--guards';
   const regime = flag === '--regime';
