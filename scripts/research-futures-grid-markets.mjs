@@ -54,7 +54,7 @@ function configuration(history, mode, startIndex) {
     trailing: mode.trailing ? { direction: 'both', min: lower * 0.90, max: upper * 1.10 } : null };
 }
 
-function evaluate(snapshot, history, mode, week) {
+function evaluate(snapshot, history, mode, week, { closeAtEnd = false } = {}) {
   const from = history.start + week * weekMs;
   const to = from + weekMs;
   const first = (from - history.start) / 300000, end = (to - history.start) / 300000;
@@ -80,9 +80,11 @@ function evaluate(snapshot, history, mode, week) {
     let settings;
     try { ({ settings } = checkedPlan({ ...config, makerFee }, snapshot)); }
     catch (error) { return [label, { rejected: error.message }]; }
-    const report = replayFuturesGrid(settings, snapshot.instrument, window);
+    const report = replayFuturesGrid(settings, snapshot.instrument, window, { closeAtEnd });
     return [label, { pnl: report.accountPnl, drawdown: report.maxDrawdown, cycles: report.cycles,
-      stopped: report.stopped, shifts: report.shifts.length, fundingPaid: report.fundingPaid, exposureBlocks: report.exposureBlocks,
+      stopped: report.stopped === 'window_close' ? null : report.stopped,
+      ...(closeAtEnd ? { settledPositions: report.journal.filter(trade => trade.reason === 'window_close').length } : {}),
+      shifts: report.shifts.length, fundingPaid: report.fundingPaid, exposureBlocks: report.exposureBlocks,
       maxEntryExposure: report.maxEntryExposure, impulseCount: report.impulseCount }];
   }));
   return { mode, from, to, priorTurnover, directionUsed: config.direction, lower: config.lower, upper: config.upper, ...results };
@@ -144,6 +146,7 @@ function passes(result) {
 
 const weeklyControls = { quantile: 0.10, maxOpenNotional: 35,
   impulsePause: { range: 0.02, calmBars: 2 }, fillThroughBps: 10 };
+const fixedXrpProfile = { direction: 'short', trailing: false, ...weeklyControls };
 const xrpHoldoutStart = Date.parse('2026-12-04T13:30:00Z');
 
 async function xrpHoldout(path) {
@@ -153,10 +156,27 @@ async function xrpHoldout(path) {
       history.start !== xrpHoldoutStart - weekMs || history.end !== xrpHoldoutStart + weekMs) {
     throw Error('Для --xrp-holdout нужен XRPUSDT 5m за 27 ноября – 11 декабря 2026 года, границы 13:30 UTC.');
   }
-  const profile = { direction: 'short', trailing: false, ...weeklyControls };
+  const profile = fixedXrpProfile;
   const control = evaluate(snapshot, history, profile, 1);
   console.log(JSON.stringify({ symbol: history.symbol, base, profile, costs, minCycles,
     drawdownLimit, cashBaseline: 0, control, passed: passes(control) }, null, 2));
+}
+
+async function xrpSettlement(path) {
+  const snapshot = JSON.parse(await readFile(path, 'utf8'));
+  const { archive: history } = validateLinearReplay(snapshot.history);
+  if (history.symbol !== 'XRPUSDT' || history.interval !== '5m' ||
+      history.end - history.start !== 4 * weekMs) {
+    throw Error('Для --xrp-settlement нужен четырёхнедельный снимок XRPUSDT 5m.');
+  }
+  const controls = [1, 2, 3].map(week => {
+    const marked = evaluate(snapshot, history, fixedXrpProfile, week);
+    const settled = evaluate(snapshot, history, fixedXrpProfile, week, { closeAtEnd: true });
+    return { from: marked.from, to: marked.to, marked, settled,
+      markedPassed: passes(marked), settledPassed: passes(settled) };
+  });
+  console.log(JSON.stringify({ symbol: history.symbol, base, profile: fixedXrpProfile, costs, minCycles,
+    drawdownLimit, cashBaseline: 0, controls, passed: controls.every(control => control.settledPassed) }, null, 2));
 }
 
 async function pooled(directories) {
@@ -198,9 +218,9 @@ async function pooled(directories) {
 }
 
 async function main([directory, flag, ...extra]) {
-  if (directory === '--xrp-holdout') {
-    if (!flag || extra.length) throw Error('Укажите --xrp-holdout и путь к одному снимку XRPUSDT.');
-    return xrpHoldout(flag);
+  if (directory === '--xrp-holdout' || directory === '--xrp-settlement') {
+    if (!flag || extra.length) throw Error('Для ' + directory + ' укажите путь к одному снимку XRPUSDT.');
+    return directory === '--xrp-holdout' ? xrpHoldout(flag) : xrpSettlement(flag);
   }
   if (directory === '--pooled') return pooled([flag, ...extra].filter(Boolean));
   const guardStudy = flag === '--guards';
