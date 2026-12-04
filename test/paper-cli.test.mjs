@@ -141,7 +141,8 @@ test('private runner status distinguishes a stale heartbeat, a failure and an op
   assert.equal((await report()).cash,50);
 });
 
-test('private health check reports only monitoring fields and distinguishes unhealthy from unreadable state', async t => {
+test('private health check reports only monitoring fields and distinguishes unhealthy from unreadable state', { skip: process.platform !== 'linux' }, async t => {
+  const { acquirePaperLock } = await import('../scripts/paper-lock.mjs');
   const { createForward } = await import('../trading/forward.mjs');
   const dir = await mkdtemp(join(tmpdir(), 'paper-monitor-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -168,6 +169,9 @@ test('private health check reports only monitoring fields and distinguishes unhe
   await writeFile(path, recent);
   await expectIssues(['unavailable']);
   await publish();
+  await expectIssues(['runner_lock_released']);
+  const lock = await acquirePaperLock(path);
+  t.after(() => lock.close());
   assert.deepEqual(JSON.parse((await run()).stdout), {
     healthy: true, issues: [], runnerStatus: 'running', closedBarsPending: 0,
     runnerStartedAt: new Date(now).toISOString(),
@@ -201,6 +205,12 @@ test('private health check reports only monitoring fields and distinguishes unhe
   await writeFile(path, overdue);
   await expectIssues(['bars_overdue']);
   assert.equal(await readFile(path, 'utf8'), overdue);
+  await lock.close();
+  await writeFile(path, recent);
+  await expectIssues(['runner_lock_released']);
+  await rm(path + '.lock');
+  await symlink(path, path + '.lock');
+  await expectIssues(['runner_lock_unavailable']);
 });
 
 test('ETH50 runner and status reject a duplicated trade without rewriting the checkpoint', {

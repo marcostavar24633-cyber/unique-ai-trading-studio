@@ -6,7 +6,7 @@ const maxMinutes = 31 * 24 * 60;
 const activeRunnerStatuses = new Set(['starting', 'running', 'poll_failed', 'rate_limited']);
 const knownIssues = new Set([
   'starting', 'poll_failed', 'rate_limited', 'stopped', 'stale', 'unavailable', 'invalid',
-  'stream_not_ready', 'bars_overdue',
+  'stream_not_ready', 'bars_overdue', 'runner_lock_released', 'runner_lock_unavailable',
 ]);
 
 function parseMinute(value) {

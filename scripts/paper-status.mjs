@@ -6,7 +6,7 @@ import { createPaper } from '../trading/paper.mjs';
 import { advanceForward, nextForwardTime } from '../trading/forward.mjs';
 import { entryFeedStatuses } from '../trading/live-entry-gate.mjs';
 import { tradeMetrics } from '../trading/trade-metrics.mjs';
-import { acquirePaperLock } from './paper-lock.mjs';
+import { acquirePaperLock, probePaperLock } from './paper-lock.mjs';
 
 const barMs = 5 * 60_000;
 
@@ -180,8 +180,10 @@ async function main(args) {
   if (check) {
     const issues = [];
     if (runnerHealth.status !== 'running') issues.push(runnerHealth.status);
-    if (runnerHealth.status === 'running' && !runnerHealth.streamReadyAtLastUpdate) {
-      issues.push('stream_not_ready');
+    if (runnerHealth.status === 'running') {
+      const lockStatus = await probePaperLock(path);
+      if (lockStatus !== 'held') issues.push(`runner_lock_${lockStatus}`);
+      if (!runnerHealth.streamReadyAtLastUpdate) issues.push('stream_not_ready');
     }
     // A closed candle can wait for the next one-minute poll.
     if (now - (expected + barMs) > 90_000) issues.push('bars_overdue');

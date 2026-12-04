@@ -14,7 +14,7 @@ const run = (input, ...args) => spawnSync(process.execPath, [
 
 test('private journal report distinguishes failures, downtime and missing samples', () => {
   const ok = { healthy: true, issues: [], runnerStatus: 'running' };
-  const failed = { healthy: false, issues: ['poll_failed'] };
+  const failed = { healthy: false, issues: ['poll_failed', 'runner_lock_released'] };
   const warming = { ...ok, entryFeedStatus: 'warming_up' };
   const result = run([
     record(-1, ok), record(0, ok), record(1, failed), record(1, warming), record(1, warming), record(1, failed),
@@ -31,11 +31,11 @@ test('private journal report distinguishes failures, downtime and missing sample
     longestInterruptions: [
       { from: '2025-01-01T00:01:00.000Z', to: '2025-01-01T00:05:00.000Z',
         minutes: 4, missingMinutes: 1, unhealthyMinutes: 3,
-        issueMinutes: { poll_failed: 1, invalid_sample: 2, rate_limited: 1, stopped: 1 } },
+        issueMinutes: { poll_failed: 1, runner_lock_released: 1, invalid_sample: 2, rate_limited: 1, stopped: 1 } },
       { from: '2025-01-01T00:06:00.000Z', to: '2025-01-01T00:07:00.000Z',
         minutes: 1, missingMinutes: 1, unhealthyMinutes: 0, issueMinutes: {} },
     ],
-    issueMinutes: { poll_failed: 1, invalid_sample: 2, rate_limited: 1, stopped: 1 },
+    issueMinutes: { poll_failed: 1, runner_lock_released: 1, invalid_sample: 2, rate_limited: 1, stopped: 1 },
     entryFeedMinutes: { warming_up: 1, ready: 1 },
   });
   assert.doesNotMatch(result.stdout, /private/i);
