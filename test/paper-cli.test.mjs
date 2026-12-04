@@ -263,3 +263,73 @@ test('SIGTERM cancels a pending ETH50 REST request without counting it as a poll
   assert.equal(await readFile(path, 'utf8'), saved);
   await exec('flock', ['-n', path + '.lock', 'true']);
 });
+
+test('ETH50 reports saved pages after a later fetch fails and resumes from that checkpoint', {
+  skip: process.platform !== 'linux',
+  timeout: 8000,
+}, async t => {
+  const { createForward } = await import('../trading/forward.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'paper-partial-poll-'));
+  const path = join(dir, 'paper.json');
+  const preload = join(dir, 'paged-fetch.mjs');
+  const interval = 300_000;
+  const now = Math.floor(Date.now() / interval) * interval + 1000;
+  const firstBar = now - 1000 - 705 * interval;
+  const firstUnprocessed = firstBar + 700 * interval;
+  await writeFile(path, JSON.stringify(createForward({ startedAt: firstBar - 1 })));
+  await writeFile(preload, `
+    Date.now = () => ${now};
+    globalThis.WebSocket = class extends EventTarget { close() {} };
+    let requests = 0;
+    globalThis.fetch = async url => {
+      const first = Number(url.searchParams.get('start'));
+      const last = Number(url.searchParams.get('end'));
+      const failSecond = process.env.PAPER_TEST_FAIL_SECOND === '1';
+      const index = requests++;
+      if (first !== (!failSecond || index === 1 ? ${firstUnprocessed} : ${firstBar}) - 300 * ${interval}) {
+        throw new Error('unexpected request cursor');
+      }
+      if (failSecond && index === 1) return new Response(null, { status: 503 });
+      const list = Array.from({ length: 1 + (last - first) / ${interval} }, (_, i) =>
+        [String(last - i * ${interval}), '100', '101', '99', '100', '10']);
+      return Response.json({ retCode: 0, time: Date.now(), result: { symbol: 'ETHUSDT', category: 'spot', list } });
+    };
+  `);
+  const args = ['--import', preload, 'scripts/paper-forward.mjs'];
+  const child = spawn(process.execPath, [...args, path], {
+    env: { ...process.env, PAPER_TEST_FAIL_SECOND: '1' },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  const closed = once(child, 'close');
+  t.after(async () => {
+    child.kill('SIGKILL');
+    await closed;
+    await rm(dir, { recursive: true, force: true });
+  });
+  let stderr = '';
+  let failedStatus;
+  for await (const chunk of child.stderr) {
+    stderr += chunk;
+    if (!failedStatus && stderr.includes('HTTP 503')) {
+      failedStatus = JSON.parse(await readFile(path + '.health.json', 'utf8'));
+      child.kill('SIGTERM');
+    }
+  }
+  assert.deepEqual(await closed, [0, null], stderr);
+  assert.equal(failedStatus?.phase, 'poll_failed', stderr);
+  assert.equal(failedStatus.processed, 700);
+  assert.equal(failedStatus.blocked, 700);
+  assert.equal(failedStatus.lastCycleSuccessAt, null);
+  const partial = JSON.parse(await readFile(path, 'utf8'));
+  assert.equal(partial.lastTime, firstUnprocessed - interval);
+
+  const { stdout } = await exec(process.execPath, [...args, '--once', path], {
+    env: { ...process.env, PAPER_TEST_FAIL_SECOND: '0' },
+  });
+  assert.match(stdout, /Свечей обработано: 5;/);
+  const restored = await readFile(path, 'utf8');
+  assert.equal(JSON.parse(restored).lastTime, now - 1000 - interval);
+  assert.deepEqual(JSON.parse(restored).checkpoint.journal, []);
+  await exec(process.execPath, [...args, '--once', path]);
+  assert.equal(await readFile(path, 'utf8'), restored);
+});

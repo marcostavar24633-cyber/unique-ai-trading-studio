@@ -147,8 +147,7 @@ function observeMarket() {
   return {snapshot,allows:time=>gate.allows(time,snapshot()),invalidate(){gate.reset();},close(){clearInterval(timer);stream.close();gate.reset();}};
 }
 
-async function poll(statePath, signal, entryAllowed, recordFetch) {
-  const result={processed:0,blocked:0,lastCycleOutcome:'no_closed_bars'};
+async function poll(statePath, signal, entryAllowed, recordFetch, result) {
   let state = await readState(statePath);
   if (!state) {
     state = createForward({ symbol, interval: '5', strategy: 'base', startedAt: Date.now(), config: { balance: 50 } });
@@ -186,7 +185,6 @@ async function poll(statePath, signal, entryAllowed, recordFetch) {
     log(`Свечей обработано: ${(last - next) / duration + 1}; последняя: ${new Date(state.lastTime).toISOString()}; сделок: ${state.checkpoint.journal.length}`);
     next = nextForwardTime(state);
   }
-  return result;
 }
 
 async function main(args) {
@@ -227,9 +225,10 @@ async function main(args) {
     if(!once)observation=observeMarket();
     await publishStatus('starting');
     while (!controller.signal.aborted) {
+      const result = { processed: 0, blocked: 0, lastCycleOutcome: 'no_closed_bars' };
       try {
-        const result=await poll(statePath,controller.signal,time=>observation?.allows(time)===true,
-          ()=>{status.lastRestSuccessAt=Date.now();});
+        await poll(statePath,controller.signal,time=>observation?.allows(time)===true,
+          ()=>{status.lastRestSuccessAt=Date.now();}, result);
         if(controller.signal.aborted)break;
         Object.assign(status,result,{lastCycleSuccessAt:Date.now(),consecutiveFailures:0});
         await publishStatus('running');
@@ -240,6 +239,8 @@ async function main(args) {
         status.failures++;
         status.consecutiveFailures++;
         status.lastFailureAt=Date.now();
+        status.processed = result.processed;
+        status.blocked = result.blocked;
         await publishStatus('poll_failed');
         log('NO TRADE: ошибка цикла Paper Trading: '+error.message, true);
       }
