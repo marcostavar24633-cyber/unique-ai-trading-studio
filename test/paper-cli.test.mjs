@@ -435,3 +435,51 @@ test('ETH50 respects Bybit retry delays and resumes polling after the limit clea
   assert.equal(health.blocked, 6);
   assert.equal(health.retryAt, null);
 });
+
+test('ETH50 checkpoint comparison detects rollback, rewritten history and retroactive trades', async t => {
+  const { advanceForward, createForward } = await import('../trading/forward.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'paper-compare-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const beforePath = join(dir, 'before.json');
+  const afterPath = join(dir, 'after.json');
+  const interval = 300_000;
+  const cutoff = Math.floor(Date.now() / interval) * interval;
+  const firstBar = cutoff - 18 * interval;
+  const rows = Array.from({ length: 318 }, (_, i) =>
+    [firstBar + (i - 300) * interval, 100 + i, 101.5 + i, 99 + i, 101 + i, 10]);
+  const initial = createForward({ startedAt: firstBar - 1, config: { balance: 50, fee: 0, slippage: 0 } });
+  const before = advanceForward(initial, rows, cutoff - 8 * interval);
+  const after = advanceForward(before, rows, cutoff);
+  assert.ok(before.checkpoint.journal.length > 0);
+  assert.ok(after.checkpoint.journal.length > before.checkpoint.journal.length);
+  const compare = async (left, right) => {
+    await writeFile(beforePath, JSON.stringify(left));
+    await writeFile(afterPath, JSON.stringify(right));
+    return exec(process.execPath, ['scripts/paper-status.mjs', '--compare', beforePath, afterPath]);
+  };
+  const expectedIssues = async (left, right, issues) => {
+    await assert.rejects(compare(left, right), error => {
+      assert.equal(error.code, 2);
+      assert.deepEqual(JSON.parse(error.stdout).issues, issues);
+      return true;
+    });
+  };
+
+  const match = JSON.parse((await compare(before, after)).stdout);
+  assert.deepEqual(match, { ok: true, issues: [], barsAdvanced: 8,
+    tradesAdded: after.checkpoint.journal.length - before.checkpoint.journal.length });
+  assert.equal(await readFile(afterPath, 'utf8'), JSON.stringify(after));
+  assert.deepEqual(JSON.parse((await compare(before, before)).stdout), {
+    ok: true, issues: [], barsAdvanced: 0, tradesAdded: 0,
+  });
+  await expectedIssues(after, before, ['cursor_rollback', 'journal_changed']);
+  const edited = structuredClone(after);
+  edited.checkpoint.journal[0].reason = 'edited';
+  await expectedIssues(before, edited, ['journal_changed']);
+  await expectedIssues(before, { ...after, config: { ...after.config, fee: 0.001 } }, ['session_mismatch']);
+  const omitted = structuredClone(before);
+  omitted.checkpoint.journal = [];
+  omitted.checkpoint.wins = 0;
+  await expectedIssues(omitted, after, ['retroactive_trade']);
+  await assert.rejects(compare(before, { ...after, lastTime: cutoff }), { code: 1 });
+});

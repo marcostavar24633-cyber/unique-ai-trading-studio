@@ -1,8 +1,11 @@
 import { open } from 'node:fs/promises';
 import { constants } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { createPaper } from '../trading/paper.mjs';
 import { advanceForward, nextForwardTime } from '../trading/forward.mjs';
 import { tradeMetrics } from '../trading/trade-metrics.mjs';
+
+const barMs = 5 * 60_000;
 
 async function readHealth(path){
   let file;
@@ -41,17 +44,7 @@ async function readHealth(path){
   }
 }
 
-async function main(args) {
-  const usage = 'node scripts/paper-status.mjs [--check] /path/to/state.json';
-  if (args.length === 1 && args[0] === '--help') {
-    console.log(usage);
-    return;
-  }
-  const check = args[0] === '--check';
-  const [path] = check ? args.slice(1) : args;
-  if (!path || path.startsWith('--') || args.length !== (check ? 2 : 1)) {
-    throw new Error(usage);
-  }
+async function readCheckpoint(path) {
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   let state;
   try {
@@ -63,12 +56,65 @@ async function main(args) {
   if (state?.symbol !== 'ETHUSDT' || state.interval !== '5') throw new Error('Файл состояния должен содержать сессию ETHUSDT 5m');
   if (state.config?.balance !== 50) throw new Error('Начальный баланс сессии должен быть 50 USDT');
   advanceForward(state, [], state.startedAt);
-  const barMs = 5 * 60_000;
-  const expected = nextForwardTime(state);
   const now = Date.now();
   if (state.startedAt > now || (state.lastTime !== null && state.lastTime + barMs > now)) {
     throw new Error('Контрольная точка содержит будущие временные отметки');
   }
+  return state;
+}
+
+async function compareCheckpoints(beforePath, afterPath) {
+  const [before, after] = await Promise.all([readCheckpoint(beforePath), readCheckpoint(afterPath)]);
+  const issues = [];
+  let barsAdvanced = null;
+  let tradesAdded = null;
+  if (before.startedAt !== after.startedAt || before.strategy !== after.strategy ||
+      !isDeepStrictEqual(before.config, after.config)) {
+    issues.push('session_mismatch');
+  } else {
+    barsAdvanced = (nextForwardTime(after) - nextForwardTime(before)) / barMs;
+    if (barsAdvanced < 0) issues.push('cursor_rollback');
+    const priorTrades = before.checkpoint.journal;
+    const laterTrades = after.checkpoint.journal;
+    if (priorTrades.some((trade, index) => !isDeepStrictEqual(trade, laterTrades[index]))) {
+      issues.push('journal_changed');
+    } else {
+      tradesAdded = laterTrades.length - priorTrades.length;
+      const firstAdded = laterTrades[priorTrades.length];
+      if (firstAdded && before.lastTime !== null &&
+          (firstAdded.exitTime <= before.lastTime ||
+            (firstAdded.entryTime <= before.lastTime &&
+              firstAdded.entryTime !== before.checkpoint.position?.entryTime))) {
+        issues.push('retroactive_trade');
+      }
+    }
+  }
+  console.log(JSON.stringify({ ok: issues.length === 0, issues, barsAdvanced, tradesAdded }));
+  if (issues.length) process.exitCode = 2;
+}
+
+async function main(args) {
+  const usage = 'node scripts/paper-status.mjs [--check] STATE | --compare BEFORE AFTER';
+  if (args.length === 1 && args[0] === '--help') {
+    console.log(usage);
+    return;
+  }
+  if (args[0] === '--compare') {
+    const [, before, after] = args;
+    if (args.length !== 3 || !before || !after || before.startsWith('--') || after.startsWith('--')) {
+      throw new Error(usage);
+    }
+    await compareCheckpoints(before, after);
+    return;
+  }
+  const check = args[0] === '--check';
+  const [path] = check ? args.slice(1) : args;
+  if (!path || path.startsWith('--') || args.length !== (check ? 2 : 1)) {
+    throw new Error(usage);
+  }
+  const state = await readCheckpoint(path);
+  const expected = nextForwardTime(state);
+  const now = Date.now();
   const backlog = Math.max(0, Math.floor((now - expected) / barMs));
   const runnerHealth = await readHealth(path);
   if (check) {
