@@ -281,6 +281,26 @@ sudo node /opt/unique-ai-trading-studio/scripts/paper-status.mjs --check /var/li
 с готовым потоком. Для наблюдения за длительным сбоем учитывайте повторные замеры
 и сверяйте их с `systemctl status eth50-paper` и `journalctl -u eth50-paper`.
 
+После запуска `eth50-paper.service` можно включить ежеминутную проверку.
+Сервис проверки читает файлы состояния с правами системной службы и пишет
+компактный результат в локальный journal. Каталог проекта в `/opt` должен
+принадлежать администратору и быть закрыт на запись для обычных пользователей.
+
+```sh
+sudo install -m 0644 deploy/eth50-paper-health.service deploy/eth50-paper-health.timer /etc/systemd/system/
+sudo systemd-analyze verify /etc/systemd/system/eth50-paper-health.service /etc/systemd/system/eth50-paper-health.timer
+sudo systemctl daemon-reload
+sudo systemctl enable --now eth50-paper-health.timer
+systemctl list-timers eth50-paper-health.timer
+sudo journalctl -u eth50-paper-health.service --since '15 minutes ago' --no-pager
+```
+
+Запись `healthy: false` сопровождается причиной и кодом 2. systemd помечает
+этот вызов как неуспешный и запускает проверку снова по расписанию.
+Сравните последовательность результатов до и после контролируемого рестарта
+`eth50-paper.service`. Для сохранения истории при перезагрузке хоста журнал
+systemd должен храниться на постоянном диске.
+
 Для аварийной блокировки новых входов создайте рядом пустой файл
 `eth50.json.halt`. При следующей проверке процесс сохранит блокировку в контрольной
 точке. Защитные выходы продолжат действовать. Для обычной остановки процесса используйте
