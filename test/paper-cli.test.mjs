@@ -182,3 +182,36 @@ test('private health check reports only monitoring fields and distinguishes unhe
   await expectIssues(['bars_overdue']);
   assert.equal(await readFile(path, 'utf8'), overdue);
 });
+
+test('ETH50 runner and status reject a duplicated trade without rewriting the checkpoint', {
+  skip: process.platform !== 'linux',
+}, async t => {
+  const { advanceForward, createForward } = await import('../trading/forward.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'paper-duplicate-trade-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'paper.json');
+  const interval = 300_000;
+  const cutoff = Math.floor(Date.now() / interval) * interval;
+  const firstBar = cutoff - 2 * interval;
+  const rows = Array.from({ length: 302 }, (_, i) => {
+    const open = 100 + i;
+    const low = i === 300 ? 1 : open - 1;
+    return [firstBar + (i - 300) * interval, open, open + 1.5, low, open + 1, 10];
+  });
+  const state = advanceForward(createForward({ startedAt: firstBar - 1 }), rows, cutoff);
+  const [trade] = state.checkpoint.journal;
+  assert.ok(trade);
+  await writeFile(path, JSON.stringify(state));
+  await exec(process.execPath, ['scripts/paper-status.mjs', path]);
+
+  state.checkpoint.journal.push({ ...trade });
+  state.checkpoint.wins += Number(trade.pnl > 0);
+  const corrupt = JSON.stringify(state);
+  await writeFile(path, corrupt);
+  for (const command of ['paper-status.mjs --check', 'paper-forward.mjs --once']) {
+    const [script, flag] = command.split(' ');
+    await assert.rejects(exec(process.execPath, ['scripts/' + script, flag, path]),
+      error => error.code === 1 && /Журнал содержит/.test(error.stderr));
+  }
+  assert.equal(await readFile(path, 'utf8'), corrupt);
+});

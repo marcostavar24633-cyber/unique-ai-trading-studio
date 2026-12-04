@@ -20,6 +20,20 @@ function firstOpen(startedAt) {
   return (Math.floor(startedAt / duration) + 1) * duration;
 }
 
+function validateTimeline({ journal, position }, firstBar) {
+  let previousExit = firstBar - duration;
+  for (const { entryTime, exitTime } of journal) {
+    // The engine can close an entry on its own candle, then enter on a later candle.
+    if (entryTime <= previousExit || entryTime % duration !== 0 || exitTime % duration !== 0) {
+      throw new RangeError('Журнал содержит повторную, пересекающуюся или несогласованную со свечами сделку');
+    }
+    previousExit = exitTime;
+  }
+  if (position && (position.entryTime <= previousExit || position.entryTime % duration !== 0)) {
+    throw new RangeError('Время открытой позиции расходится с журналом или свечами');
+  }
+}
+
 export function createForward({ symbol = 'ETHUSDT', strategy = 'base', startedAt, interval = '5', config = { ...defaults, balance: 50 } }) {
   const state = { version: 1, interval, symbol, strategy, startedAt, config: { ...defaults, ...config }, lastTime: null };
   validateSession(state);
@@ -42,6 +56,7 @@ export function advanceForward(state, rows, cutoff, {entryAllowed = () => true} 
   }
   if (!timestamp(cutoff) || cutoff < state.startedAt) throw new RangeError('Некорректное время отсечения');
   const engine = createPaper(state.config, checkpoint);
+  validateTimeline(checkpoint, firstOpen(state.startedAt));
   const first = nextForwardTime(state);
   const end = Math.floor(cutoff / duration) * duration;
   if (first >= end) return state;
