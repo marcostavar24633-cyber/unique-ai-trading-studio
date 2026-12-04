@@ -483,3 +483,74 @@ test('ETH50 checkpoint comparison detects rollback, rewritten history and retroa
   await expectedIssues(omitted, after, ['retroactive_trade']);
   await assert.rejects(compare(before, { ...after, lastTime: cutoff }), { code: 1 });
 });
+
+test('ETH50 refuses to initialize when only the old runner status remains', {
+  skip: process.platform !== 'linux',
+}, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'paper-missing-checkpoint-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'paper.json');
+  const healthPath = path + '.health.json';
+  const savedHealth = JSON.stringify({ version: 1, phase: 'stopped' });
+  await writeFile(healthPath, savedHealth);
+  for (const flags of [[], ['--once']]) {
+    await assert.rejects(exec(process.execPath, ['scripts/paper-forward.mjs', ...flags, path]), error =>
+      error.code === 1 && /статус указывает на прежнюю сессию/.test(error.stderr));
+    await assert.rejects(stat(path), { code: 'ENOENT' });
+    assert.equal(await readFile(healthPath, 'utf8'), savedHealth);
+    await exec('flock', ['-n', path + '.lock', 'true']);
+  }
+  await rm(healthPath);
+  await exec(process.execPath, ['scripts/paper-forward.mjs', '--once', path]);
+  assert.equal(JSON.parse(await readFile(path, 'utf8')).config.balance, 50);
+});
+
+test('ETH50 reports missing storage during polling without resetting the session', {
+  skip: process.platform !== 'linux',
+  timeout: 5000,
+}, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'paper-storage-loss-'));
+  const path = join(dir, 'paper.json');
+  const preload = join(dir, 'lose-state.mjs');
+  await writeFile(preload, `
+    import timers from 'node:timers/promises';
+    import { syncBuiltinESMExports } from 'node:module';
+    import { rename } from 'node:fs/promises';
+    globalThis.WebSocket = class extends EventTarget { close() {} };
+    const delay = timers.setTimeout;
+    let removed = false;
+    timers.setTimeout = async (ms, value, options) => {
+      if (!removed) {
+        const path = process.argv[2];
+        await rename(path, path + '.backup');
+        removed = true;
+        return;
+      }
+      return delay(ms, value, options);
+    };
+    syncBuiltinESMExports();
+  `);
+  const child = spawn(process.execPath, ['--import', preload, 'scripts/paper-forward.mjs', path], {
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  const closed = once(child, 'close');
+  t.after(async () => {
+    child.kill('SIGKILL');
+    await closed;
+    await rm(dir, { recursive: true, force: true });
+  });
+  let stderr = '';
+  let health;
+  for await (const chunk of child.stderr) {
+    stderr += chunk;
+    if (!health && stderr.includes('Контрольная точка пропала')) {
+      health = JSON.parse(await readFile(path + '.health.json', 'utf8'));
+      child.kill('SIGTERM');
+    }
+  }
+  assert.deepEqual(await closed, [0, null], stderr);
+  assert.equal(health?.phase, 'poll_failed', stderr);
+  assert.equal(health.failures, 1);
+  await assert.rejects(stat(path), { code: 'ENOENT' });
+  assert.equal(JSON.parse(await readFile(path + '.backup', 'utf8')).config.balance, 50);
+});

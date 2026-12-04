@@ -87,6 +87,26 @@ async function saveState(statePath, state) {
   }
 }
 
+async function initializeState(statePath) {
+  try {
+    await lstat(statePath);
+    return;
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+
+  try {
+    await lstat(statePath + '.health.json');
+    throw new Error('Контрольная точка отсутствует, сохранённый статус указывает на прежнюю сессию');
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+
+  const state = createForward({ symbol, interval: '5', strategy: 'base', startedAt: Date.now(), config: { balance: 50 } });
+  await saveState(statePath, state);
+  log(`Начата виртуальная сессия ${symbol} 5m, стратегия ${state.strategy}`);
+}
+
 async function inhibitEntries(statePath, state) {
   if (state.checkpoint.limits?.killSwitch) return state;
   try {
@@ -166,11 +186,7 @@ function observeMarket() {
 
 async function poll(statePath, signal, entryAllowed, recordFetch, result) {
   let state = await readState(statePath);
-  if (!state) {
-    state = createForward({ symbol, interval: '5', strategy: 'base', startedAt: Date.now(), config: { balance: 50 } });
-    await saveState(statePath, state);
-    log(`Начата виртуальная сессия ${symbol} 5m, стратегия ${state.strategy}`);
-  }
+  if (!state) throw new Error('Контрольная точка пропала во время работы');
   state = await inhibitEntries(statePath, state);
   const latest = Math.floor(Date.now() / duration) * duration - duration;
   let next = nextForwardTime(state);
@@ -224,6 +240,7 @@ async function main(args) {
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
   let observation;
+  let initialized = false;
   const status={version:1,startedAt:Date.now(),lastCycleSuccessAt:null,lastRestSuccessAt:null,
     lastFailureAt:null,failures:0,consecutiveFailures:0,processed:0,blocked:0,lastCycleOutcome:null};
   async function publishStatus(phase, retryAt = null){
@@ -239,6 +256,8 @@ async function main(args) {
     }
   }
   try {
+    await initializeState(statePath);
+    initialized = true;
     if(!once)observation=observeMarket();
     await publishStatus('starting');
     let consecutiveRateLimits = 0;
@@ -290,7 +309,7 @@ async function main(args) {
     }
   } finally {
     observation?.close();
-    await publishStatus('stopped');
+    if (initialized) await publishStatus('stopped');
     process.off('SIGINT', stop);
     process.off('SIGTERM', stop);
     await lock.close();
