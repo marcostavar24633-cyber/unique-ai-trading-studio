@@ -364,10 +364,14 @@ state=/var/lib/eth50-paper/eth50.json
 sudo node scripts/paper-status.mjs --snapshot "$state" "$snapshot_dir/before.json"
 sudo systemctl restart eth50-paper.service
 # Дождитесь восстановления опроса и закрытия новой свечи.
-sudo node scripts/paper-status.mjs --compare "$snapshot_dir/before.json" "$state"
+sudo node scripts/paper-status.mjs --compare "$snapshot_dir/before.json" "$state" --require-backfill
 ```
 
 Код 0 означает, что курсор не откатился, а записи прежнего журнала сохранены.
+При неизменном курсоре команда сверяет всю торговую контрольную точку.
+Включение аварийной блокировки входов допускается без новой свечи.
+Флаг `--require-backfill` возвращает код 2 и причину `backfill_not_observed`,
+если после рестарта ни одной новой свечи ещё не обработано.
 `barsAdvanced` показывает число добавленных пятиминутных свечей. Ноль означает,
 что догрузку ещё не удалось наблюдать. Код 2 указывает на расхождение, код 1 —
 на ошибку чтения или проверки файла. Вывод содержит только итог сравнения

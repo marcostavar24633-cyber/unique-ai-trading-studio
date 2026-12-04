@@ -106,7 +106,7 @@ async function restoreCheckpoint(state, target) {
   }
 }
 
-async function compareCheckpoints(beforePath, afterPath) {
+async function compareCheckpoints(beforePath, afterPath, { requireBackfill = false } = {}) {
   const [before, after] = await Promise.all([readCheckpoint(beforePath), readCheckpoint(afterPath)]);
   const issues = [];
   let barsAdvanced = null;
@@ -123,6 +123,14 @@ async function compareCheckpoints(beforePath, afterPath) {
       issues.push('journal_changed');
     } else {
       tradesAdded = laterTrades.length - priorTrades.length;
+      if (barsAdvanced === 0) {
+        const original = createPaper(before.config, before.checkpoint).save();
+        const restored = createPaper(after.config, after.checkpoint).save();
+        // The operator may engage the entry halt even when no new bars arrive.
+        if (restored.limits.killSwitch) original.limits.killSwitch = true;
+        if (!isDeepStrictEqual(original, restored)) issues.push('checkpoint_changed_without_new_bars');
+        else if (requireBackfill) issues.push('backfill_not_observed');
+      }
       const firstAdded = laterTrades[priorTrades.length];
       if (firstAdded && before.lastTime !== null &&
           (firstAdded.exitTime <= before.lastTime ||
@@ -137,18 +145,19 @@ async function compareCheckpoints(beforePath, afterPath) {
 }
 
 async function main(args) {
-  const usage = 'node scripts/paper-status.mjs [--check] STATE | --compare BEFORE AFTER | --snapshot SOURCE DESTINATION | --restore BACKUP STATE';
+  const usage = 'node scripts/paper-status.mjs [--check] STATE | --compare BEFORE AFTER [--require-backfill] | --snapshot SOURCE DESTINATION | --restore BACKUP STATE';
   if (args.length === 1 && args[0] === '--help') {
     console.log(usage);
     return;
   }
   if (['--compare', '--snapshot', '--restore'].includes(args[0])) {
-    const [mode, first, second] = args;
-    if (args.length !== 3 || !first || !second || first.startsWith('--') || second.startsWith('--')) {
+    const [mode, first, second, flag] = args;
+    const requireBackfill = mode === '--compare' && flag === '--require-backfill';
+    if (args.length !== (requireBackfill ? 4 : 3) || !first || !second || first.startsWith('--') || second.startsWith('--')) {
       throw new Error(usage);
     }
     if (mode === '--compare') {
-      await compareCheckpoints(first, second);
+      await compareCheckpoints(first, second, { requireBackfill });
     } else {
       const state = await readCheckpoint(first);
       const target = resolve(second);

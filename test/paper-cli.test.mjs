@@ -457,10 +457,10 @@ test('ETH50 checkpoint comparison detects rollback, rewritten history and retroa
   const after = advanceForward(before, rows, cutoff);
   assert.ok(before.checkpoint.journal.length > 0);
   assert.ok(after.checkpoint.journal.length > before.checkpoint.journal.length);
-  const compare = async (left, right) => {
+  const compare = async (left, right, ...options) => {
     await writeFile(beforePath, JSON.stringify(left));
     await writeFile(afterPath, JSON.stringify(right));
-    return exec(process.execPath, ['scripts/paper-status.mjs', '--compare', beforePath, afterPath]);
+    return exec(process.execPath, ['scripts/paper-status.mjs', '--compare', beforePath, afterPath, ...options]);
   };
   const expectedIssues = async (left, right, issues) => {
     await assert.rejects(compare(left, right), error => {
@@ -477,6 +477,19 @@ test('ETH50 checkpoint comparison detects rollback, rewritten history and retroa
   assert.deepEqual(JSON.parse((await compare(before, before)).stdout), {
     ok: true, issues: [], barsAdvanced: 0, tradesAdded: 0,
   });
+  const editedCash = structuredClone(before);
+  editedCash.checkpoint.cash += 1;
+  await expectedIssues(before, editedCash, ['checkpoint_changed_without_new_bars']);
+  const withHalt = structuredClone(before);
+  withHalt.checkpoint.limits.killSwitch = true;
+  assert.equal(JSON.parse((await compare(before, withHalt)).stdout).ok, true);
+  await expectedIssues(withHalt, before, ['checkpoint_changed_without_new_bars']);
+  await assert.rejects(compare(before, before, '--require-backfill'), error => {
+    assert.equal(error.code, 2);
+    assert.deepEqual(JSON.parse(error.stdout).issues, ['backfill_not_observed']);
+    return true;
+  });
+  assert.equal(JSON.parse((await compare(before, after, '--require-backfill')).stdout).barsAdvanced, 8);
   await expectedIssues(after, before, ['cursor_rollback', 'journal_changed']);
   const edited = structuredClone(after);
   edited.checkpoint.journal[0].reason = 'edited';
