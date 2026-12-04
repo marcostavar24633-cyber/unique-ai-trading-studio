@@ -56,6 +56,27 @@ async function withGridLock(path, run) {
   finally { await lock.close(); }
 }
 
+// Allow Bybit time to publish closed candles before treating them as available.
+const latestClosedEnd = (now, duration) => Math.floor((now - 15_000) / duration) * duration;
+
+function summarizeCheckpoint({ cursor, interval, report }, now) {
+  const duration = Number.parseInt(interval, 10) * 60_000;
+  const expectedCursor = latestClosedEnd(now, duration) - duration;
+  const pendingCandles = Math.max(0, (expectedCursor - cursor) / duration);
+  const state = report.stopped ? 'stopped' : cursor > expectedCursor ? 'ahead' :
+    pendingCandles > 0 ? 'behind' : 'current';
+  return {
+    symbol: report.symbol, interval, state, cursor, expectedCursor, pendingCandles,
+    stopped: report.stopped, stoppedAt: report.stoppedAt,
+    breakoutPause: report.breakoutPause ?? null,
+    impulseBarsRemaining: report.impulseBarsRemaining ?? 0,
+    liquidityCheck: report.grid.liquidityCheck ?? false,
+    liquidityBlockedBars: report.liquidityBlockedBars ?? 0,
+    openPositions: report.openPositions.length, cycles: report.cycles,
+    equity: report.equity, accountPnl: report.accountPnl, maxDrawdown: report.maxDrawdown,
+  };
+}
+
 async function runLive(config, symbol, path, intervalMinutes, once) {
   const duration = intervalMinutes * 60_000;
   const controller = new AbortController();
@@ -98,7 +119,7 @@ async function runLive(config, symbol, path, intervalMinutes, once) {
               console.error('Ликвидность: ' + error.message);
             }
           }
-          const end = Math.floor((Date.now() - 15000) / duration) * duration;
+          const end = latestClosedEnd(Date.now(), duration);
           const start = state?.cursor ?? end - 2 * duration;
           if (!state || end - start >= 2 * duration) {
             const history = await downloadLinearResearchHistory({ symbol, start,
@@ -144,10 +165,12 @@ async function runLive(config, symbol, path, intervalMinutes, once) {
 }
 
 async function main([mode, ...args]) {
-  const usage = 'futures-grid.mjs capture SYMBOL START_UTC END_UTC [1|5|15] | plan/replay CONFIG.json SNAPSHOT.json | paper-step CONFIG.json SNAPSHOT.json STATE.json | paper-live CONFIG.json SYMBOL STATE.json [1|5|15] [--once] | paper-status STATE.json';
+  const usage = 'futures-grid.mjs capture SYMBOL START_UTC END_UTC [1|5|15] | plan/replay CONFIG.json SNAPSHOT.json | paper-step CONFIG.json SNAPSHOT.json STATE.json | paper-live CONFIG.json SYMBOL STATE.json [1|5|15] [--once] | paper-status STATE.json [--summary]';
   if (mode === '--help') return console.log(usage);
-  if (mode === 'paper-status' && args.length === 1) {
-    return console.log(JSON.stringify((await loadCheckpoint(args[0])).report, null, 2));
+  if (mode === 'paper-status' && (args.length === 1 || (args.length === 2 && args[1] === '--summary'))) {
+    const state = await loadCheckpoint(args[0]);
+    const output = args[1] ? summarizeCheckpoint(state, Date.now()) : state.report;
+    return console.log(JSON.stringify(output, null, 2));
   }
   if (mode === 'paper-live' && args.length >= 3 && args.length <= 5) {
     const once = args.at(-1) === '--once';

@@ -258,6 +258,21 @@ test('paper-step requires liquidity admission for entries and still closes saved
     assert.equal(resumed.cycles, 1);
     assert.equal(resumed.openPositions.length, 0);
     assert.deepEqual(step(), resumed);
+    const status = (now, ...flags) => JSON.parse(execFileSync(process.execPath, [
+      '--import', 'data:text/javascript,Date.now=()=>'+now, cli, 'paper-status', statePath, ...flags,
+    ], { encoding: 'utf8' }));
+    assert.deepEqual(status(1_215_000), resumed);
+    const current = status(1_215_000, '--summary');
+    assert.equal(current.state, 'current');
+    assert.equal(current.cursor, 900_000);
+    assert.equal(current.expectedCursor, 900_000);
+    assert.equal(current.pendingCandles, 0);
+    assert.equal(current.liquidityBlockedBars, 1);
+    assert.equal(current.openPositions, 0);
+    assert.equal(status(1_514_999, '--summary').pendingCandles, 0);
+    const behind = status(1_515_000, '--summary');
+    assert.equal(behind.state, 'behind');
+    assert.equal(behind.pendingCandles, 1);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
