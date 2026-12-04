@@ -5,6 +5,7 @@ import { checkedPlan } from '../trading/futures-grid-market.mjs';
 import { replayFuturesGrid } from '../trading/futures-grid.mjs';
 
 const symbols = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'DOGEUSDT'];
+const expandedSymbols = ['ADAUSDT', 'LINKUSDT', 'AVAXUSDT', 'LTCUSDT', 'BNBUSDT'];
 const weekMs = 7 * 86400000;
 const minCycles = 5;
 const drawdownLimit = 0.10;
@@ -83,11 +84,13 @@ function passes(result) {
 async function main([directory, flag, ...extra]) {
   const guardStudy = flag === '--guards';
   const regime = flag === '--regime';
-  const liquid = flag === '--liquid' || regime;
-  if (!directory || extra.length || (flag !== undefined && !guardStudy && !liquid)) throw Error('Укажите каталог снимков Bybit и необязательный флаг --guards, --liquid или --regime.');
+  const expanded = flag === '--expanded';
+  const liquid = flag === '--liquid' || regime || expanded;
+  if (!directory || extra.length || (flag !== undefined && !guardStudy && !liquid)) throw Error('Укажите каталог снимков Bybit и необязательный флаг --guards, --liquid, --regime или --expanded.');
   const markets = [];
   let commonStart;
-  for (const symbol of guardStudy ? ['ESPORTSUSDT', 'SOLUSDT', 'XRPUSDT', 'DOGEUSDT'] : symbols) {
+  const universe = guardStudy ? ['ESPORTSUSDT', 'SOLUSDT', 'XRPUSDT', 'DOGEUSDT'] : expanded ? expandedSymbols : symbols;
+  for (const symbol of universe) {
     const snapshot = JSON.parse(await readFile(join(directory, symbol + '.json'), 'utf8'));
     const { archive: history } = validateLinearReplay(snapshot.history);
     commonStart ??= history.start;
@@ -101,7 +104,9 @@ async function main([directory, flag, ...extra]) {
       markets.push({ symbol, variants });
       continue;
     }
-    const candidates = liquid ? liquidStudy.candidates : modes;
+    const candidates = expanded ? liquidStudy.candidates.flatMap(mode => [mode, {
+      ...mode, maxOpenNotional: 35, impulsePause: { range: 0.02, calmBars: 2 },
+    }]) : liquid ? liquidStudy.candidates : modes;
     const calibration = candidates.map(mode => evaluate(snapshot, history, regime ? {
       ...mode, regime: true, maxOpenNotional: 35, impulsePause: { range: 0.02, calmBars: 2 },
     } : mode, 1));
@@ -110,7 +115,7 @@ async function main([directory, flag, ...extra]) {
     markets.push({ symbol, calibration, selected, controls, passed: controls.length === 2 && controls.every(passes) });
   }
   console.log(JSON.stringify({ base, costs, minCycles, drawdownLimit, cashBaseline: 0, ...(regime ? { regime: { maxDayMove: 0.03, maxWeekMove: 0.10, maxOpenNotional: 35 } } : {}), ...(liquid ? { liquidity: { minTurnover: liquidStudy.minTurnover,
-    maxSpreadBpsForPaper: liquidStudy.maxSpreadBpsForPaper, testedConfigurationsPerMarket: liquidStudy.candidates.length } } : {}), markets }, null, 2));
+    maxSpreadBpsForPaper: liquidStudy.maxSpreadBpsForPaper, testedConfigurationsPerMarket: liquidStudy.candidates.length * (expanded ? 2 : 1) } } : {}), markets }, null, 2));
 }
 
 main(process.argv.slice(2)).catch(error => {
