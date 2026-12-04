@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inspectGridLiquidity } from '../trading/futures-grid-liquidity.mjs';
+import { gridLiquidityInWindow, inspectGridLiquidity } from '../trading/futures-grid-liquidity.mjs';
 
 const now = 1_800_000_000_000;
 const symbol = 'SOLUSDT';
@@ -20,4 +20,15 @@ test('live liquidity checks turnover, spread and near-mid depth on both sides', 
   assert.equal((await snapshot({ ask: '100.2' })).allowed, false);
   assert.equal((await snapshot({ turnover24h: '19999999' })).allowed, false);
   await assert.rejects(snapshot({ age: 16000 }), /свежий снимок/);
+});
+
+test('admission requires both exchange timestamps and receipt inside the pre-open window', async () => {
+  const sample = await snapshot();
+  const barOpen = now + 30_000;
+  assert.equal(gridLiquidityInWindow(sample, barOpen), true);
+  assert.equal(gridLiquidityInWindow({ ...sample, bookTimestamp: barOpen - 45_000 }, barOpen), true);
+  assert.equal(gridLiquidityInWindow({ ...sample, bookTimestamp: barOpen - 45_001 }, barOpen), false);
+  assert.equal(gridLiquidityInWindow({ ...sample, tickerTimestamp: barOpen }, barOpen), false);
+  assert.equal(gridLiquidityInWindow({ ...sample, sampledAt: barOpen }, barOpen), false);
+  assert.equal(gridLiquidityInWindow({ ...sample, bookTimestamp: undefined }, barOpen), false);
 });

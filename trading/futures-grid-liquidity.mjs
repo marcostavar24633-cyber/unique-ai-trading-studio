@@ -4,6 +4,11 @@ import { normalizeBybit } from './bybit-normalize.mjs';
 export const gridLiquidity = Object.freeze({ minTurnover: 20_000_000, maxSpreadBps: 10,
   minDepth: 100, depthMultiple: 5, maxAgeMs: 15_000, maxLeadMs: 45_000 });
 
+export function gridLiquidityInWindow(sample, barOpen) {
+  return [sample.sampledAt, sample.bookTimestamp, sample.tickerTimestamp].every(time =>
+    Number.isSafeInteger(time) && time < barOpen && time >= barOpen - gridLiquidity.maxLeadMs);
+}
+
 export async function inspectGridLiquidity(symbol, orderNotional, {
   request = fetch, now = Date.now, signal,
 } = {}) {
@@ -38,5 +43,6 @@ export async function inspectGridLiquidity(symbol, orderNotional, {
   const requiredDepth = Math.max(gridLiquidity.minDepth, gridLiquidity.depthMultiple * orderNotional);
   const allowed = Number.isFinite(bidDepth + askDepth + requiredDepth) && turnover >= gridLiquidity.minTurnover &&
     spreadBps <= gridLiquidity.maxSpreadBps && Math.min(bidDepth, askDepth) >= requiredDepth;
-  return { allowed, sampledAt, turnover, spreadBps, bidDepth, askDepth, requiredDepth };
+  return { allowed, sampledAt, bookTimestamp: book.timestamp, tickerTimestamp: ticker.time,
+    turnover, spreadBps, bidDepth, askDepth, requiredDepth };
 }

@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { acquirePaperLock } from './paper-lock.mjs';
 import { downloadLinearResearchHistory, validateLinearReplay } from '../trading/history-download.mjs';
 import { advanceFuturesGrid, replayFuturesGrid, sameFuturesGrid } from '../trading/futures-grid.mjs';
-import { gridLiquidity, inspectGridLiquidity } from '../trading/futures-grid-liquidity.mjs';
+import { gridLiquidity, gridLiquidityInWindow, inspectGridLiquidity } from '../trading/futures-grid-liquidity.mjs';
 import { checkedPlan, marketRules } from '../trading/futures-grid-market.mjs';
 
 const readJson = async path => JSON.parse(await readFile(path, 'utf8'));
@@ -68,6 +68,7 @@ async function runLive(config, symbol, path, intervalMinutes, once) {
       let rules, nextRulesAt = 0;
       const admission = new Map();
       while (!controller.signal.aborted) {
+        let liquidityPolling = false;
         try {
           if (state?.report.stopped) {
             console.log(JSON.stringify(state.report));
@@ -82,13 +83,13 @@ async function runLive(config, symbol, path, intervalMinutes, once) {
               !sameFuturesGrid(state.grid, grid))) throw new RangeError('Конфигурация сохранённого бота изменилась.');
           const now = Date.now();
           const nextOpen = (Math.floor(now / duration) + 1) * duration;
-          if (grid.liquidityCheck && nextOpen - now <= gridLiquidity.maxLeadMs) {
+          liquidityPolling = grid.liquidityCheck;
+          if (liquidityPolling && !admission.has(nextOpen) && nextOpen - now <= gridLiquidity.maxLeadMs) {
             for (const time of admission.keys()) if (time < nextOpen - 2 * duration) admission.delete(time);
-            admission.delete(nextOpen);
             try {
               const price = (state?.report.levels ?? grid.levels).at(-1);
               const sample = await inspectGridLiquidity(symbol, price * grid.qty, { signal: controller.signal });
-              if (sample.sampledAt < nextOpen && nextOpen - sample.sampledAt <= gridLiquidity.maxLeadMs) {
+              if (gridLiquidityInWindow(sample, nextOpen)) {
                 admission.set(nextOpen, sample.allowed);
                 console.log(JSON.stringify({ barOpen: nextOpen, liquidity: sample }));
               }
@@ -122,7 +123,16 @@ async function runLive(config, symbol, path, intervalMinutes, once) {
               ['EACCES', 'ENOSPC', 'EIO', 'EROFS'].includes(error.code)) throw error;
           console.error(error.message);
         }
-        await delay(30000, undefined, { signal: controller.signal });
+        let pollMs = 30000;
+        if (liquidityPolling) {
+          const now = Date.now();
+          const upcoming = (Math.floor(now / duration) + 1) * duration;
+          const untilWindow = upcoming - gridLiquidity.maxLeadMs - now;
+          if (!admission.has(upcoming)) {
+            pollMs = untilWindow > 0 ? Math.min(pollMs, untilWindow) : Math.min(5000, upcoming - now);
+          }
+        }
+        await delay(pollMs, undefined, { signal: controller.signal });
       }
     });
   } catch (error) {
