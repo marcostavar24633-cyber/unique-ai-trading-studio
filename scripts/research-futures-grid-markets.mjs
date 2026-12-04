@@ -56,7 +56,7 @@ function configuration(history, mode, startIndex) {
     trailing: mode.trailing ? { direction: 'both', min: lower * 0.90, max: upper * 1.10 } : null };
 }
 
-function evaluate(snapshot, history, mode, week, { closeAtEnd = false, wallets } = {}) {
+function evaluate(snapshot, history, mode, week, { closeAtEnd = false, wallets, accountGuards } = {}) {
   const from = history.start + week * weekMs;
   const to = from + weekMs;
   const first = (from - history.start) / 300000, end = (to - history.start) / 300000;
@@ -79,15 +79,18 @@ function evaluate(snapshot, history, mode, week, { closeAtEnd = false, wallets }
     }
   }
   const results = Object.fromEntries(Object.entries(costs).map(([label, defaultFee]) => {
+    const accountGuard = accountGuards?.[label];
+    if (accountGuard?.halted) return [label, { inactiveAfterAccountHalt: true }];
     const makerFee = label === 'stress' ? mode.stressMakerFee ?? defaultFee : defaultFee;
     let settings;
     const walletBalance = wallets?.[label] ?? config.walletBalance;
     const balance = Math.min(config.balance, walletBalance);
     try { ({ settings } = checkedPlan({ ...config, makerFee, balance, walletBalance }, snapshot)); }
     catch (error) { return [label, { rejected: error.message }]; }
-    const report = replayFuturesGrid(settings, snapshot.instrument, window, { closeAtEnd, trackEquityExtremes: !!wallets });
+    const report = replayFuturesGrid(settings, snapshot.instrument, window, { closeAtEnd, trackEquityExtremes: !!wallets, accountGuard });
     return [label, { pnl: report.accountPnl, drawdown: report.maxDrawdown, cycles: report.cycles,
       stopped: report.stopped === 'window_close' ? null : report.stopped,
+      ...(report.stopped === 'account_drawdown' ? { accountStoppedAt: report.stoppedAt } : {}),
       ...(wallets ? { openingWallet: walletBalance, closingWallet: report.equity, budget: balance,
         minEquity: report.minEquity, peakEquity: report.peakEquity } : {}),
       ...(closeAtEnd ? { settledPositions: report.journal.filter(trade => trade.reason === 'window_close').length } : {}),
@@ -230,7 +233,7 @@ function summarizeXrpWallet(controls, label, accountHaltLimit) {
     // The local drawdown preserves the order of extrema inside this window.
     accountDrawdown = Math.max(accountDrawdown, 1 - run.minEquity / accountPeak, run.drawdown);
     accountPeak = Math.max(accountPeak, run.peakEquity);
-    if (accountHaltLimit !== undefined && accountDrawdown >= accountHaltLimit) accountHaltedAt = row.to;
+    if (run.accountStoppedAt !== undefined || (accountHaltLimit !== undefined && accountDrawdown >= accountHaltLimit)) accountHaltedAt = run.accountStoppedAt ?? row.to;
   }
   return { closingWallet, closeDrawdown, accountDrawdown,
     ...(accountHaltLimit !== undefined ? { accountHaltedAt, inactiveWeeks } : {}) };
@@ -246,8 +249,19 @@ async function compareXrpProfiles(paths, profiles, { carryWallet = false, linkAd
   const includeSummary = carryWallet || datasets.length > 1 || profiles.some(profile => profile.regime);
   const variants = profiles.map(profile => {
     const wallets = carryWallet ? Object.fromEntries(Object.keys(costs).map(label => [label, base.walletBalance])) : undefined;
+    const accountGuards = profile.intrabarAccountHalt ? Object.fromEntries(Object.keys(costs)
+      .map(label => [label, { peak: base.walletBalance, limit: profile.accountHaltLimit, halted: false }])) : undefined;
     const controls = windows.map(({ snapshot, history, week }) => {
-      const row = evaluate(snapshot, history, profile, week, { closeAtEnd: true, wallets });
+      const row = evaluate(snapshot, history, profile, week, { closeAtEnd: true, wallets, accountGuards });
+      if (accountGuards) {
+        for (const [label, guard] of Object.entries(accountGuards)) {
+          const run = row[label];
+          if (run.minEquity === undefined) continue;
+          guard.halted = run.stopped === 'account_drawdown' ||
+            Math.max(run.drawdown, 1 - run.minEquity / guard.peak) >= guard.limit;
+          guard.peak = Math.max(guard.peak, run.peakEquity);
+        }
+      }
       if (wallets) {
         for (const label of Object.keys(wallets)) wallets[label] = row[label].closingWallet ?? wallets[label];
       }
@@ -319,6 +333,8 @@ async function main([directory, flag, ...extra]) {
     ['--xrp-wallet', walletProfiles],
     ['--xrp-linked-wallet', walletProfiles],
     ['--xrp-linked-halt', walletProfiles.flatMap(profile => [profile, { ...profile, accountHaltLimit: drawdownLimit }])],
+    ['--xrp-intrabar-halt', walletProfiles.map(profile =>
+      ({ ...profile, accountHaltLimit: drawdownLimit, intrabarAccountHalt: true }))],
     ['--xrp-linked-sides', ['long', 'short', 'neutral'].flatMap(direction =>
       walletProfiles.map(profile => ({ ...profile, direction })))],
     ['--xrp-costs', [xrpEightStep.fillThroughBps, 25].flatMap(fillThroughBps =>
@@ -327,7 +343,7 @@ async function main([directory, flag, ...extra]) {
   ]);
   if (xrpMultiStudies.has(directory)) {
     if (!flag) throw Error('Для ' + directory + ' укажите один или несколько снимков XRPUSDT.');
-    const linkAdjacent = ['--xrp-linked-wallet', '--xrp-linked-sides', '--xrp-linked-halt'].includes(directory);
+    const linkAdjacent = ['--xrp-linked-wallet', '--xrp-linked-sides', '--xrp-linked-halt', '--xrp-intrabar-halt'].includes(directory);
     return compareXrpProfiles([flag, ...extra], xrpMultiStudies.get(directory), {
       carryWallet: directory === '--xrp-wallet' || linkAdjacent, linkAdjacent,
     });

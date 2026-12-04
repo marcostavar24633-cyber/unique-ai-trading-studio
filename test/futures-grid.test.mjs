@@ -223,6 +223,22 @@ test('a bounded replay can close residual lots at the last trade close with fees
   assert.equal(closed.gridPnl, 0);
 });
 
+test('a carried account peak closes a position before refilling the grid', () => {
+  const snapshot = history([[103, 104, 102, 103], [103, 104, 99, 102],
+    [102, 104, 94, 100], [100, 107, 99, 106]]);
+  const plain = replayFuturesGrid(config, instrument, snapshot);
+  const stopped = replayFuturesGrid(config, instrument, snapshot, {
+    accountGuard: { peak: 54.5, limit: 0.1 },
+  });
+  assert.equal(plain.stopped, null);
+  assert.equal(stopped.stopped, 'account_drawdown');
+  assert.equal(stopped.stoppedAt, snapshot.rows[2][0]);
+  assert.equal(stopped.entries, 1);
+  assert.equal(stopped.openPositions.length, 0);
+  assert.equal(stopped.journal[0].reason, 'account_drawdown');
+  assert.equal(stopped.journal[0].exit, 94 * (1 - stopped.grid.slippage));
+});
+
 test('replay can report intrabar equity extremes without changing fills', () => {
   const snapshot = history([[103, 104, 102, 103], [103, 104, 99, 102]]);
   const plain = replayFuturesGrid(config, instrument, snapshot);

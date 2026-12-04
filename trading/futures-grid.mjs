@@ -89,9 +89,9 @@ export function planFuturesGrid(config, instrument) {
     trailing, tick: f.tick, minNotional: f.minNotional, maxNotional, breakoutPauseSteps, maxOpenNotional, impulsePause, liquidityCheck, fillThroughBps };
 }
 
-export function replayFuturesGrid(config, instrument, history, { closeAtEnd = false, trackEquityExtremes = false } = {}) {
+export function replayFuturesGrid(config, instrument, history, { closeAtEnd = false, trackEquityExtremes = false, accountGuard } = {}) {
   const grid = planFuturesGrid(config, instrument);
-  const { report } = advanceFuturesGrid(grid, history, null, { closeAtEnd, trackEquityExtremes });
+  const { report } = advanceFuturesGrid(grid, history, null, { closeAtEnd, trackEquityExtremes, accountGuard });
   return { ...report, mode: 'historical-paper', to: history.end };
 }
 
@@ -107,7 +107,11 @@ export function sameFuturesGrid(previous, current) {
   return orderedJson(previous) === orderedJson(current);
 }
 
-export function advanceFuturesGrid(grid, history, checkpoint = null, { seedOnly = false, entryFrom = 0, entryAdmitted = () => true, closeAtEnd = false, trackEquityExtremes = false } = {}) {
+export function advanceFuturesGrid(grid, history, checkpoint = null, { seedOnly = false, entryFrom = 0, entryAdmitted = () => true, closeAtEnd = false, trackEquityExtremes = false, accountGuard } = {}) {
+  if (accountGuard && (!Number.isFinite(accountGuard.peak) || accountGuard.peak < grid.walletBalance ||
+      !Number.isFinite(accountGuard.limit) || accountGuard.limit <= 0 || accountGuard.limit >= 1)) {
+    throw new RangeError('Некорректный пик или лимит просадки счёта.');
+  }
   const { symbol, rows, duration, fundingEvents, archive } = validateLinearReplay(history);
   if (symbol !== grid.symbol) throw new RangeError('История относится к другому инструменту.');
   if (checkpoint && (checkpoint.interval !== history.interval ||
@@ -159,7 +163,10 @@ export function advanceFuturesGrid(grid, history, checkpoint = null, { seedOnly 
     peak = Math.max(peak, value);
     if (trackEquityExtremes) minEquity = Math.min(minEquity, value);
     maxDrawdown = Math.max(maxDrawdown, 1 - value / peak);
+    return value;
   };
+  const accountBreached = value => accountGuard &&
+    1 - value / Math.max(accountGuard.peak, peak) >= accountGuard.limit;
   function close(key, price, time, reason) {
     const lot = positions.get(key);
     const fee = price * grid.qty * (reason === 'grid' ? grid.makerFee : grid.takerFee);
@@ -182,10 +189,10 @@ export function advanceFuturesGrid(grid, history, checkpoint = null, { seedOnly 
     const side = positions.values().next().value.side;
     const adverseMark = side === 1 ? markLow : markHigh;
     const adversePrice = side === 1 ? tradeLow : tradeHigh;
-    const value = equity(adverseMark);
     const maintenance = positions.size * grid.qty * adverseMark * (grid.maintenanceRate + grid.takerFee);
-    updateDrawdown(adverseMark);
+    const value = updateDrawdown(adverseMark);
     if (value <= maintenance) stop('liquidation_model', time, adversePrice);
+    else if (accountBreached(value)) stop('account_drawdown', time, adversePrice);
     else if (value <= grid.walletBalance - grid.balance * grid.stopLoss) stop('stop_loss', time, adversePrice);
   }
 
@@ -250,6 +257,7 @@ export function advanceFuturesGrid(grid, history, checkpoint = null, { seedOnly 
       cash -= amount;
     }
     adverseRisk(time, high, low, markHigh, markLow);
+    if (!stopped && !positions.size && accountBreached(cash)) stop('account_drawdown', time, open);
     if (stopped) break;
 
     // Active orders are derived from the previous close. A side is selected before observing this bar.
@@ -296,8 +304,9 @@ export function advanceFuturesGrid(grid, history, checkpoint = null, { seedOnly 
       const { side, target } = positions.get(key);
       if (side === 1 ? clearsSell(high, target) : clearsBuy(low, target)) close(key, target, time, 'grid');
     }
-    updateDrawdown(markClose);
-    if (grid.takeProfit !== null && equity(markClose) >= grid.walletBalance + grid.balance * grid.takeProfit) stop('take_profit', time, last);
+    const closeEquity = updateDrawdown(markClose);
+    if (accountBreached(closeEquity)) stop('account_drawdown', time, last);
+    else if (grid.takeProfit !== null && closeEquity >= grid.walletBalance + grid.balance * grid.takeProfit) stop('take_profit', time, last);
     const impulseWasPaused = impulseBarsRemaining > 0;
     observeImpulse(rows[i], previous);
     if (!stopped && !entriesPaused && !impulseWasPaused && impulseBarsRemaining === 0 && admitted) shift(time, last);
