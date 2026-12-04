@@ -1,4 +1,5 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -214,4 +215,51 @@ test('ETH50 runner and status reject a duplicated trade without rewriting the ch
       error => error.code === 1 && /Журнал содержит/.test(error.stderr));
   }
   assert.equal(await readFile(path, 'utf8'), corrupt);
+});
+
+test('SIGTERM cancels a pending ETH50 REST request without counting it as a poll failure', {
+  skip: process.platform !== 'linux',
+  timeout: 5000,
+}, async t => {
+  const { createForward } = await import('../trading/forward.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'paper-shutdown-'));
+  const path = join(dir, 'paper.json');
+  const preload = join(dir, 'pending-fetch.mjs');
+  const saved = JSON.stringify(createForward({ startedAt: Date.now() - 3_600_000 }));
+  await writeFile(path, saved);
+  await writeFile(preload, `
+    globalThis.WebSocket = class extends EventTarget { close() {} };
+    globalThis.fetch = (_, { signal }) => new Promise((resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      console.log('pending REST request');
+    });
+  `);
+  const child = spawn(process.execPath, ['--import', preload, 'scripts/paper-forward.mjs', path], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const closed = once(child, 'close');
+  t.after(async () => {
+    child.kill('SIGKILL');
+    await closed;
+    await rm(dir, { recursive: true, force: true });
+  });
+  let stderr = '';
+  child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
+  let stdout = '';
+  let stoppedDuringRequest = false;
+  for await (const chunk of child.stdout) {
+    stdout += chunk;
+    if (stdout.includes('pending REST request')) {
+      stoppedDuringRequest = child.kill('SIGTERM');
+      stdout = '';
+    }
+  }
+  assert.ok(stoppedDuringRequest, stderr);
+  assert.deepEqual(await closed, [0, null], stderr);
+  const health = JSON.parse(await readFile(path + '.health.json', 'utf8'));
+  assert.equal(health.phase, 'stopped');
+  assert.equal(health.failures, 0);
+  assert.equal(health.lastRestSuccessAt, null);
+  assert.equal(await readFile(path, 'utf8'), saved);
+  await exec('flock', ['-n', path + '.lock', 'true']);
 });

@@ -103,13 +103,16 @@ async function inhibitEntries(statePath, state) {
   return halted;
 }
 
-async function requestCandles(first, last) {
+async function requestCandles(first, last, signal) {
   const url = new URL(publicKline);
   url.search = new URLSearchParams({
     category: 'spot', symbol, interval: '5', limit: String(requestLimit),
     start: String(first), end: String(last),
   });
-  const response = await fetch(url, { signal: AbortSignal.timeout(12_000), redirect: 'error' });
+  const response = await fetch(url, {
+    signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
+    redirect: 'error',
+  });
   if (!response.ok) throw new Error(`Bybit Spot: HTTP ${response.status}`);
   const data = await response.json();
   if (data?.retCode !== 0 || data.result?.symbol !== symbol || data.result?.category !== 'spot' ||
@@ -157,7 +160,8 @@ async function poll(statePath, signal, entryAllowed, recordFetch) {
   let next = nextForwardTime(state);
   while (next <= latest && !signal.aborted) {
     const last = Math.min(latest, next + (requestLimit - lookback - 1) * duration);
-    const rows = await requestCandles(next - lookback * duration, last);
+    const rows = await requestCandles(next - lookback * duration, last, signal);
+    if (signal.aborted) return;
     recordFetch();
     state = await inhibitEntries(statePath, state);
     if(signal.aborted)return;
@@ -230,6 +234,7 @@ async function main(args) {
         Object.assign(status,result,{lastCycleSuccessAt:Date.now(),consecutiveFailures:0});
         await publishStatus('running');
       } catch (error) {
+        if (controller.signal.aborted) break;
         observation?.invalidate();
         if (once) throw error;
         status.failures++;
