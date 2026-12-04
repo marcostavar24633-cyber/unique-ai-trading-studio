@@ -27,3 +27,16 @@ test('new Spot pairs use the direct endpoint without changing the route of bench
   assert.equal(hosts[0], 'api.bybit.com');
   assert.match(hosts[1], /\.workers\.dev$/);
 });
+
+test('Linear candles go directly to Bybit and reject Spot data for the same symbol', async () => {
+  let category = 'linear';
+  const candles = createMarketClient(async url => {
+    assert.equal(url.hostname, 'api.bybit.com');
+    assert.equal(url.searchParams.get('category'), 'linear');
+    return Response.json({ retCode: 0, result: { category, symbol: 'BTCUSDT', list: [] } });
+  });
+  const result = await candles({ symbol: 'BTCUSDT', category: 'linear' });
+  assert.match(result.source, /Bybit Linear/);
+  category = 'spot';
+  await assert.rejects(candles({ symbol: 'BTCUSDT', category: 'linear' }), /некорректный ответ/);
+});

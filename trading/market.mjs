@@ -13,10 +13,11 @@ export function createMarketClient(request = fetch, { now = Date.now, recoveryMs
     return { response, data };
   }
 
-  return async function candles(params, timeout = 12000) {
-    let source = 'Bybit Spot напрямую';
+  return async function candles({ category = 'spot', ...params }, timeout = 12000) {
+    if (!['spot', 'linear'].includes(category)) throw new RangeError('Неподдерживаемый рынок Bybit');
+    let source = category === 'linear' ? 'Bybit Linear напрямую' : 'Bybit Spot напрямую';
     let result;
-    const directOnly = !useWorker(params.symbol);
+    const directOnly = category === 'linear' || !useWorker(params.symbol);
     if (!directOnly && (!useDirect || now() >= retryWorkerAt)) {
       try {
         result = await get(workerUrl, params, timeout);
@@ -33,12 +34,12 @@ export function createMarketClient(request = fetch, { now = Date.now, recoveryMs
         source = 'Bybit Spot через Cloudflare Workers';
       }
     }
-    if (directOnly || useDirect) result = await get(bybitUrl, { ...params, category: 'spot' }, timeout);
+    if (directOnly || useDirect) result = await get(bybitUrl, { ...params, category }, timeout);
     const { response, data } = result;
     if (!response.ok) throw new Error(`${source}: HTTP ${response.status}`);
     const market = data?.result;
     if (data?.retCode !== 0 || !Array.isArray(market?.list) ||
-        (market.category !== undefined && market.category !== 'spot') ||
+        ((category === 'linear' || market.category !== undefined) && market.category !== category) ||
         (params.symbol !== undefined && market.symbol !== undefined && market.symbol !== params.symbol)) {
       throw new Error(`${source}: некорректный ответ`);
     }
