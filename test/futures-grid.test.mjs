@@ -269,6 +269,21 @@ test('paper-step requires liquidity admission for entries and still closes saved
     assert.equal(resumed.cycles, 1);
     assert.equal(resumed.openPositions.length, 0);
     assert.deepEqual(step(), resumed);
+    const savedBeforeExport = readFileSync(statePath);
+    const csv = execFileSync(process.execPath, [cli, 'paper-status', statePath, '--trades-csv'], { encoding: 'utf8' });
+    const [header, row, end] = csv.split('\r\n');
+    const trade = resumed.journal[0];
+    const fields = Object.fromEntries(header.split(',').map((name, i) => [name, row.split(',')[i]]));
+    assert.equal(end, '');
+    assert.equal(fields.symbol, symbol);
+    assert.equal(fields.side, 'long');
+    assert.equal(fields.exit_time_utc, new Date(trade.exitTime).toISOString());
+    assert.equal(Number(fields.pnl_usdt), trade.pnl);
+    assert.equal(Number(fields.entry_fee_usdt), trade.entryFee);
+    assert.equal(Number(fields.exit_fee_usdt), trade.exit * trade.quantity * resumed.grid.makerFee);
+    assert.equal(Number(fields.funding_paid_usdt), trade.fundingPaid);
+    assert.equal(fields.reason, 'grid');
+    assert.deepEqual(readFileSync(statePath), savedBeforeExport);
     const status = (now, ...flags) => JSON.parse(execFileSync(process.execPath, [
       '--import', 'data:text/javascript,Date.now=()=>'+now, cli, 'paper-status', statePath, ...flags,
     ], { encoding: 'utf8' }));
