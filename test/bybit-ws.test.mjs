@@ -191,3 +191,23 @@ test('closing from unavailable status does not leave a reconnect timer',async()=
   const first=Socket.instances.at(-1);
   try{first.onclose();assert.equal(statuses.at(-1).state,'closed');await new Promise(r=>setTimeout(r,1100));assert.equal(Socket.instances.at(-1),first);assert.equal(statuses.filter(s=>s.state==='connecting').length,1);}finally{stream.close();}
 });
+
+test('Linear reconstructs the book received before acknowledgement without publishing it early',()=>{
+ const data=[],states=[];
+ const stream=connectBybitMarket({category:'linear',symbol:'BTCUSDT',WebSocketImpl:Socket,
+  onData:event=>data.push(event),onStatus:status=>states.push(status.state)});
+ try{
+  const socket=Socket.instances.at(-1);
+  socket.onopen();
+  const book=(type,u,b,a)=>socket.receive({topic:'orderbook.50.BTCUSDT',ts:Date.now(),type,
+   data:{s:'BTCUSDT',u,seq:u,b,a}});
+  book('snapshot',1,[['99','1']],[['101','1']]);
+  book('delta',2,[['100','3']],[]);
+  assert.equal(data.length,0);
+  socket.receive({op:'subscribe',success:true});
+  assert.deepEqual(states,['connecting','subscribed']);
+  assert.equal(data.length,1);
+  assert.deepEqual(data[0].data.b[0],['100','3']);
+  assert.equal(data[0].type,'snapshot');
+ }finally{stream.close();}
+});

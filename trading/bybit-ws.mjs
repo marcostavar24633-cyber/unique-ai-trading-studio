@@ -18,7 +18,7 @@ export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=
     if(stopped)return;
     const g=++generation;
     const book=createOrderbook(symbol);
-    let ready=false;
+    let ready=false, pendingBook=null;
     const startedAt=Date.now();
     let last=startedAt, bookLast=null, candleLast=null, subscribedAt=null, subscribed=false, ended=false;
     const active=()=>!stopped&&!ended&&g===generation;
@@ -49,9 +49,16 @@ export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=
       if(msg.op==='subscribe'){
         if(msg.success!==true){lost('subscription rejected');return;}
         if(subscribed)return;
-        subscribed=true;subscribedAt=Date.now();onStatus({state:'subscribed',category,symbol,generation:g});return;
+        subscribed=true;subscribedAt=Date.now();onStatus({state:'subscribed',category,symbol,generation:g});
+        if(active()&&pendingBook){
+          const snapshot=pendingBook;
+          pendingBook=null;
+          if(Date.now()-snapshot.timestamp>maxMessageAgeMs){lost('market timestamp outside freshness window');return;}
+          try{onData(snapshot);}catch{lost('consumer rejected payload');}
+        }
+        return;
       }
-      if(!subscribed||!topics.includes(msg.topic))return;
+      if(!topics.includes(msg.topic)||(!subscribed&&msg.topic!==topics[0]))return;
       if(!Number.isSafeInteger(msg.ts)||msg.ts<=0||!msg.data||typeof msg.data!=='object'){lost('invalid payload');return;}
       const age=Date.now()-msg.ts;
       if(age>maxMessageAgeMs || age < -maxFutureSkewMs){lost('market timestamp outside freshness window');return;}
@@ -67,7 +74,10 @@ export function connectBybitMarket({category='linear',symbol,onData,onStatus=()=
         if(!Array.isArray(msg.data)||!msg.data.length||msg.data.some(c=>!validKline(c,interval))){lost('invalid kline payload');return;}
         candleLast=Date.now();if(bookLast!==null)attempt=0;
       }
-      try{onData({category,symbol,topic:msg.topic,type:msg.type,timestamp:msg.ts,data:msg.data,generation:g});}catch{lost('consumer rejected payload');return;}
+      const payload={category,symbol,topic:msg.topic,type:msg.type,timestamp:msg.ts,data:msg.data,generation:g};
+      // Linear can send its initial snapshot and deltas before the acknowledgement.
+      if(!subscribed){pendingBook=payload;return;}
+      try{onData(payload);}catch{lost('consumer rejected payload');return;}
       if(active()&&!ready&&bookLast!==null&&candleLast!==null){ready=true;onStatus({state:'ready',category,symbol,generation:g});}
     };
     socket.onerror=()=>lost('socket error');
