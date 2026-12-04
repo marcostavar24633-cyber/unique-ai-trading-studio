@@ -31,6 +31,9 @@
 <summary>Защита, издержки и сдвиг</summary>
 <div class="fields">
 <label>Резерв, %<input name="reserve" type="number" step="any" min="0" max="99" value="20"></label>
+<label>Лимит открытого номинала, USDT<input name="maxOpenNotional" type="number" min="0.01" step="any" placeholder="По желанию"></label>
+<label>Импульс за свечу, %<input name="impulseRange" type="number" min="0.01" max="99" step="any" placeholder="По желанию"></label>
+<label>Спокойных свечей для возобновления<input name="impulseCalmBars" type="number" min="1" max="100" value="2"></label>
 <label>Пауза, шагов за границей<input name="breakoutPauseSteps" type="number" min="1" max="400" value="2"></label>
 <label>Stop Loss, % бюджета<input name="stopLoss" type="number" step="any" min="0" max="99" value="20"></label>
 <label>Take Profit, % бюджета<input name="takeProfit" type="number" step="any" min="0" placeholder="По желанию"></label>

@@ -22,6 +22,10 @@ function options() {
     'walletBalance', 'breakoutPauseSteps'].map(key => [key, number(key)]));
   for (const key of ['reserve', 'stopLoss', 'makerFee', 'takerFee', 'slippage']) config[key] = percent(key);
   config.takeProfit = values.get('takeProfit') === '' ? null : percent('takeProfit');
+  if (values.get('maxOpenNotional') !== '') config.maxOpenNotional = number('maxOpenNotional');
+  if (values.get('impulseRange') !== '') config.impulsePause = {
+    range: percent('impulseRange'), calmBars: number('impulseCalmBars'),
+  };
   config.direction = values.get('direction');
   config.spacing = values.get('spacing');
   if (values.get('trailing')) config.trailing = {
@@ -87,6 +91,7 @@ function show(next, rows = []) {
   $('reportTitle').textContent = next.symbol + ' · ' + (next.mode === 'historical-paper' ? 'Исторический прогон' : 'Paper Trading');
   const state = next.stopped ? 'Остановлен · ' + (statuses[next.stopped] ?? next.stopped) :
     pause ? 'Пауза · возврат к ' + (pause.level === null ? 'коридору' : price(pause.level)) :
+    next.impulseBarsRemaining > 0 ? 'Пауза после импульса · спокойных свечей до возобновления: ' + next.impulseBarsRemaining :
     next.mode === 'historical-paper' ? 'Прогон завершён' : 'Состояние на момент отчёта';
   $('reportInfo').textContent = state + ' · ' + date.format(next.from) + ' — ' + date.format(next.to) + ' (Баку)';
   const metrics = {
@@ -94,6 +99,11 @@ function show(next, rows = []) {
     'Макс. просадка': price(next.maxDrawdown * 100) + '%', 'Маржа / максимум': amount(next.margin ?? 0) + ' / ' + amount(next.maxMargin),
     'Комиссии': amount(next.fees), 'Funding списано': amount(next.fundingPaid), 'Закрытые циклы': next.cycles,
   };
+  if (next.grid?.maxOpenNotional !== null && next.grid?.maxOpenNotional !== undefined) {
+    metrics['Макс. экспозиция при входе'] = amount(next.maxEntryExposure);
+    metrics['Отказы по лимиту'] = next.exposureBlocks;
+  }
+  if (next.grid?.impulsePause) metrics['Обнаружено импульсов'] = next.impulseCount;
   $('metrics').replaceChildren(...Object.entries(metrics).map(([label, value]) => {
     const container = document.createElement('div'), term = document.createElement('dt'), data = document.createElement('dd');
     term.textContent = label;
